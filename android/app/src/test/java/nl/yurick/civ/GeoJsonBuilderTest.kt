@@ -1,0 +1,302 @@
+package nl.yurick.civ.map
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import nl.yurick.civ.data.FindingDto
+import nl.yurick.civ.data.HexDto
+import nl.yurick.civ.data.LatLngDto
+import nl.yurick.civ.data.RegionDto
+import nl.yurick.civ.data.Resources
+import nl.yurick.civ.data.StructureDto
+import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.data.TerritoryZoneDto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GeoJsonBuilderTest {
+
+    private val sampleRegion = RegionDto(
+        id = "pijnacker-delft",
+        name = "Pijnacker - Delft",
+        minLat = 51.995,
+        maxLat = 52.038,
+        minLon = 4.345,
+        maxLon = 4.455,
+    )
+
+    private val sampleBoundary = listOf(
+        LatLngDto(52.0165, 4.3825),
+        LatLngDto(52.0168, 4.3830),
+        LatLngDto(52.0165, 4.3835),
+        LatLngDto(52.0155, 4.3835),
+        LatLngDto(52.0152, 4.3830),
+        LatLngDto(52.0155, 4.3825),
+    )
+
+    private val sampleHex = HexDto(
+        h3Index = "8a1968b654c7fff",
+        parentH3 = "871968b65ffffff",
+        regionId = "pijnacker-delft",
+        terrainType = "forest",
+        baseYields = Resources(food = 1, wood = 5),
+        resourceNode = "tree_oak",
+        visibility = "active",
+        nextHarvestAt = null,
+        center = LatLngDto(lat = 52.016, lon = 4.383),
+        boundary = sampleBoundary,
+    )
+
+    @Test
+    fun fogGeoJsonUsesContinentalOuterRingEvenWhenRegionsEmpty() {
+        val raw = GeoJsonBuilder.buildFogGeoJson(emptyList(), listOf(sampleHex))
+        val root = Json.parseToJsonElement(raw).jsonObject
+        val features = root["features"]!!.jsonArray
+        assertEquals(1, features.size)
+
+        val coords = features[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        assertEquals(2, coords.size)
+
+        val outer = coords[0].jsonArray
+        assertEquals(5, outer.size)
+        assertEquals(outer.first(), outer.last())
+        val outerLons = outer.map { it.jsonArray[0].jsonPrimitive.double }
+        val outerLats = outer.map { it.jsonArray[1].jsonPrimitive.double }
+        assertTrue(outerLons.min() <= -30.0 && outerLons.max() >= 45.0)
+        assertTrue(outerLats.min() <= 20.0 && outerLats.max() >= 72.0)
+
+        val hole = coords[1].jsonArray
+        assertEquals(7, hole.size)
+        assertEquals(hole.first(), hole.last())
+        val lon = hole[0].jsonArray[0].jsonPrimitive.double
+        val lat = hole[0].jsonArray[1].jsonPrimitive.double
+        assertTrue(lon in 4.3..4.5)
+        assertTrue(lat in 51.9..52.1)
+    }
+
+    @Test
+    fun hexShroudHarvestPipsSceneryPropsAndOverlayIconsWork() {
+        val nowMs = 1_797_100_000_000L
+        val shroudedHex = sampleHex.copy(
+            h3Index = "8a1968b654d7fff",
+            visibility = "shrouded",
+            nextHarvestAt = "2099-01-01T00:00:00Z",
+        )
+        val hexJson = GeoJsonBuilder.buildHexesGeoJson(
+            listOf(sampleHex, shroudedHex),
+            currentH3 = sampleHex.h3Index,
+            inRangeH3 = setOf(sampleHex.h3Index),
+            nowEpochMs = nowMs,
+        )
+        val hexFeatures = Json.parseToJsonElement(hexJson).jsonObject["features"]!!.jsonArray
+        val activeProps = hexFeatures[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("#2E6F38", activeProps["fill_color"]!!.jsonPrimitive.content)
+        assertTrue(activeProps["is_current"]!!.jsonPrimitive.boolean)
+        assertTrue(activeProps["is_in_range"]!!.jsonPrimitive.boolean)
+        assertFalse(activeProps["is_harvested"]!!.jsonPrimitive.boolean)
+        assertEquals(0.30, activeProps["fill_opacity"]!!.jsonPrimitive.double, 0.001)
+
+        val plainHex = sampleHex.copy(
+            h3Index = "8a1968b654a7fff",
+            terrainType = "urban",
+            baseYields = Resources(),
+            resourceNode = null,
+        )
+        val fishHex = sampleHex.copy(
+            h3Index = "8a1968b654b7fff",
+            terrainType = "water",
+            baseYields = Resources(food = 4),
+            resourceNode = "food_fish",
+        )
+        val studyHex = sampleHex.copy(
+            h3Index = "8a1968b654e7fff",
+            terrainType = "urban",
+            baseYields = Resources(science = 4),
+            resourceNode = "civic_study",
+        )
+        val occupiedHex = sampleHex.copy(
+            h3Index = "8a1968b654f7fff",
+            terrainType = "park",
+            baseYields = Resources(food = 5),
+            resourceNode = "food_berries",
+        )
+        val cooldownHex = sampleHex.copy(
+            h3Index = "8a1968b65507fff",
+            terrainType = "farmland",
+            baseYields = Resources(food = 6),
+            resourceNode = "food_wheat",
+            nextHarvestAt = "2099-01-01T00:00:00Z",
+        )
+
+        val shroudJson = GeoJsonBuilder.buildShroudGeoJson(listOf(sampleHex, shroudedHex))
+        val shroudFeatures = Json.parseToJsonElement(shroudJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, shroudFeatures.size)
+        assertEquals(shroudedHex.h3Index, shroudFeatures[0].jsonObject["properties"]!!.jsonObject["h3_index"]!!.jsonPrimitive.content)
+
+        // Resource overlays render only server-assigned nodes, skipping plain, occupied, and cooldown hexes
+        val occupied = setOf(occupiedHex.h3Index)
+        val resJson = GeoJsonBuilder.buildResourceNodesGeoJson(
+            listOf(sampleHex, plainHex, fishHex, studyHex, occupiedHex, cooldownHex),
+            occupied,
+            nowMs,
+        )
+        val resFeatures = Json.parseToJsonElement(resJson).jsonObject["features"]!!.jsonArray
+        assertEquals(3, resFeatures.size)
+        val resIds = resFeatures.map { it.jsonObject["properties"]!!.jsonObject["h3_index"]!!.jsonPrimitive.content }.toSet()
+        assertFalse(plainHex.h3Index in resIds)
+        assertFalse(occupiedHex.h3Index in resIds)
+        assertFalse(cooldownHex.h3Index in resIds)
+
+        val resSprites = resFeatures.map { it.jsonObject["properties"]!!.jsonObject["sprite"]!!.jsonPrimitive.content }.toSet()
+        assertEquals(setOf("res_tree_oak", "res_food_fish", "res_science_study"), resSprites)
+
+        // Only active, in-range, harvestable, ready hexes get a corner harvest pip (plain hexes get none)
+        val pipJson = GeoJsonBuilder.buildHarvestPipsGeoJson(
+            listOf(sampleHex, plainHex, shroudedHex, fishHex),
+            inRangeH3 = setOf(sampleHex.h3Index, plainHex.h3Index, shroudedHex.h3Index, fishHex.h3Index),
+            nowEpochMs = nowMs,
+        )
+        val pipFeatures = Json.parseToJsonElement(pipJson).jsonObject["features"]!!.jsonArray
+        assertEquals(2, pipFeatures.size)
+
+        val finding = FindingDto(
+            id = "f-1",
+            h3Index = sampleHex.h3Index,
+            kind = "rare_relic",
+            claimMode = "exclusive",
+            title = "Nieuwe Kerk Delft",
+            reward = Resources(science = 20),
+            lat = 52.012,
+            lon = 4.360,
+        )
+        val fJson = GeoJsonBuilder.buildFindingsGeoJson(listOf(finding))
+        val fProps = Json.parseToJsonElement(fJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("find_rare_relic", fProps["icon"]!!.jsonPrimitive.content)
+
+        val structure = StructureDto(
+            id = "s-1",
+            h3Index = sampleHex.h3Index,
+            factionId = "fac-1",
+            builderId = "p-1",
+            kind = "watchtower",
+            status = "active",
+            cost = Resources(wood = 30, stone = 15),
+            progress = Resources(wood = 30, stone = 15),
+            visionRadius = 2,
+            createdAt = "2026-12-12T17:00:00Z",
+        )
+        val sJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(structure), mapOf(sampleHex.h3Index to sampleHex))
+        val sProps = Json.parseToJsonElement(sJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("struct_watchtower", sProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("Watchtower", sProps["label"]!!.jsonPrimitive.content)
+
+        val selfJson = GeoJsonBuilder.buildSelfMarkerGeoJson(52.016, 4.383, bearingDeg = 135f)
+        val selfFeat = Json.parseToJsonElement(selfJson).jsonObject["features"]!!.jsonArray[0].jsonObject
+        assertEquals(135.0, selfFeat["properties"]!!.jsonObject["bearing"]!!.jsonPrimitive.double, 0.01)
+    }
+
+    @Test
+    fun territoryGeoJsonOrphanRingsAndHomeHutIconsWork() {
+        val inTerrHex = sampleHex.copy(inTerritory = true)
+        val outTerrHex = sampleHex.copy(h3Index = "8a1968b654d7fff", inTerritory = false)
+        val hexJson = GeoJsonBuilder.buildHexesGeoJson(
+            listOf(inTerrHex, outTerrHex),
+            currentH3 = inTerrHex.h3Index,
+            hasHome = true,
+        )
+        val hexFeatures = Json.parseToJsonElement(hexJson).jsonObject["features"]!!.jsonArray
+        assertFalse(hexFeatures[0].jsonObject["properties"]!!.jsonObject["outside_territory"]!!.jsonPrimitive.boolean)
+        assertTrue(hexFeatures[1].jsonObject["properties"]!!.jsonObject["outside_territory"]!!.jsonPrimitive.boolean)
+
+        val hut = StructureDto(
+            id = "s-home",
+            h3Index = sampleHex.h3Index,
+            factionId = "fac-1",
+            builderId = "p-1",
+            kind = "hut",
+            status = "active",
+            cost = Resources(wood = 15, stone = 5),
+            progress = Resources(wood = 15, stone = 5),
+            visionRadius = 5,
+            buildRadius = 8,
+            connected = true,
+            inTerritory = true,
+            createdAt = "2026-12-13T10:00:00Z",
+        )
+        val hutJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(hut), mapOf(sampleHex.h3Index to sampleHex))
+        val hutProps = Json.parseToJsonElement(hutJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("struct_hut", hutProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("Home Hut", hutProps["label"]!!.jsonPrimitive.content)
+
+        val farm = StructureDto(
+            id = "s-farm",
+            h3Index = sampleHex.h3Index,
+            factionId = "fac-1",
+            builderId = "p-1",
+            kind = "farm",
+            status = "active",
+            cost = Resources(wood = 45, stone = 25),
+            progress = Resources(wood = 45, stone = 25),
+            visionRadius = 1,
+            buildRadius = 4,
+            connected = true,
+            inTerritory = true,
+            storedFood = 48.7,
+            foodCap = 120,
+            foodPerHour = 2.0,
+            createdAt = "2026-12-15T10:00:00Z",
+        )
+        val farmJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(farm), mapOf(sampleHex.h3Index to sampleHex))
+        val farmProps = Json.parseToJsonElement(farmJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("struct_farm", farmProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("Polder Farm (48F)", farmProps["label"]!!.jsonPrimitive.content)
+        assertEquals("#43A047", farmProps["color"]!!.jsonPrimitive.content)
+
+        val polyGeom = buildJsonObject {
+            put("type", "Polygon")
+            put("coordinates", buildJsonArray {
+                add(buildJsonArray {
+                    for ((lon, lat) in listOf(4.38 to 52.01, 4.39 to 52.01, 4.39 to 52.02, 4.38 to 52.02, 4.38 to 52.01)) {
+                        add(buildJsonArray {
+                            add(JsonPrimitive(lon))
+                            add(JsonPrimitive(lat))
+                        })
+                    }
+                })
+            })
+        }
+        val terr = TerritoryDto(
+            hasHome = true,
+            homeStructureId = "s-home",
+            zones = listOf(
+                TerritoryZoneDto("s-home", "hut", sampleHex.h3Index, sampleHex.center, buildRadius = 8, connected = true, status = "active"),
+                TerritoryZoneDto("s-orphan", "outpost", "8a1968b654d7fff", LatLngDto(52.03, 4.41), buildRadius = 18, connected = false, status = "active"),
+            ),
+            boundaryGeoJson = polyGeom,
+        )
+
+        val terrJson = GeoJsonBuilder.buildTerritoryGeoJson(terr)
+        val terrFeatures = Json.parseToJsonElement(terrJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, terrFeatures.size)
+        assertEquals("Polygon", terrFeatures[0].jsonObject["geometry"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+
+        val orphanJson = GeoJsonBuilder.buildOrphanRingsGeoJson(terr)
+        val orphanFeatures = Json.parseToJsonElement(orphanJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, orphanFeatures.size)
+        assertEquals("s-orphan", orphanFeatures[0].jsonObject["properties"]!!.jsonObject["structure_id"]!!.jsonPrimitive.content)
+
+        val previewJson = GeoJsonBuilder.buildPlacementPreviewGeoJson(sampleHex.center, buildRadius = 12)
+        val previewFeatures = Json.parseToJsonElement(previewJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, previewFeatures.size)
+        assertEquals(41, previewFeatures[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray[0].jsonArray.size)
+    }
+}

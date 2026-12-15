@@ -1,0 +1,46 @@
+# Environment & secrets
+.env
+*.pem
+*.key
+
+# Caches & local data
+importer/cache/
+backups/
+*.dump
+*.db
+*.sqlite
+
+# Go
+server/bin/
+server/api
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/signing/
+*.keystore
+*.jks
+*.apk
+*.aab
+
+# Local environment, agent rules & deployment specifics
+AGENTS.md
+.agents/
+docs/DEPLOYMENT.md
+Caddyfile
+tools/backup_db.sh
+tools/restore_db.sh
+

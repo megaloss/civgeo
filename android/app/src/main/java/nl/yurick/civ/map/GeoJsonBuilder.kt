@@ -1,0 +1,493 @@
+package nl.yurick.civ.map
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import nl.yurick.civ.data.FindingDto
+import nl.yurick.civ.data.HexDto
+import nl.yurick.civ.data.LatLngDto
+import nl.yurick.civ.data.NearbyPlayerDto
+import nl.yurick.civ.data.RegionDto
+import nl.yurick.civ.data.StructureDto
+import nl.yurick.civ.data.TerritoryDto
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+object GeoJsonBuilder {
+
+    private fun mixedHash(h3Index: String): Int {
+        val mixed = (h3Index.hashCode().toLong() * 2654435761L).ushr(16)
+        return (mixed and 0x7FFFFFFFL).toInt()
+    }
+
+    fun terrainFillColor(terrainType: String): String = when (terrainType) {
+        "forest" -> "#2E6F38"
+        "water" -> "#2A74B8"
+        "park" -> "#5CA961"
+        "farmland" -> "#BFCF76"
+        "urban" -> "#9EA7AD"
+        else -> "#D2D96C"
+    }
+
+    fun findingColor(kind: String): String = when (kind) {
+        "rare_relic" -> "#D81B60"
+        "ancient_ruin" -> "#8E24AA"
+        else -> "#F9A825"
+    }
+
+    fun findingIcon(kind: String): String = when (kind) {
+        "rare_relic" -> "find_rare_relic"
+        "ancient_ruin" -> "find_ancient_ruin"
+        else -> "find_resource_cache"
+    }
+
+    fun structureColor(status: String, kind: String = "", connected: Boolean = true): String = when {
+        status != "active" -> "#EF6C00"
+        !connected -> "#788696"
+        kind == "hut" -> "#E6A832"
+        kind == "farm" -> "#43A047"
+        else -> "#1565C0"
+    }
+
+    fun structureIcon(kind: String, status: String): String {
+        if (status != "active") return "struct_building"
+        return when (kind) {
+            "hut" -> "struct_hut"
+            "farm" -> "struct_farm"
+            "outpost" -> "struct_outpost"
+            "monument" -> "struct_monument"
+            else -> "struct_watchtower"
+        }
+    }
+
+    fun structureLabel(kind: String, status: String, storedFood: Double = 0.0): String {
+        val name = when (kind) {
+            "hut" -> "Home Hut"
+            "farm" -> "Polder Farm"
+            else -> kind.replaceFirstChar { it.uppercase() }
+        }
+        if (status != "active") return "$name (Building)"
+        val ready = storedFood.toInt()
+        return if (kind == "farm" && ready >= 1) "$name (${ready}F)" else name
+    }
+
+    fun buildFogGeoJson(regions: List<RegionDto>, discoveredHexes: Collection<HexDto>): String {
+        val regMinLon = regions.minOfOrNull { it.minLon } ?: 4.0
+        val regMaxLon = regions.maxOfOrNull { it.maxLon } ?: 5.0
+        val regMinLat = regions.minOfOrNull { it.minLat } ?: 51.5
+        val regMaxLat = regions.maxOfOrNull { it.maxLat } ?: 52.5
+
+        val minLon = minOf(-30.0, regMinLon - 5.0)
+        val maxLon = maxOf(45.0, regMaxLon + 5.0)
+        val minLat = minOf(20.0, regMinLat - 5.0)
+        val maxLat = maxOf(72.0, regMaxLat + 5.0)
+
+        val outerRing = ensureWinding(
+            listOf(
+                minLon to minLat,
+                maxLon to minLat,
+                maxLon to maxLat,
+                minLon to maxLat,
+                minLon to minLat,
+            ),
+            wantClockwise = false,
+        )
+
+        val holes = discoveredHexes.mapNotNull { hex ->
+            if (hex.boundary.size < 3) return@mapNotNull null
+            if (hex.center.lat !in minLat..maxLat || hex.center.lon !in minLon..maxLon) {
+                return@mapNotNull null
+            }
+            ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = true)
+        }
+
+        val features = buildJsonArray {
+            add(
+                feature(
+                    geometry = buildJsonObject {
+                        put("type", "Polygon")
+                        put("coordinates", buildJsonArray {
+                            add(ringToJson(outerRing))
+                            for (hole in holes) {
+                                add(ringToJson(hole))
+                            }
+                        })
+                    },
+                    properties = buildJsonObject {
+                        put("world_fog", true)
+                    },
+                ),
+            )
+        }
+        return featureCollection(features)
+    }
+
+    fun buildShroudGeoJson(hexes: Collection<HexDto>): String {
+        val features = buildJsonArray {
+            for (hex in hexes) {
+                if (hex.visibility != "shrouded" || hex.boundary.size < 3) continue
+                val ring = ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = false)
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("h3_index", hex.h3Index)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildHexesGeoJson(
+        hexes: Collection<HexDto>,
+        currentH3: String?,
+        inRangeH3: Set<String> = emptySet(),
+        nowEpochMs: Long = System.currentTimeMillis(),
+        hasHome: Boolean = false,
+    ): String {
+        val features = buildJsonArray {
+            for (hex in hexes) {
+                if (hex.boundary.size < 3) continue
+                val ring = ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = false)
+                val harvested = hex.isHarvestable && hex.isHarvestOnCooldown(nowEpochMs)
+                val fillOpacity = when {
+                    hex.visibility == "shrouded" -> 0.18
+                    harvested -> 0.13
+                    else -> 0.30
+                }
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("h3_index", hex.h3Index)
+                            put("terrain_type", hex.terrainType)
+                            put("fill_color", terrainFillColor(hex.terrainType))
+                            put("fill_opacity", fillOpacity)
+                            put("is_current", hex.h3Index == currentH3)
+                            put("is_in_range", hex.h3Index in inRangeH3)
+                            put("is_harvested", harvested)
+                            put("has_owner", hex.ownerFactionId != null)
+                            put("in_territory", hex.inTerritory)
+                            put("outside_territory", hasHome && !hex.inTerritory)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun resourceNodeSprite(resourceNode: String?): Pair<String, String>? = when (resourceNode) {
+        "tree_oak" -> "res_tree_oak" to "Chop Oak Timber"
+        "tree_pine" -> "res_tree_pine" to "Chop Pine Timber"
+        "rock_boulder" -> "res_rock_boulder" to "Mine Boulders"
+        "rock_quarry" -> "res_rock_quarry" to "Mine Quarry"
+        "food_wheat" -> "res_food_wheat" to "Reap Wheat"
+        "food_cow" -> "res_food_cow" to "Tend Herd"
+        "food_berries" -> "res_food_berries" to "Forage Berries"
+        "food_fish" -> "res_food_fish" to "Cast Fishing Line"
+        "civic_study" -> "res_science_study" to "Study Archives"
+        else -> null
+    }
+
+    fun buildResourceNodesGeoJson(
+        hexes: Collection<HexDto>,
+        occupiedH3: Set<String>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String {
+        val features = buildJsonArray {
+            for (hex in hexes) {
+                val (sprite, actionLabel) = resourceNodeSprite(hex.resourceNode) ?: continue
+                if (hex.h3Index in occupiedH3) continue
+                if (hex.isHarvestOnCooldown(nowEpochMs)) continue
+
+                val hash = mixedHash(hex.h3Index)
+                var lon = hex.center.lon
+                var lat = hex.center.lat
+                if (hex.boundary.isNotEmpty()) {
+                    val vertex = hex.boundary[hash % hex.boundary.size]
+                    lon += 0.16 * (vertex.lon - lon)
+                    lat += 0.16 * (vertex.lat - lat)
+                }
+
+                add(
+                    pointFeature(
+                        lon = lon,
+                        lat = lat,
+                        properties = buildJsonObject {
+                            put("h3_index", hex.h3Index)
+                            put("sprite", sprite)
+                            put("action_label", actionLabel)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildHarvestPipsGeoJson(
+        hexes: Collection<HexDto>,
+        inRangeH3: Set<String>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String {
+        val features = buildJsonArray {
+            for (hex in hexes) {
+                if (!hex.isHarvestable) continue
+                if (hex.h3Index !in inRangeH3) continue
+                if (hex.visibility != "active") continue
+                if (hex.isHarvestOnCooldown(nowEpochMs)) continue
+                val vertex = hex.boundary.maxByOrNull { it.lat + it.lon } ?: continue
+                val pipLon = hex.center.lon + 0.62 * (vertex.lon - hex.center.lon)
+                val pipLat = hex.center.lat + 0.62 * (vertex.lat - hex.center.lat)
+                add(
+                    pointFeature(
+                        lon = pipLon,
+                        lat = pipLat,
+                        properties = buildJsonObject {
+                            put("h3_index", hex.h3Index)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildFindingsGeoJson(findings: Collection<FindingDto>): String {
+        val features = buildJsonArray {
+            for (f in findings) {
+                add(
+                    pointFeature(
+                        lon = f.lon,
+                        lat = f.lat,
+                        properties = buildJsonObject {
+                            put("id", f.id)
+                            put("h3_index", f.h3Index)
+                            put("title", f.title)
+                            put("kind", f.kind)
+                            put("claim_mode", f.claimMode)
+                            put("color", findingColor(f.kind))
+                            put("icon", findingIcon(f.kind))
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildStructuresGeoJson(
+        structures: Collection<StructureDto>,
+        hexesById: Map<String, HexDto>,
+    ): String {
+        val features = buildJsonArray {
+            for (s in structures) {
+                val center = hexesById[s.h3Index]?.center ?: continue
+                add(
+                    pointFeature(
+                        lon = center.lon,
+                        lat = center.lat,
+                        properties = buildJsonObject {
+                            put("id", s.id)
+                            put("h3_index", s.h3Index)
+                            put("kind", s.kind)
+                            put("status", s.status)
+                            put("connected", s.connected)
+                            put("build_radius", s.buildRadius)
+                            put("in_territory", s.inTerritory)
+                            put("label", structureLabel(s.kind, s.status, s.storedFood))
+                            put("color", structureColor(s.status, s.kind, s.connected))
+                            put("icon", structureIcon(s.kind, s.status))
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildNearbyPlayersGeoJson(players: Collection<NearbyPlayerDto>): String {
+        val features = buildJsonArray {
+            for (p in players) {
+                add(
+                    pointFeature(
+                        lon = p.center.lon,
+                        lat = p.center.lat,
+                        properties = buildJsonObject {
+                            put("player_id", p.playerId)
+                            put("username", p.username)
+                            put("h3_index", p.h3Index)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildSelfMarkerGeoJson(lat: Double?, lon: Double?, bearingDeg: Float = 0f): String {
+        val features = buildJsonArray {
+            if (lat != null && lon != null) {
+                add(
+                    pointFeature(
+                        lon = lon,
+                        lat = lat,
+                        properties = buildJsonObject {
+                            put("self", true)
+                            put("bearing", bearingDeg.toDouble())
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildTerritoryGeoJson(territory: TerritoryDto): String {
+        val features = buildJsonArray {
+            val geom = territory.boundaryGeoJson as? JsonObject
+            if (territory.hasHome && geom != null) {
+                add(
+                    feature(
+                        geometry = geom,
+                        properties = buildJsonObject {
+                            put("has_home", true)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildOrphanRingsGeoJson(territory: TerritoryDto): String {
+        val features = buildJsonArray {
+            for (zone in territory.zones) {
+                if (zone.status != "active" || zone.connected || zone.buildRadius <= 0) continue
+                val ring = circleRing(zone.center.lat, zone.center.lon, zone.buildRadius * 113.0)
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("structure_id", zone.structureId)
+                            put("kind", zone.kind)
+                            put("build_radius", zone.buildRadius)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildPlacementPreviewGeoJson(center: LatLngDto?, buildRadius: Int): String {
+        val features = buildJsonArray {
+            if (center != null && buildRadius > 0) {
+                val ring = circleRing(center.lat, center.lon, buildRadius * 113.0)
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("build_radius", buildRadius)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    private fun circleRing(
+        centerLat: Double,
+        centerLon: Double,
+        radiusMeters: Double,
+        steps: Int = 40,
+    ): List<Pair<Double, Double>> {
+        val latRad = centerLat * (PI / 180.0)
+        val degLat = radiusMeters / 111_320.0
+        val cosLat = cos(latRad).coerceAtLeast(0.1)
+        val degLon = radiusMeters / (111_320.0 * cosLat)
+        val ring = ArrayList<Pair<Double, Double>>(steps + 1)
+        for (i in 0..steps) {
+            val angle = (2.0 * PI * i) / steps
+            val lon = centerLon + degLon * cos(angle)
+            val lat = centerLat + degLat * sin(angle)
+            ring.add(lon to lat)
+        }
+        return ensureWinding(ring, wantClockwise = false)
+    }
+
+    private fun closedLonLatRing(points: List<LatLngDto>): List<Pair<Double, Double>> {
+        val ring = points.map { it.lon to it.lat }.toMutableList()
+        if (ring.isNotEmpty() && ring.first() != ring.last()) {
+            ring.add(ring.first())
+        }
+        return ring
+    }
+
+    private fun ensureWinding(
+        ring: List<Pair<Double, Double>>,
+        wantClockwise: Boolean,
+    ): List<Pair<Double, Double>> {
+        if (ring.size < 4) return ring
+        var twiceArea = 0.0
+        for (i in 0 until ring.size - 1) {
+            val (x1, y1) = ring[i]
+            val (x2, y2) = ring[i + 1]
+            twiceArea += (x2 - x1) * (y2 + y1)
+        }
+        val isClockwise = twiceArea > 0.0
+        return if (isClockwise == wantClockwise) ring else ring.reversed()
+    }
+
+    private fun ringToJson(ring: List<Pair<Double, Double>>): JsonArray = buildJsonArray {
+        for ((lon, lat) in ring) {
+            add(buildJsonArray {
+                add(JsonPrimitive(lon))
+                add(JsonPrimitive(lat))
+            })
+        }
+    }
+
+    private fun pointFeature(lon: Double, lat: Double, properties: JsonObject): JsonObject =
+        feature(
+            geometry = buildJsonObject {
+                put("type", "Point")
+                put("coordinates", buildJsonArray {
+                    add(JsonPrimitive(lon))
+                    add(JsonPrimitive(lat))
+                })
+            },
+            properties = properties,
+        )
+
+    private fun feature(geometry: JsonObject, properties: JsonObject): JsonObject = buildJsonObject {
+        put("type", "Feature")
+        put("geometry", geometry)
+        put("properties", properties)
+    }
+
+    private fun featureCollection(features: JsonArray): String = buildJsonObject {
+        put("type", "FeatureCollection")
+        put("features", features)
+    }.toString()
+}

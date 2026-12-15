@@ -1,0 +1,144 @@
+package nl.yurick.civ.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ApiException(
+    val status: Int,
+    val code: String,
+    override val message: String,
+) : IOException("$code ($status): $message")
+
+class CivApiClient(
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build(),
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun fetchAppVersion(baseUrl: String): AppVersionDto =
+        get(baseUrl, "/api/v1/app/version")
+
+    suspend fun register(baseUrl: String, username: String, password: String): AuthResponse =
+        post(baseUrl, "/api/v1/auth/register", AuthRequest(username, password))
+
+    suspend fun login(baseUrl: String, username: String, password: String): AuthResponse =
+        post(baseUrl, "/api/v1/auth/login", AuthRequest(username, password))
+
+    suspend fun bootstrap(baseUrl: String, token: String): BootstrapResponse =
+        get(baseUrl, "/api/v1/world/bootstrap", token)
+
+    suspend fun updateLocation(baseUrl: String, token: String, req: LocationRequest): LocationResponse =
+        post(baseUrl, "/api/v1/location", req, token)
+
+    suspend fun claimFinding(baseUrl: String, token: String, findingId: String): ClaimFindingResponse =
+        postEmpty(baseUrl, "/api/v1/findings/$findingId/claim", token)
+
+    suspend fun harvestHex(baseUrl: String, token: String, h3Index: String): HarvestHexResponse =
+        postEmpty(baseUrl, "/api/v1/hexes/$h3Index/harvest", token)
+
+    suspend fun createStructure(baseUrl: String, token: String, h3Index: String, kind: String): StructureDto =
+        post(baseUrl, "/api/v1/structures", CreateStructureRequest(h3Index, kind), token)
+
+    suspend fun contributeStructure(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resources: Resources,
+    ): ContributeStructureResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/contribute", ContributeStructureRequest(resources), token)
+
+    suspend fun harvestFarm(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): HarvestFarmResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/harvest", token)
+
+    suspend fun depositFood(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        amount: Int,
+    ): DepositFoodResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/deposit", DepositFoodRequest(amount), token)
+
+    suspend fun changePassword(
+        baseUrl: String,
+        token: String,
+        currentPassword: String,
+        newPassword: String,
+    ): StatusResponse =
+        post(baseUrl, "/api/v1/account/password", ChangePasswordRequest(currentPassword, newPassword), token)
+
+    suspend fun resetProgress(
+        baseUrl: String,
+        token: String,
+        resetStructures: Boolean,
+    ): BootstrapResponse =
+        post(baseUrl, "/api/v1/account/reset", ResetProgressRequest(resetStructures), token)
+
+    private suspend inline fun <reified TResp> get(
+        baseUrl: String,
+        path: String,
+        token: String? = null,
+    ): TResp = execute(baseUrl, path, "GET", null, token)
+
+    private suspend inline fun <reified TReq, reified TResp> post(
+        baseUrl: String,
+        path: String,
+        body: TReq,
+        token: String? = null,
+    ): TResp = execute(baseUrl, path, "POST", json.encodeToString(body), token)
+
+    private suspend inline fun <reified TResp> postEmpty(
+        baseUrl: String,
+        path: String,
+        token: String? = null,
+    ): TResp = execute(baseUrl, path, "POST", "{}", token)
+
+    private suspend inline fun <reified TResp> execute(
+        baseUrl: String,
+        path: String,
+        method: String,
+        jsonBody: String?,
+        token: String?,
+    ): TResp = withContext(Dispatchers.IO) {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val builder = Request.Builder().url("$cleanBase$path")
+        if (token != null) {
+            builder.header("Authorization", "Bearer $token")
+        }
+        if (method == "POST") {
+            builder.post((jsonBody ?: "{}").toRequestBody(jsonMediaType))
+        } else {
+            builder.get()
+        }
+
+        http.newCall(builder.build()).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val parsed = runCatching { json.decodeFromString<ApiErrorEnvelope>(raw) }.getOrNull()
+                if (parsed != null) {
+                    throw ApiException(resp.code, parsed.error.code, parsed.error.message)
+                }
+                throw ApiException(resp.code, "http_${resp.code}", raw.ifBlank { "HTTP ${resp.code}" })
+            }
+            json.decodeFromString<TResp>(raw)
+        }
+    }
+}

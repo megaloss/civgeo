@@ -1,0 +1,277 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Resources represents player inventory, yields, costs, or construction progress.
+type Resources struct {
+	Food    int `json:"food"`
+	Wood    int `json:"wood"`
+	Stone   int `json:"stone"`
+	Science int `json:"science"`
+}
+
+// Add returns the component-wise sum of r and other.
+func (r Resources) Add(other Resources) Resources {
+	return Resources{
+		Food:    r.Food + other.Food,
+		Wood:    r.Wood + other.Wood,
+		Stone:   r.Stone + other.Stone,
+		Science: r.Science + other.Science,
+	}
+}
+
+// Sub returns r minus other component-wise.
+func (r Resources) Sub(other Resources) Resources {
+	return Resources{
+		Food:    r.Food - other.Food,
+		Wood:    r.Wood - other.Wood,
+		Stone:   r.Stone - other.Stone,
+		Science: r.Science - other.Science,
+	}
+}
+
+// CanAfford reports whether r has at least as much of every resource as cost.
+func (r Resources) CanAfford(cost Resources) bool {
+	return r.Food >= cost.Food &&
+		r.Wood >= cost.Wood &&
+		r.Stone >= cost.Stone &&
+		r.Science >= cost.Science
+}
+
+// Meets reports whether progress satisfies or exceeds cost on every resource.
+func (r Resources) Meets(cost Resources) bool {
+	return r.CanAfford(cost)
+}
+
+// HasNegative reports whether any resource amount is negative.
+func (r Resources) HasNegative() bool {
+	return r.Food < 0 || r.Wood < 0 || r.Stone < 0 || r.Science < 0
+}
+
+// HasPositive reports whether at least one resource amount is strictly positive.
+func (r Resources) HasPositive() bool {
+	return r.Food > 0 || r.Wood > 0 || r.Stone > 0 || r.Science > 0
+}
+
+// ClampToRemaining caps each offered resource to what is still needed to reach cost from progress.
+func (r Resources) ClampToRemaining(cost, progress Resources) Resources {
+	return Resources{
+		Food:    clampOne(r.Food, cost.Food-progress.Food),
+		Wood:    clampOne(r.Wood, cost.Wood-progress.Wood),
+		Stone:   clampOne(r.Stone, cost.Stone-progress.Stone),
+		Science: clampOne(r.Science, cost.Science-progress.Science),
+	}
+}
+
+func clampOne(offer, remaining int) int {
+	if remaining <= 0 || offer <= 0 {
+		return 0
+	}
+	if offer > remaining {
+		return remaining
+	}
+	return offer
+}
+
+// StructureBlueprint defines build cost, vision radius, and build extension radius for a structure kind.
+type StructureBlueprint struct {
+	Kind         string
+	Cost         Resources
+	VisionRadius int
+	BuildRadius  int
+}
+
+// StructureBlueprints lists all buildable structures in v1.
+var StructureBlueprints = map[string]StructureBlueprint{
+	"hut": {
+		Kind:         "hut",
+		Cost:         Resources{Wood: 15, Stone: 5},
+		VisionRadius: 5,
+		BuildRadius:  8,
+	},
+	"farm": {
+		Kind:         "farm",
+		Cost:         Resources{Wood: 45, Stone: 25},
+		VisionRadius: 1,
+		BuildRadius:  4,
+	},
+	"watchtower": {
+		Kind:         "watchtower",
+		Cost:         Resources{Wood: 30, Stone: 15},
+		VisionRadius: 2,
+		BuildRadius:  8,
+	},
+	"outpost": {
+		Kind:         "outpost",
+		Cost:         Resources{Wood: 50, Stone: 40, Food: 30},
+		VisionRadius: 3,
+		BuildRadius:  12,
+	},
+	"monument": {
+		Kind:         "monument",
+		Cost:         Resources{Wood: 60, Stone: 80, Food: 40},
+		VisionRadius: 2,
+		BuildRadius:  25,
+	},
+}
+
+// LatLng represents a WGS84 coordinate pair.
+type LatLng struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+}
+
+// RegionDTO describes an ingested playable map region.
+type RegionDTO struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	MinLat       float64 `json:"min_lat"`
+	MaxLat       float64 `json:"max_lat"`
+	MinLon       float64 `json:"min_lon"`
+	MaxLon       float64 `json:"max_lon"`
+	H3Resolution int     `json:"h3_resolution"`
+}
+
+// PlayerProfile is returned on auth, bootstrap, and location updates.
+type PlayerProfile struct {
+	ID              string    `json:"id"`
+	Username        string    `json:"username"`
+	FactionID       string    `json:"faction_id"`
+	Faction         string    `json:"faction_name"`
+	Resources       Resources `json:"resources"`
+	EraScore        int       `json:"era_score"`
+	WalkedMeters    float64   `json:"walked_meters"`
+	HomeStructureID *string   `json:"home_structure_id,omitempty"`
+	LastH3          *string   `json:"last_h3,omitempty"`
+	LastLat         *float64  `json:"last_lat,omitempty"`
+	LastLon         *float64  `json:"last_lon,omitempty"`
+}
+
+// HexDTO represents a playable H3 hex tile and its boundary for rendering.
+type HexDTO struct {
+	H3Index           string     `json:"h3_index"`
+	ParentH3          string     `json:"parent_h3"`
+	RegionID          string     `json:"region_id"`
+	TerrainType       string     `json:"terrain_type"`
+	BaseYields        Resources  `json:"base_yields"`
+	ResourceNode      *string    `json:"resource_node,omitempty"`
+	OwnerFactionID    *string    `json:"owner_faction_id,omitempty"`
+	FirstDiscoveredBy *string    `json:"first_discovered_by,omitempty"`
+	Visibility        string     `json:"visibility"`
+	InTerritory       bool       `json:"in_territory"`
+	NextHarvestAt     *time.Time `json:"next_harvest_at,omitempty"`
+	Center            LatLng     `json:"center"`
+	Boundary          []LatLng   `json:"boundary"`
+}
+
+// FindingDTO represents an interactive POI/ruin/resource node in the world.
+type FindingDTO struct {
+	ID        string    `json:"id"`
+	H3Index   string    `json:"h3_index"`
+	Kind      string    `json:"kind"`
+	ClaimMode string    `json:"claim_mode"`
+	Title     string    `json:"title"`
+	Reward    Resources `json:"reward"`
+	Lat       float64   `json:"lat"`
+	Lon       float64   `json:"lon"`
+}
+
+// StructureShareDTO exposes a contributor's maintenance equity on a structure.
+type StructureShareDTO struct {
+	PlayerID         string  `json:"player_id"`
+	Username         string  `json:"username"`
+	Wood             int     `json:"wood"`
+	Stone            int     `json:"stone"`
+	Food             int     `json:"food"`
+	GranaryFoodFed   int     `json:"granary_food_fed"`
+	MaintenanceScore float64 `json:"maintenance_score"`
+	SharePercent     float64 `json:"share_percent"`
+}
+
+// StructureDTO represents a co-op building placed on a hex.
+type StructureDTO struct {
+	ID              string              `json:"id"`
+	H3Index         string              `json:"h3_index"`
+	FactionID       string              `json:"faction_id"`
+	BuilderID       string              `json:"builder_id"`
+	Kind            string              `json:"kind"`
+	Status          string              `json:"status"`
+	Cost            Resources           `json:"cost"`
+	Progress        Resources           `json:"progress"`
+	VisionRadius    int                 `json:"vision_radius"`
+	BuildRadius     int                 `json:"build_radius"`
+	Connected       bool                `json:"connected"`
+	InTerritory     bool                `json:"in_territory"`
+	StoredFood      float64             `json:"stored_food,omitempty"`
+	FoodCap         int                 `json:"food_cap,omitempty"`
+	FoodPerHour     float64             `json:"food_per_hour,omitempty"`
+	LastProducedAt  *time.Time          `json:"last_produced_at,omitempty"`
+	StewardID       *string             `json:"steward_id,omitempty"`
+	StewardUsername *string             `json:"steward_username,omitempty"`
+	StewardScore    float64             `json:"steward_score,omitempty"`
+	MyShareScore    float64             `json:"my_share_score,omitempty"`
+	MySharePercent  float64             `json:"my_share_percent,omitempty"`
+	Contributors    []StructureShareDTO `json:"contributors,omitempty"`
+	CreatedAt       time.Time           `json:"created_at"`
+	CompletedAt     *time.Time          `json:"completed_at,omitempty"`
+}
+
+// FactionEconomyDTO summarizes shared faction population, granary upkeep, citizen output, and famine decay state.
+type FactionEconomyDTO struct {
+	FactionID         string     `json:"faction_id"`
+	FactionName       string     `json:"faction_name"`
+	Population        int        `json:"population"`
+	UniqueVisionHexes int        `json:"unique_vision_hexes"`
+	GranaryFood       float64    `json:"granary_food"`
+	GranaryCap        int        `json:"granary_cap"`
+	UpkeepPerHour     float64    `json:"upkeep_per_hour"`
+	SciencePerHour    float64    `json:"science_per_hour"`
+	EraPerHour        float64    `json:"era_per_hour"`
+	ActivePlayers72h  int        `json:"active_players_72h"`
+	HoursUntilEmpty   *float64   `json:"hours_until_empty,omitempty"`
+	InFamine          bool       `json:"in_famine"`
+	FamineStartedAt   *time.Time `json:"famine_started_at,omitempty"`
+	FamineGraceEndsAt *time.Time `json:"famine_grace_ends_at,omitempty"`
+	NextDecayAt       *time.Time `json:"next_decay_at,omitempty"`
+}
+
+// TerritoryZoneDTO describes a structure stake participating in territory evaluation.
+type TerritoryZoneDTO struct {
+	StructureID string `json:"structure_id"`
+	Kind        string `json:"kind"`
+	CenterH3    string `json:"center_h3"`
+	Center      LatLng `json:"center"`
+	BuildRadius int    `json:"build_radius"`
+	Connected   bool   `json:"connected"`
+	Status      string `json:"status"`
+}
+
+// TerritoryDTO captures a player's connected Home territory and boundary polygon.
+type TerritoryDTO struct {
+	HasHome         bool               `json:"has_home"`
+	HomeStructureID *string            `json:"home_structure_id,omitempty"`
+	Zones           []TerritoryZoneDTO `json:"zones"`
+	BoundaryGeoJSON json.RawMessage    `json:"boundary_geojson,omitempty"`
+}
+
+// NearbyPlayerDTO exposes another player's coarse hex-snapped presence (never raw GPS).
+type NearbyPlayerDTO struct {
+	PlayerID  string    `json:"player_id"`
+	Username  string    `json:"username"`
+	FactionID string    `json:"faction_id"`
+	H3Index   string    `json:"h3_index"`
+	Center    LatLng    `json:"center"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// RegionEventDTO is a spatial event returned in delta sync responses.
+type RegionEventDTO struct {
+	Seq       int64          `json:"seq"`
+	ParentH3  string         `json:"parent_h3"`
+	EventType string         `json:"event_type"`
+	Payload   map[string]any `json:"payload"`
+	CreatedAt time.Time      `json:"created_at"`
+}

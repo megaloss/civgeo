@@ -1,0 +1,191 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// AppError represents a structured domain error mapped to an HTTP status and code.
+type AppError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *AppError) Error() string {
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+func newAppError(status int, code, msg string) *AppError {
+	return &AppError{Status: status, Code: code, Message: msg}
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.PlayerProfile, error) {
+	var p domain.PlayerProfile
+	var resRaw []byte
+	err := q.QueryRow(ctx, `
+		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.era_score,
+		       p.walked_meters, p.home_structure_id::text, p.last_h3, p.last_lat, p.last_lon
+		FROM players p
+		JOIN factions f ON f.id = p.faction_id
+		WHERE p.id = $1
+	`, playerID).Scan(
+		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.EraScore,
+		&p.WalkedMeters, &p.HomeStructureID, &p.LastH3, &p.LastLat, &p.LastLon,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return p, newAppError(http.StatusNotFound, "player_not_found", "player does not exist")
+		}
+		return p, err
+	}
+	if err := json.Unmarshal(resRaw, &p.Resources); err != nil {
+		return p, fmt.Errorf("decode player resources: %w", err)
+	}
+	return p, nil
+}
+
+func insertRegionEvent(ctx context.Context, q querier, parentH3, eventType string, payload map[string]any) (eventbus.Event, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return eventbus.Event{}, fmt.Errorf("marshal event payload: %w", err)
+	}
+	var seq int64
+	err = q.QueryRow(ctx, `
+		INSERT INTO region_events (parent_h3, event_type, payload)
+		VALUES ($1, $2, $3)
+		RETURNING seq
+	`, parentH3, eventType, raw).Scan(&seq)
+	if err != nil {
+		return eventbus.Event{}, fmt.Errorf("insert region_event: %w", err)
+	}
+	payload["seq"] = seq
+	return eventbus.Event{
+		Type:     eventType,
+		ParentH3: parentH3,
+		Payload:  payload,
+	}, nil
+}
+
+func scanHexRows(rows pgx.Rows) ([]domain.HexDTO, error) {
+	var hexes []domain.HexDTO
+	for rows.Next() {
+		var h domain.HexDTO
+		var yieldsRaw []byte
+		if err := rows.Scan(
+			&h.H3Index, &h.ParentH3, &h.RegionID, &h.TerrainType, &yieldsRaw,
+			&h.ResourceNode, &h.OwnerFactionID, &h.FirstDiscoveredBy, &h.Center.Lat, &h.Center.Lon,
+			&h.Visibility, &h.NextHarvestAt,
+		); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(yieldsRaw, &h.BaseYields); err != nil {
+			return nil, err
+		}
+		boundary, err := geo.CellBoundary(h.H3Index)
+		if err != nil {
+			return nil, err
+		}
+		h.Boundary = boundary
+		hexes = append(hexes, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if hexes == nil {
+		hexes = []domain.HexDTO{}
+	}
+	return hexes, nil
+}
+
+func scanStructureRows(rows pgx.Rows) ([]domain.StructureDTO, error) {
+	var list []domain.StructureDTO
+	now := time.Now().UTC()
+	for rows.Next() {
+		var s domain.StructureDTO
+		var costRaw, progressRaw []byte
+		if err := rows.Scan(
+			&s.ID, &s.H3Index, &s.FactionID, &s.BuilderID, &s.Kind, &s.Status,
+			&costRaw, &progressRaw, &s.VisionRadius, &s.BuildRadius,
+			&s.StoredFood, &s.LastProducedAt, &s.CreatedAt, &s.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(costRaw, &s.Cost); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(progressRaw, &s.Progress); err != nil {
+			return nil, err
+		}
+		enrichFarmState(&s, now)
+		list = append(list, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []domain.StructureDTO{}
+	}
+	return list, nil
+}
+
+func enrichFarmState(s *domain.StructureDTO, now time.Time) {
+	if s.Kind != "farm" || s.Status != "active" {
+		return
+	}
+	s.StoredFood = EffectiveFarmFood(s.StoredFood, s.LastProducedAt, now)
+	s.FoodCap = FarmFoodCap
+	s.FoodPerHour = FarmFoodPerHour
+}
+
+func scanFindingRows(rows pgx.Rows) ([]domain.FindingDTO, error) {
+	var list []domain.FindingDTO
+	for rows.Next() {
+		var f domain.FindingDTO
+		var rewardRaw []byte
+		if err := rows.Scan(
+			&f.ID, &f.H3Index, &f.Kind, &f.ClaimMode, &f.Title, &rewardRaw, &f.Lat, &f.Lon,
+		); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(rewardRaw, &f.Reward); err != nil {
+			return nil, err
+		}
+		list = append(list, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []domain.FindingDTO{}
+	}
+	return list, nil
+}
+
+func latestEventSeq(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+	var seq int64
+	err := pool.QueryRow(ctx, `SELECT COALESCE(MAX(seq), 0) FROM region_events`).Scan(&seq)
+	return seq, err
+}

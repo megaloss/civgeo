@@ -1,0 +1,390 @@
+package nl.yurick.civ.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import nl.yurick.civ.BuildConfig
+
+@Serializable
+data class Resources(
+    val food: Int = 0,
+    val wood: Int = 0,
+    val stone: Int = 0,
+    val science: Int = 0,
+) {
+    fun clampToRemaining(cost: Resources, progress: Resources): Resources = Resources(
+        food = minOf(food, (cost.food - progress.food).coerceAtLeast(0)),
+        wood = minOf(wood, (cost.wood - progress.wood).coerceAtLeast(0)),
+        stone = minOf(stone, (cost.stone - progress.stone).coerceAtLeast(0)),
+        science = minOf(science, (cost.science - progress.science).coerceAtLeast(0)),
+    )
+
+    fun hasPositive(): Boolean = food > 0 || wood > 0 || stone > 0 || science > 0
+
+    fun canAfford(cost: Resources): Boolean =
+        food >= cost.food && wood >= cost.wood && stone >= cost.stone && science >= cost.science
+}
+
+@Serializable
+data class LatLngDto(
+    val lat: Double,
+    val lon: Double,
+)
+
+@Serializable
+data class RegionDto(
+    val id: String,
+    val name: String,
+    @SerialName("min_lat") val minLat: Double,
+    @SerialName("max_lat") val maxLat: Double,
+    @SerialName("min_lon") val minLon: Double,
+    @SerialName("max_lon") val maxLon: Double,
+    @SerialName("h3_resolution") val h3Resolution: Int = 10,
+)
+
+@Serializable
+data class PlayerProfile(
+    val id: String,
+    val username: String,
+    @SerialName("faction_id") val factionId: String,
+    @SerialName("faction_name") val factionName: String,
+    val resources: Resources,
+    @SerialName("era_score") val eraScore: Int,
+    @SerialName("walked_meters") val walkedMeters: Double = 0.0,
+    @SerialName("home_structure_id") val homeStructureId: String? = null,
+    @SerialName("last_h3") val lastH3: String? = null,
+    @SerialName("last_lat") val lastLat: Double? = null,
+    @SerialName("last_lon") val lastLon: Double? = null,
+)
+
+@Serializable
+data class HexDto(
+    @SerialName("h3_index") val h3Index: String,
+    @SerialName("parent_h3") val parentH3: String,
+    @SerialName("region_id") val regionId: String,
+    @SerialName("terrain_type") val terrainType: String,
+    @SerialName("base_yields") val baseYields: Resources,
+    @SerialName("resource_node") val resourceNode: String? = null,
+    @SerialName("owner_faction_id") val ownerFactionId: String? = null,
+    @SerialName("first_discovered_by") val firstDiscoveredBy: String? = null,
+    val visibility: String = "active",
+    @SerialName("in_territory") val inTerritory: Boolean = false,
+    @SerialName("next_harvest_at") val nextHarvestAt: String? = null,
+    val center: LatLngDto,
+    val boundary: List<LatLngDto> = emptyList(),
+) {
+    fun remainingCooldownMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val raw = nextHarvestAt ?: return 0L
+        val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+
+    fun isHarvestOnCooldown(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+        remainingCooldownMinutes(nowEpochMs) > 0L
+
+    val isHarvestable: Boolean get() = !resourceNode.isNullOrBlank()
+}
+
+@Serializable
+data class FindingDto(
+    val id: String,
+    @SerialName("h3_index") val h3Index: String,
+    val kind: String,
+    @SerialName("claim_mode") val claimMode: String,
+    val title: String,
+    val reward: Resources,
+    val lat: Double,
+    val lon: Double,
+)
+
+@Serializable
+data class StructureShareDto(
+    @SerialName("player_id") val playerId: String,
+    val username: String,
+    val wood: Int = 0,
+    val stone: Int = 0,
+    val food: Int = 0,
+    @SerialName("granary_food_fed") val granaryFoodFed: Int = 0,
+    @SerialName("maintenance_score") val maintenanceScore: Double = 0.0,
+    @SerialName("share_percent") val sharePercent: Double = 0.0,
+)
+
+@Serializable
+data class StructureDto(
+    val id: String,
+    @SerialName("h3_index") val h3Index: String,
+    @SerialName("faction_id") val factionId: String,
+    @SerialName("builder_id") val builderId: String,
+    val kind: String,
+    val status: String,
+    val cost: Resources,
+    val progress: Resources,
+    @SerialName("vision_radius") val visionRadius: Int,
+    @SerialName("build_radius") val buildRadius: Int = 0,
+    val connected: Boolean = false,
+    @SerialName("in_territory") val inTerritory: Boolean = false,
+    @SerialName("stored_food") val storedFood: Double = 0.0,
+    @SerialName("food_cap") val foodCap: Int = 0,
+    @SerialName("food_per_hour") val foodPerHour: Double = 0.0,
+    @SerialName("last_produced_at") val lastProducedAt: String? = null,
+    @SerialName("steward_id") val stewardId: String? = null,
+    @SerialName("steward_username") val stewardUsername: String? = null,
+    @SerialName("steward_score") val stewardScore: Double = 0.0,
+    @SerialName("my_share_score") val myShareScore: Double = 0.0,
+    @SerialName("my_share_percent") val mySharePercent: Double = 0.0,
+    val contributors: List<StructureShareDto> = emptyList(),
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("completed_at") val completedAt: String? = null,
+)
+
+@Serializable
+data class FactionEconomyDto(
+    @SerialName("faction_id") val factionId: String,
+    @SerialName("faction_name") val factionName: String,
+    val population: Int,
+    @SerialName("unique_vision_hexes") val uniqueVisionHexes: Int,
+    @SerialName("granary_food") val granaryFood: Double,
+    @SerialName("granary_cap") val granaryCap: Int,
+    @SerialName("upkeep_per_hour") val upkeepPerHour: Double,
+    @SerialName("science_per_hour") val sciencePerHour: Double,
+    @SerialName("era_per_hour") val eraPerHour: Double,
+    @SerialName("active_players_72h") val activePlayers72h: Int = 0,
+    @SerialName("hours_until_empty") val hoursUntilEmpty: Double? = null,
+    @SerialName("in_famine") val inFamine: Boolean = false,
+    @SerialName("famine_started_at") val famineStartedAt: String? = null,
+    @SerialName("famine_grace_ends_at") val famineGraceEndsAt: String? = null,
+    @SerialName("next_decay_at") val nextDecayAt: String? = null,
+) {
+    fun remainingGraceMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val raw = famineGraceEndsAt ?: return 0L
+        val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+}
+
+@Serializable
+data class TerritoryZoneDto(
+    @SerialName("structure_id") val structureId: String,
+    val kind: String,
+    @SerialName("center_h3") val centerH3: String,
+    val center: LatLngDto,
+    @SerialName("build_radius") val buildRadius: Int,
+    val connected: Boolean = false,
+    val status: String = "active",
+)
+
+@Serializable
+data class TerritoryDto(
+    @SerialName("has_home") val hasHome: Boolean = false,
+    @SerialName("home_structure_id") val homeStructureId: String? = null,
+    val zones: List<TerritoryZoneDto> = emptyList(),
+    @SerialName("boundary_geojson") val boundaryGeoJson: JsonElement? = null,
+)
+
+@Serializable
+data class NearbyPlayerDto(
+    @SerialName("player_id") val playerId: String,
+    val username: String,
+    @SerialName("faction_id") val factionId: String,
+    @SerialName("h3_index") val h3Index: String,
+    val center: LatLngDto,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class RegionEventDto(
+    val seq: Long,
+    @SerialName("parent_h3") val parentH3: String,
+    @SerialName("event_type") val eventType: String,
+    val payload: JsonObject? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class AuthRequest(
+    val username: String,
+    val password: String,
+)
+
+@Serializable
+data class AuthResponse(
+    val token: String,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class BootstrapResponse(
+    val regions: List<RegionDto>,
+    val player: PlayerProfile,
+    @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
+    @SerialName("discovered_hexes") val discoveredHexes: List<HexDto>,
+    val findings: List<FindingDto>,
+    val structures: List<StructureDto>,
+    val territory: TerritoryDto = TerritoryDto(),
+    @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
+    @SerialName("latest_seq") val latestSeq: Long,
+)
+
+@Serializable
+data class LocationRequest(
+    val lat: Double,
+    val lon: Double,
+    @SerialName("accuracy_m") val accuracyM: Float,
+    @SerialName("since_seq") val sinceSeq: Long,
+    val simulated: Boolean = false,
+)
+
+@Serializable
+data class LocationResponse(
+    val player: PlayerProfile,
+    @SerialName("current_h3") val currentH3: String,
+    @SerialName("newly_discovered_h3") val newlyDiscoveredH3: List<String>,
+    @SerialName("distance_gained_m") val distanceGainedM: Double = 0.0,
+    @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
+    val hexes: List<HexDto>,
+    val findings: List<FindingDto>,
+    val structures: List<StructureDto>,
+    val territory: TerritoryDto = TerritoryDto(),
+    @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
+    @SerialName("nearby_players") val nearbyPlayers: List<NearbyPlayerDto>,
+    val events: List<RegionEventDto>,
+    @SerialName("latest_seq") val latestSeq: Long,
+)
+
+@Serializable
+data class HarvestHexResponse(
+    @SerialName("h3_index") val h3Index: String,
+    @SerialName("terrain_type") val terrainType: String,
+    @SerialName("resource_node") val resourceNode: String? = null,
+    val yields: Resources,
+    @SerialName("era_score_gained") val eraScoreGained: Int,
+    @SerialName("steward_bonus_applied") val stewardBonusApplied: Boolean = false,
+    @SerialName("outcome_title") val outcomeTitle: String? = null,
+    @SerialName("outcome_message") val outcomeMessage: String? = null,
+    @SerialName("next_harvest_at") val nextHarvestAt: String,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ClaimFindingResponse(
+    @SerialName("finding_id") val findingId: String,
+    val title: String,
+    val reward: Resources,
+    @SerialName("era_score_gained") val eraScoreGained: Int,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class CreateStructureRequest(
+    @SerialName("h3_index") val h3Index: String,
+    val kind: String,
+)
+
+@Serializable
+data class ContributeStructureRequest(
+    val resources: Resources,
+)
+
+@Serializable
+data class ContributeStructureResponse(
+    val structure: StructureDto,
+    val applied: Resources,
+    val completed: Boolean,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class HarvestFarmResponse(
+    val structure: StructureDto,
+    @SerialName("food_harvested") val foodHarvested: Int,
+    @SerialName("steward_bonus_applied") val stewardBonusApplied: Boolean = false,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class DepositFoodRequest(
+    val amount: Int,
+)
+
+@Serializable
+data class DepositFoodResponse(
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("food_deposited") val foodDeposited: Int,
+    @SerialName("era_score_gained") val eraScoreGained: Int,
+    @SerialName("faction_economy") val factionEconomy: FactionEconomyDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ApiErrorBody(
+    val code: String,
+    val message: String,
+)
+
+@Serializable
+data class ApiErrorEnvelope(
+    val error: ApiErrorBody,
+)
+
+@Serializable
+data class ChangePasswordRequest(
+    @SerialName("current_password") val currentPassword: String,
+    @SerialName("new_password") val newPassword: String,
+)
+
+@Serializable
+data class StatusResponse(
+    val status: String,
+)
+
+@Serializable
+data class ResetProgressRequest(
+    @SerialName("reset_structures") val resetStructures: Boolean = true,
+)
+
+@Serializable
+data class AppVersionDto(
+    @SerialName("version_code") val versionCode: Int,
+    @SerialName("version_name") val versionName: String,
+    @SerialName("download_url") val downloadUrl: String = "/download/civgeo.apk",
+    @SerialName("apk_size_bytes") val apkSizeBytes: Long = 0L,
+    @SerialName("updated_at") val updatedAt: String = "",
+) {
+    fun isNewerThan(installedVersionCode: Int): Boolean = versionCode > installedVersionCode
+
+    fun resolveDownloadUrl(serverBaseUrl: String): String {
+        if (downloadUrl.startsWith("http://") || downloadUrl.startsWith("https://")) {
+            return downloadUrl
+        }
+        val cleanBase = serverBaseUrl.trim().trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
+        val cleanPath = if (downloadUrl.startsWith("/")) downloadUrl else "/$downloadUrl"
+        return "$cleanBase$cleanPath"
+    }
+}
+
+object StructureBlueprints {
+    data class Spec(
+        val kind: String,
+        val label: String,
+        val cost: Resources,
+        val visionRadius: Int,
+        val buildRadius: Int,
+    )
+
+    val specs: Map<String, Spec> = linkedMapOf(
+        "hut" to Spec("hut", "Home Hut", Resources(wood = 15, stone = 5), visionRadius = 5, buildRadius = 8),
+        "farm" to Spec("farm", "Polder Farm", Resources(wood = 45, stone = 25), visionRadius = 1, buildRadius = 4),
+        "watchtower" to Spec("watchtower", "Watchtower", Resources(wood = 30, stone = 15), visionRadius = 2, buildRadius = 8),
+        "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
+        "monument" to Spec("monument", "Monument", Resources(food = 40, wood = 60, stone = 80), visionRadius = 2, buildRadius = 25),
+    )
+
+    val costs: Map<String, Resources> = specs.mapValues { it.value.cost }
+
+    fun buildRadiusFor(kind: String?): Int = specs[kind]?.buildRadius ?: 0
+}

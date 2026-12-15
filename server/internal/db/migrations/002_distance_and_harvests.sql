@@ -1,0 +1,11 @@
+ALTER TABLE players
+    ADD COLUMN IF NOT EXISTS walked_meters DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS milestone_500m_count INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS milestone_2km_count INT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS hex_harvests (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    h3_index TEXT NOT NULL REFERENCES hexes(h3_index) ON DELETE CASCADE,
+    last_harvested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (player_id, h3_index)
+);

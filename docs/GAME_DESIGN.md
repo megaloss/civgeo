@@ -1,0 +1,243 @@
+# CivGeo — Game Design Document (Current Mechanics)
+
+This document describes the **actual implemented mechanics** across the Go API server, PostgreSQL/PostGIS database, Python OSM-to-H3 importer, and Android client. Items not yet built are listed separately in [Planned Roadmap (Not Yet Implemented)](#11-planned-roadmap-not-yet-implemented).
+
+---
+
+## 1. Concept & Core Gameplay Loop
+
+**CivGeo** is a co-op geolocation *Civilization*-inspired mobile game played over the real world, starting in **Pijnacker – Delft, Netherlands** (`51.995°–52.038° N, 4.345°–4.455° E`).
+
+The core gameplay loop consists of five interconnected loops:
+1. **Walk & Reveal**: Move physically outdoors (or tap to move in **Walk Sim** mode) to lift the **Fog of War** over **H3 Resolution 10** hexagons and earn first-discoverer bonuses.
+2. **Walk & Cycle Milestones**: Server-verified real-world walking and cycling fills your **Supply Cart (500m)** and **Expedition (2 km)** distance milestones automatically.
+3. **Discover & Claim**: Tap real-world landmarks and balanced terrain caches revealed on the map to gather **Food**, **Wood**, **Stone**, **Science**, and **Era Score**.
+4. **Harvest Fixed Neighborhood Nodes**: Only ~1 in 8–9 hexes (`340` of `2,849` in Pijnacker–Delft) hosts a fixed resource node (**Oak/Pine Trees**, **Boulders/Quarries**, **Wheat/Cows/Berries**, bank-accessible **Canal Fishing Spots** with random luck, or **Civic Study Spots** at real libraries/schools/churches) harvestable every **6 hours**. Plain hexes have no harvest button and stay open for exploring and building.
+5. **Establish a Home, Build Polder Farms & Expand Connected Territory**: Build your **Home Hut** (`Wood 15, Stone 5`) for **5-hex vision** and an **8-hex build radius**, build **Watchtowers**, **Outposts**, **Monuments**, and **Polder Farms** (on `farmland` hexes) inside your connected territory chain, physically harvest Farm silos, and deposit Food into the shared **Faction Granary** to feed your Citizens.
+
+---
+
+## 2. World & Terrain System
+
+### Spatial Grid
+* The playable area is tessellated into **Uber H3 Resolution 10 hexagons** (~65m edge length, ~0.015 km² per hex), grouped into **H3 Resolution 9 sectors** (~175m edge, 7 Res 10 hexes per sector) for finding density balancing and **Resolution 7 buckets** for regional delta sync.
+* The initial **Pijnacker – Delft** region (`pijnacker-delft`) contains **2,849 hexes** derived from OpenStreetMap (Geofabrik `zuid-holland-latest.osm.pbf`).
+
+### Terrain Types & Fixed Resource Nodes
+Each hex is assigned one terrain type based on the dominant intersecting OpenStreetMap landuse/natural/leisure/waterway geometry. **Plain hexes yield `0`** (`EMPTY_YIELDS`); instead, roughly **1 in 8–9 hexes** (`340` across Pijnacker–Delft, including `112` `tree_oak`/`tree_pine` nodes, spaced `>= 2` hexes apart and never overlapping Findings) permanently hosts a biome-matched **Resource Node** (`hexes.resource_node`):
+
+| Terrain Type | OSM Source Examples | Possible Resource Nodes | Build Rules | Current Pijnacker–Delft Count |
+| :--- | :--- | :--- | :--- | ---: |
+| **Urban** | Residential, commercial, industrial, retail, civic | `rock_boulder` (`Stone 5`), `rock_quarry` (`Stone 6`), `tree_oak` (pocket groves), or `civic_study` (`Science 4` at libraries/schools/churches) | Buildable | 1,210 |
+| **Farmland** | Polders, meadows, grass, orchards, greenhouses | `food_wheat` (`Food 6`), `food_cow` (`Food 6`), `food_berries` (`Food 5`), `tree_oak` (windbreaks), or `civic_study` | Buildable | 964 |
+| **Park** | Parks, nature reserves, playgrounds, allotments | `food_berries` (`Food 5`), `tree_oak` (`Food 1, Wood 5`), `tree_pine` (`Wood 6`), or `civic_study` | Buildable | 423 |
+| **Water** | Canals (e.g., Schie), lakes (Dobbeplas), basins | `food_fish` (bank-accessible Canal Fishing Spot — **random luck catch!**) | **Not buildable** / No findings | 167 |
+| **Forest** | Woods (Delftse Hout, Bieslandse Bos), scrub, wetlands | `tree_oak` (`Food 1, Wood 5`), `tree_pine` (`Wood 6`), `food_berries` (`Food 5`) | Buildable | 80 |
+| **Grassland** | Default fallback terrain | `food_cow` (`Food 6`), `food_berries` (`Food 5`) | Buildable | 5 |
+
+---
+
+## 3. Players, Factions & Starting State
+
+* **Co-op Default Faction**: Every newly registered player automatically joins **`Pijnacker-Delft Settlers`** (`slug = 'settlers'`), enabling cooperative vision sharing and shared structure construction from day one.
+* **Starting Inventory**:
+  * **Food**: `20`
+  * **Wood**: `20`
+  * **Stone**: `10`
+  * **Science**: `0`
+  * **Era Score**: `0`
+  * **Walked Distance**: `0 m`
+* **Nearby Player Presence**: Players who reported their location within the **last 10 minutes** in adjacent Resolution 7 map buckets appear on nearby players' maps, **snapped to the center of their current H3 hex** (raw GPS coordinates are never shared with other players).
+
+---
+
+## 4. Exploration, Vision, Fog of War & Compass
+
+### Fog of War & 3-State Visibility
+The Android client renders a **100% opaque** painted acrylic cloud/canvas Fog-of-War layer over unexplored regions, cutting out polygonal holes only where the player or their faction has vision:
+* **Unexplored (`100%` opaque)**: Completely hidden under the painted `fog_canvas` veil (`fillOpacity = 1.0`). No streets, terrain, findings, or structures are revealed until explored.
+* **Active Vision (`active`)**: Clear, vibrant map for hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by any **active** (completed) faction structure (`Watchtower`, `Outpost`, or `Monument` within its `vision_radius`). Every movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
+* **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit (and outside active faction structures), explored hexes fade into a warm sepia misty shroud (`~54%` opacity). Static roads and terrain remain remembered, while live findings and players are hidden again until you revisit or cover the area with a Watchtower.
+
+### First-Discoverer Bonuses
+The very first player in the world to uncover a hex (`first_discovered_by IS NULL`) receives:
+* **`+5 Era Score`** per newly discovered hex
+* **`+2 Science`** per newly discovered hex
+* A `HexFirstDiscovered` event is emitted to the regional feed.
+
+### Compass Heading Indicator
+* The Android client reads the device's hardware **Rotation Vector** sensor (falling back to **Accelerometer + Magnetometer**) with shortest-arc exponential smoothing.
+* A directional **heading arrow** rotates live on the map above the player's marker, paired with a compact cardinal + degree badge (e.g., `NE 42°`) in the top HUD.
+* **Heading-Up Compass Camera**: An optional toggle in **Settings** rotates the map camera smoothly with your live compass bearing while following your movement.
+
+### Movement, GPS & Background Exploration
+* **Configurable GPS Profiles**: The Android client uses `FusedLocationProviderClient` with user-selectable battery/accuracy profiles in **Settings**: **High (`6s`)**, **Balanced (`12s`)**, and **Saver (`25s`)**.
+* **Background / Screen-Off Exploration Mode**: An optional toggle in **Settings** runs an Android Foreground Service (`ExplorationForegroundService`, requiring notification + Allow-All-The-Time background location permission) with a persistent notification and **"Stop"** action so Fog of War continues lifting, distance milestones accrue, and customizable Finding/Milestone alerts fire with vibration even with the screen off.
+* **Validation (when `DEV_MODE=false`)**:
+  * Rejects GPS readings coarser than **`MAX_ACCURACY_M = 100.0m`** (`422 low_gps_accuracy`).
+  * Rejects movements >150m whose implied speed exceeds **`MAX_SPEED_MPS = 35.0 m/s`** (~126 km/h) (`422 impossible_movement`).
+* **Desk Testing (`DEV_MODE=true` + Walk Sim)**: When `DEV_MODE=true` is enabled on the server, accuracy/speed limits are bypassed so toggling **Walk Sim** on the Android HUD lets players tap anywhere inside Pijnacker–Delft to simulate walking (`simulated: true` so fake taps do not credit distance milestones).
+* **Map Boundary**: Coordinates outside loaded playable hexes return `400 outside_playable_area`.
+
+---
+
+## 5. Walked & Cycled Distance Milestones
+
+Every real GPS heartbeat (`simulated = false`) with valid GPS precision (`accuracy_m <= 50m`) and real movement (`15m <= delta <= 500m`) is credited server-side toward `walked_meters`:
+
+| Movement Speed | Mode | Distance Credit |
+| :--- | :--- | :---: |
+| `<= 4.5 m/s` (~16.2 km/h) | Walking / Jogging | **100%** |
+| `4.5 – 7.0 m/s` (~16.2 – 25.2 km/h) | Cycling | **50%** |
+| `> 7.0 m/s` (> 25.2 km/h) or `simulated = true` | Driving / Train / Walk Sim | **0%** |
+
+### Automatic Distance Rewards
+* **Supply Cart (Every `500m`)**: Automatically awards **`+5 Food, +5 Wood, +3 Stone`** and **`+5 Era Score`**.
+* **Expedition Milestone (Every `2,000m` / 2 km)**: Automatically awards **`+10 Science`** and **`+20 Era Score`**.
+* Unlocking a milestone records a `MilestoneReached` event and triggers a banner notification in the Android app, while the top HUD shows a live `0–500m` **Supply Cart progress bar** and total kilometers walked.
+
+---
+
+## 6. Findings (Balanced Real-World & Procedural POIs)
+
+To ensure **Pijnacker, Delfgauw, and the polders** are just as rewarding to walk as **Delft's historic center** without flooding the map with tokens, findings are thinned ~4.5× and balanced across **H3 Resolution 8 sectors** (~460m edge) with at least **`grid_distance >= 4`** H3 Res 10 hexes between any two findings (currently **96–99 total findings** across Pijnacker–Delft instead of ~439):
+1. **Cluster Thinning (Delft / Dense Cores)**: Real OSM POIs (excluding `access=private`/`no`, motorways/trunks, and `water` hexes) are capped to **1–2 findings per Res 8 sector** (spaced `>= 4` hexes apart), preserving highest-priority landmarks first.
+2. **Procedural Terrain Fill (Pijnacker / Sparse Sectors)**: Any non-water Res 8 sector with zero OSM POIs receives up to **1 deterministic terrain-matched `resource_cache`** (`osm_id = proc/<h3_index>`):
+   * `forest` → **Timber Grove** (`Food 4, Wood 16, Stone 2, Science 2`)
+   * `farmland` → **Polder Granary** (`Food 16, Wood 4, Stone 2, Science 2`)
+   * `park` → **Traveler's Camp** (`Food 10, Wood 10, Stone 4, Science 4`)
+   * `urban` → **Old Stone Yard** (`Food 4, Wood 4, Stone 14, Science 4`)
+   * `grassland` → **Wayfarer's Cache** (`Food 10, Wood 10, Stone 4, Science 2`)
+
+### Interaction & Claim Rules
+* **Interaction Range**: Players must currently occupy the finding's hex or an immediately adjacent hex (`GridDistance <= 1`, i.e., `INTERACTION_RADIUS = 1`). Attempting to claim farther away returns `403 too_far`.
+* **Era Score Bonus**: Every successful finding claim awards **`+10 Era Score`** in addition to the resource reward.
+
+### Finding Types & Conflict Modes
+
+| Kind | Source | Claim Mode | Resource Reward (`F / W / S / Sci`) |
+| :--- | :--- | :--- | :--- |
+| **Rare Relic** (`rare_relic`) | Every 4th historic/tourism landmark | **Exclusive** (first-come, winner takes all) | `Food 5, Wood 5, Stone 15, Science 20` |
+| **Ancient Ruin** (`ancient_ruin`) | Remaining historic/tourism landmarks | **Per-Player** (each player can claim once) | `Food 5, Wood 5, Stone 10, Science 12` |
+| **Resource Cache** (`resource_cache`) | Named parks/amenities or procedural sector fill | **Per-Player** (each player can claim once) | `Food 12, Wood 12, Stone 5, Science 2` (OSM) or terrain-matched (procedural) |
+
+### Atomic Conflict Resolution
+* **Exclusive findings** use an atomic conditional update (`UPDATE findings SET claimed_by = $1 ... WHERE id = $2 AND claimed_by IS NULL`). If two players tap simultaneously, one succeeds (`200 OK`) and the other receives `409 already_claimed`.
+* **Per-player findings** use `INSERT INTO finding_claims ... ON CONFLICT DO NOTHING`, allowing co-op companions walking together to both collect the reward once without racing each other.
+
+---
+
+## 7. Fixed Resource Nodes, Civic Study Spots & Fishing Luck
+
+Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across Pijnacker–Delft) can be harvested via **`Harvest Hex`** (`POST /api/v1/hexes/{h3}/harvest`). Plain hexes return `400 not_harvestable` and display no Harvest button.
+
+* **Range**: Current or adjacent hex (`GridDistance <= 1`, surfaced via `in_range_h3`), allowing **Canal Fishing Spots** on water hexes to be fished from the adjacent riverbank!
+* **Cooldown**: Once every **6 hours** per `(player, hex)` pair (`429 harvest_cooldown` if still on cooldown).
+* **Science Rule**: Normal terrain nodes give **0 Science** — Science comes only from Exploration (`+2` per first-discovered hex), 2 km Expeditions (`+10`), Ancient Ruins / Rare Relics, Golden Koi jackpots, and **Civic Study Spots** (`civic_study`, `Science 4`) placed at real libraries, schools, universities, and churches.
+* **Fishing Spot Random Luck (`food_fish`)**: Casting a line rolls server-side on a weighted luck table:
+  * **15%**: *Old Leather Boot* (`+1 Food`, `+1 Era`)
+  * **40%**: *Canal Perch* (`+4 Food`, `+2 Era`)
+  * **25%**: *Big Dutch Pike* (`+7 Food`, `+3 Era`)
+  * **13%**: *Sunken Driftwood & Stones* (`+3 Food, +4 Wood, +2 Stone`, `+4 Era`)
+  * **7%**: *Golden Koi & Canal Relic* (`+8 Food, +5 Science`, `+8 Era`)
+* **Visual Clarity & Interactive Overlays**:
+  * Unoccupied explored node hexes render `res_tree_{oak,pine}`, `res_rock_{boulder,quarry}`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` via `resource-nodes-symbol`.
+  * Plain hexes render no resource node sprite and no corner pip; their sheet shows `"Open terrain - explore or build a co-op structure here."`.
+  * Already-harvested node hexes **hide their overlay sprite** and dim visually (`0.13` vs `0.30` opacity) until `next_harvest_at` expires.
+  * Ready **in-range** node hexes (`k=1`) display the golden corner harvest pip (`res_harvest_ready`).
+
+---
+
+## 8. Home Hut, Co-Op Structures & Connected Territory Control
+
+### Home (`hut`) Anchor
+* New players begin with `Food 20, Wood 20, Stone 10`, enough to place their first **Home Hut (`hut`)** on their current hex (`Wood 15, Stone 5`), immediately activating **5-hex vision** and an **8-hex build radius** (`+25 Era Score`).
+* Players must establish a Home Hut before placing or contributing to other structures (`home_required`).
+* Home Huts are not freely movable; using **Restart Gameplay** clears `home_structure_id` so the player can relocate.
+
+### Placement & Connected Territory Rules
+* **Chain Connectivity**: A player's buildable territory is the union of build-radius discs of their **Home Hut** and every **active (completed)** structure they own or contributed to (`structure_contributions`) reachable via a chain of overlapping build discs starting from Home.
+* **Proximity & Terrain**: Placing any structure requires `INTERACTION_RADIUS = 1` (`current` or adjacent hex), non-water terrain (`400 invalid_terrain`), and an unoccupied hex (`409 hex_occupied`). Non-`hut` builds and contributions must fall inside the player's connected territory (`403 outside_territory`).
+* Newly placed non-`hut` structures start in **`under_construction`** status with `progress = {0, 0, 0, 0}` and cost `0` resources up front to place the site.
+
+### Blueprints
+
+| Structure | Total Resource Cost | Vision Radius (`GridDisk`) | Build Radius (Configurable) | Special Effect on Completion |
+| :--- | :--- | :---: | :---: | :--- |
+| **Home Hut** (`hut`) | `Wood 15, Stone 5` | `k = 5` (91 hexes) | **`8`** | Built & completed immediately on placement; anchors player territory & vision (`+25 Era`) |
+| **Watchtower** (`watchtower`) | `Wood 30, Stone 15` | `k = 2` (19 hexes) | **`8`** | Extends vision & connected build territory when active |
+| **Outpost** (`outpost`) | `Food 30, Wood 50, Stone 40` | `k = 3` (37 hexes) | **`12`** | Extends vision & territory, claims `k = 1` hexes, and adds **`+150` Faction Granary Cap** |
+| **Monument** (`monument`) | `Food 40, Wood 60, Stone 80` | `k = 2` (19 hexes) | **`25`** | Extends vision & territory and adds **`+250` Faction Granary Cap** (**no Science perk**) |
+| **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to a **`120 Food` silo cap** (~60h); walk to `k <= 1` to harvest |
+
+### Co-Op Contributions & Completion
+* Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources.
+* The server locks the `structures` row and `players` row (`FOR UPDATE`), **clamps** the player's offered resources to only what remains needed (`cost - progress`), deducts from the player, and records an entry in `structure_contributions`.
+* When `progress >= cost`, status transitions to **`active`**, awarding **`+25 Era Score`** and unlocking the structure's connected vision and build-extension radius (and initializing production on Polder Farms).
+
+### Territory Population, Faction Granary & 48h Famine Decay
+* **Territory Population**: `max(1, floor(unique_active_vision_hexes / 12))` counted across deduplicated H3 Res 10 vision hexes of all active faction structures.
+* **Hourly Upkeep & Citizen Yield**: Every hour, the background ticker deducts **`0.15 Food / Citizen`** from `factions.granary_food`. When fed, Citizens generate **`+0.10 Science`** and **`+0.25 Era Score / Citizen / hour`**:
+  * **Era Score**: Distributed evenly across active players (reported location within `72h`).
+  * **Science Split (50% Steward / 50% Faction Pool)**: `50%` goes to Stewards of active, Home-connected structures weighted by covered vision hexes (`1/k` per covering structure when vision overlaps), and `50%` is pooled evenly across active players (`72h` window) via fractional accumulators. Orphaned structures receive no Steward Science cut.
+* **Shared Granary Storage & Deposits**: Base storage cap is **`100`**, expanded by **`+150`** per active Outpost and **`+250`** per active Monument. Players within `k <= 1` of any active faction structure can deposit Food into the Granary for **`+1 Era Score` per `5 Food` (min `+1`)**, which also credits `granary_food_fed` onto that structure's equity sheet.
+* **48-Hour Famine Grace & Frontier Decay**: If `granary_food` hits `0`, Citizen output pauses and a **48-hour Famine grace countdown** starts. Once `48h` elapse without a deposit, up to **1 outer non-`hut` structure per `24h`** (furthest H3 distance from any Home Hut) regresses to `under_construction` at **`60%` progress** (releasing orphaned Outpost hexes cleanly). When `40%` progress is stripped, shares are deducted **first** from contributors inactive `> 7 days` before spilling proportionally to active contributors.
+
+### Contribution Shares, Stewardship & Lapsed Player Decay
+* **Maintenance Score & Equity (`structure_shares`)**: Every structure tracks per-player contributions across builds and Granary upkeep using the formula **`wood + stone + food + (granary_food_fed * 1.5)`**.
+* **Steward Designation**: The contributor with the highest `maintenance_score > 0` on an active structure is designated its **Steward** (displayed on the structure plaque; owner on a `hut`), transferring automatically whenever another player overtakes their score.
+* **Steward Perks (Connected Structures Only)**:
+  * **+20% Harvest Bonus** (rounded up, min `+1`, non-stacking): Earned when harvesting fixed resource nodes or Polder Farms inside any active Home-connected structure's `vision_radius` where you are Steward.
+  * **50% Steward Science Cut**: Earned hourly from Citizens residing inside connected structures where you are Steward (suspended on orphaned structures).
+* **30-Day Inactivity Regression**: A daily sweep deducts **`50%` (rounded up)** of lapsed players' (`last_location_at < now - 30 days`) shares on non-`hut` structures. If remaining `progress < cost`, the structure regresses to `under_construction` (clearing `completed_at` and pausing Farm production) and disconnected downstream structures become orphaned.
+* **Account Reset Share Withdrawal**: `POST /api/v1/account/reset` withdraws `100%` of the resetting player's non-`hut` shares from shared structures (regressing any structure that falls below `cost`, deleting a solo-owned structure only when `reset_structures = true` and no other player holds shares) while always clearing their personal Home Hut.
+
+---
+
+## 9. Progression & Scoring Reference
+
+| Action | Resource Gain / Cost | Era Score |
+| :--- | :--- | :---: |
+| First player in world to discover a hex | `+2 Science` per hex | **`+5`** per hex |
+| **500m Supply Cart** milestone | `+5 Food, +5 Wood, +3 Stone` | **`+5`** |
+| **2 km Expedition** milestone | `+10 Science` | **`+20`** |
+| **Harvest Resource Node** (6h cooldown, ~1 in 9 hexes) | Node yield (`+20%` rounded up if Steward covers hex) | **`+2`** (`+1..+8` fishing) |
+| **Harvest Polder Farm Silo** (`k <= 1`, `farmland`) | Up to `120 Food` (`2.0/hr` passive, `+20%` if covered Steward) | `0` |
+| **Deposit Food to Faction Granary** (any active structure, `k <= 1`) | Feeds Citizens, clears Famine & adds `1.5×` Maintenance Score | **`+1` per `5 Food`** (min `+1`) |
+| **Well-Fed Citizen Output** (hourly tick while Granary > 0) | `+0.10 Science / Citizen / hr` (`50%` Stewards / `50%` 72h pool) | **`+0.25` / Citizen / hr** (72h pool) |
+| Claim a **Resource Cache** / **Ancient Ruin** / **Rare Relic** | Finding `reward` | **`+10`** |
+| Place a structure blueprint | `0` (blueprint only) | `0` |
+| Contribute resources to structure | Deducts clamped `(Food / Wood / Stone)` | `0` |
+| Complete a co-op structure (or Home Hut) | — | **`+25`** |
+
+---
+
+## 10. Map Visual Language (Android UI)
+
+The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?v=minish4`, baked with less-dense front-up houses in towns, ~2× larger courtyard-anchored civic/market/farm landmarks, and bushes/tulips/daisies)** underneath interactive fixed-node overlays, 3D elevated findings, fortified co-op structures, and a 100% opaque painted Fog-of-War mask per [docs/VISUAL_STYLE.md](VISUAL_STYLE.md) and [docs/SPRITE_CATALOG.md](SPRITE_CATALOG.md):
+
+| Map Layer | Visual Color / Style | Meaning |
+| :--- | :--- | :--- |
+| **Fog of War (`fog-fill`)** | `fog_canvas` painted acrylic texture (**100% opaque**, continental mask) | Unexplored territory at any zoom level |
+| **Shroud (`shroud-fill`)** | `#4A3E2D` sepia mist (56% opacity) | Explored > 3 days ago without Watchtower coverage |
+| **Minish Overworld Tiles (`minish-base`)** | `z=11..17` self-hosted PNGs + baked `tile_house_*` (`32px`), `tile_bldg_*` (`62px` + courtyard), greenery | Grasslands, polders, 4-pass sparkling canals, sandy roads, open town lawns & grand landmarks |
+| **Harvest Overlays (`resource-nodes-symbol`)** | `res_tree_{oak,pine}`, `res_rock_{boulder,quarry}`, `res_food_{wheat,berries,cow,fish}`, `res_science_study` | Fixed ~1-in-9 neighborhood nodes (hidden while hex is on 6h cooldown) |
+| **In-Range / Current Hex Outline** | `#E6B83A` (2.2px) / `#FFB300` (3.8px gold) | Reachable `k=1` interaction ring & occupied hex |
+| **Corner Harvest Pip (`harvest-pip-symbol`)** | Zoom-scaled `res_harvest_ready` pip | In-range hex ready to harvest |
+| **Findings (`findings-halo-layer`, `findings-ring-layer`, `findings-symbol`)** | 3D elevated `find_rare_relic`, `find_ancient_ruin` pins & sunbeam-lit `find_resource_cache` over glowing halos + labels (`zoom >= 15.2`) | 3–5× sparser exclusive relics, ruins, and chests |
+| **Player Territory (`territory-*`, `hex-outside-territory-tint`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring | Controlled buildable territory vs. outer area, disconnected structures, and blueprint reach preview |
+| **Structures (`structures-halo-layer`, `structures-symbol`)** | Plinth-seated `struct_{hut,farm,watchtower,outpost,monument,building}` over `#FFFDF4`-rimmed faction halos + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active Home Hut, Polder Farms & active/under-construction faction structures |
+| **Nearby Teammate (`players-symbol`)** | `player_ally` hooded pawn | Active player snapped to hex center |
+| **You + Compass (`self-beacon-symbol`)** | `player_self` cobalt orb + golden heading arrow & vision cone | Your current GPS / Walk Sim position & heading |
+| **Map Controls & HUD** | Color-locked `hud_*` icons, Supply Cart progress bar, Territory Economy & Granary bar (with Famine countdown alert), compact HUD **Refresh** & **Settings** buttons, and bottom-right **Center on Me** FAB | Recenter camera, track Granary health & configure gameplay/alerts |
+| **App Identity & Update Check** | Minish Cap adaptive launcher icon (`mipmap-*`: golden-rimmed H3 hex crest with Home Hut, Watchtower, canal & compass star over sunlit polder/sky) + startup `GET /api/v1/app/version` comparison against `BuildConfig.VERSION_CODE` | Distinctive Android app identity & one-tap **Download Update** prompt (plus **Check for Updates** in Settings) |
+
+---
+
+## 11. Planned Roadmap (Not Yet Implemented)
+
+See [docs/TODO.md](TODO.md) for any upcoming tasks:
+
+* **Tech Tree**: Spending accumulated `Science` to unlock larger vision radius, remote Scouts, or advanced tile improvements.
+* **Dynamic World Director**: Periodic spawning of temporary `expires_at` findings or co-op PvE Barbarian Camps via the `EventBus`.
+* **Multi-Faction Territory Control**: Allowing players to choose or form rival factions and contest `Outpost` borders.

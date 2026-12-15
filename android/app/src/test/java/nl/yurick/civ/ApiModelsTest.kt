@@ -1,0 +1,321 @@
+package nl.yurick.civ
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import nl.yurick.civ.data.ApiErrorEnvelope
+import nl.yurick.civ.data.AppVersionDto
+import nl.yurick.civ.data.BootstrapResponse
+import nl.yurick.civ.data.ChangePasswordRequest
+import nl.yurick.civ.data.DepositFoodResponse
+import nl.yurick.civ.data.FactionEconomyDto
+import nl.yurick.civ.data.HarvestFarmResponse
+import nl.yurick.civ.data.HarvestHexResponse
+import nl.yurick.civ.data.LocationResponse
+import nl.yurick.civ.data.ResetProgressRequest
+import nl.yurick.civ.data.Resources
+import nl.yurick.civ.data.StatusResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ApiModelsTest {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun decodesBootstrapAndLocationAndErrorResponses() {
+        val bootRaw = """
+            {
+              "regions": [{
+                "id": "pijnacker-delft",
+                "name": "Pijnacker - Delft",
+                "min_lat": 51.995,
+                "max_lat": 52.038,
+                "min_lon": 4.345,
+                "max_lon": 4.455,
+                "h3_resolution": 10
+              }],
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
+                "era_score": 0,
+                "home_structure_id": "s-home"
+              },
+              "in_range_h3": ["8a1968b654c7fff"],
+              "discovered_hexes": [{
+                "h3_index": "8a1968b654c7fff",
+                "parent_h3": "871968b65ffffff",
+                "region_id": "pijnacker-delft",
+                "terrain_type": "forest",
+                "base_yields": {"food": 1, "wood": 5, "stone": 0, "science": 0},
+                "resource_node": "tree_oak",
+                "visibility": "shrouded",
+                "in_territory": true,
+                "next_harvest_at": "2099-01-01T00:00:00Z",
+                "center": {"lat": 52.016, "lon": 4.383},
+                "boundary": []
+              }],
+              "findings": [],
+              "structures": [{
+                "id": "s-home",
+                "h3_index": "8a1968b654c7fff",
+                "faction_id": "f-1",
+                "builder_id": "p-1",
+                "kind": "hut",
+                "status": "active",
+                "cost": {"food": 0, "wood": 15, "stone": 5, "science": 0},
+                "progress": {"food": 0, "wood": 15, "stone": 5, "science": 0},
+                "vision_radius": 5,
+                "build_radius": 8,
+                "connected": true,
+                "in_territory": true,
+                "steward_id": "p-1",
+                "steward_username": "yurick",
+                "steward_score": 20.0,
+                "my_share_score": 20.0,
+                "my_share_percent": 100.0,
+                "contributors": [{
+                  "player_id": "p-1",
+                  "username": "yurick",
+                  "wood": 15,
+                  "stone": 5,
+                  "food": 0,
+                  "granary_food_fed": 0,
+                  "maintenance_score": 20.0,
+                  "share_percent": 100.0
+                }],
+                "created_at": "2026-12-13T10:00:00Z"
+              }],
+              "territory": {
+                "has_home": true,
+                "home_structure_id": "s-home",
+                "zones": [{
+                  "structure_id": "s-home",
+                  "kind": "hut",
+                  "center_h3": "8a1968b654c7fff",
+                  "center": {"lat": 52.016, "lon": 4.383},
+                  "build_radius": 8,
+                  "connected": true,
+                  "status": "active"
+                }],
+                "boundary_geojson": {
+                  "type": "Polygon",
+                  "coordinates": [[[4.38, 52.01], [4.39, 52.01], [4.39, 52.02], [4.38, 52.02], [4.38, 52.01]]]
+                }
+              },
+              "faction_economy": {
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "population": 12,
+                "unique_vision_hexes": 148,
+                "granary_food": 124.5,
+                "granary_cap": 250,
+                "upkeep_per_hour": 1.8,
+                "science_per_hour": 1.2,
+                "era_per_hour": 3.0,
+                "active_players_72h": 2,
+                "hours_until_empty": 69.16,
+                "in_famine": false
+              },
+              "latest_seq": 7
+            }
+        """.trimIndent()
+
+        val boot = json.decodeFromString<BootstrapResponse>(bootRaw)
+        assertEquals("pijnacker-delft", boot.regions.first().id)
+        assertEquals("s-home", boot.player.homeStructureId)
+        assertEquals(listOf("8a1968b654c7fff"), boot.inRangeH3)
+        assertEquals("shrouded", boot.discoveredHexes.first().visibility)
+        assertTrue(boot.discoveredHexes.first().inTerritory)
+        assertEquals("tree_oak", boot.discoveredHexes.first().resourceNode)
+        assertEquals(true, boot.discoveredHexes.first().isHarvestable)
+        assertEquals(true, boot.discoveredHexes.first().isHarvestOnCooldown(1_797_100_000_000L))
+        assertEquals(8, boot.structures.first().buildRadius)
+        assertTrue(boot.structures.first().connected)
+        assertEquals("yurick", boot.structures.first().stewardUsername)
+        assertEquals(100.0, boot.structures.first().mySharePercent, 0.01)
+        assertEquals(1, boot.structures.first().contributors.size)
+        assertTrue(boot.territory.hasHome)
+        assertEquals(1, boot.territory.zones.size)
+        assertNotNull(boot.territory.boundaryGeoJson?.jsonObject)
+        assertEquals(12, boot.factionEconomy?.population)
+        assertEquals(250, boot.factionEconomy?.granaryCap)
+        assertEquals(false, boot.factionEconomy?.inFamine)
+        assertEquals(7L, boot.latestSeq)
+
+        val locRaw = """
+            {
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 14},
+                "era_score": 35,
+                "walked_meters": 525.5,
+                "last_h3": "8a1968b654c7fff"
+              },
+              "current_h3": "8a1968b654c7fff",
+              "newly_discovered_h3": ["8a1968b654c7fff"],
+              "distance_gained_m": 42.5,
+              "milestones_unlocked": ["supply_cart_500m"],
+              "hexes": [],
+              "findings": [],
+              "structures": [],
+              "nearby_players": [],
+              "events": [],
+              "latest_seq": 14
+            }
+        """.trimIndent()
+        val loc = json.decodeFromString<LocationResponse>(locRaw)
+        assertEquals(35, loc.player.eraScore)
+        assertEquals(525.5, loc.player.walkedMeters, 0.01)
+        assertEquals(listOf("supply_cart_500m"), loc.milestonesUnlocked)
+        assertEquals(14L, loc.latestSeq)
+
+        val harvestRaw = """
+            {
+              "h3_index": "8a1968b654c7fff",
+              "terrain_type": "water",
+              "resource_node": "food_fish",
+              "yields": {"food": 7, "wood": 0, "stone": 0, "science": 0},
+              "era_score_gained": 3,
+              "outcome_title": "Big Dutch Pike",
+              "outcome_message": "Great catch! Reeled in a hefty Dutch pike! (+7 Food, +3 Era)",
+              "next_harvest_at": "2026-12-12T23:55:00Z",
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "resources": {"food": 27, "wood": 20, "stone": 10, "science": 14},
+                "era_score": 40,
+                "walked_meters": 525.5
+              }
+            }
+        """.trimIndent()
+        val harvest = json.decodeFromString<HarvestHexResponse>(harvestRaw)
+        assertEquals("water", harvest.terrainType)
+        assertEquals("food_fish", harvest.resourceNode)
+        assertEquals("Big Dutch Pike", harvest.outcomeTitle)
+        assertEquals(7, harvest.yields.food)
+
+        val errRaw = """{"error":{"code":"already_claimed","message":"this finding has already been claimed"}}"""
+        val err = json.decodeFromString<ApiErrorEnvelope>(errRaw)
+        assertEquals("already_claimed", err.error.code)
+    }
+
+    @Test
+    fun clampToRemainingCapsContributionToNeededAmounts() {
+        val inventory = Resources(food = 20, wood = 25, stone = 15, science = 5)
+        val cost = Resources(wood = 30, stone = 15)
+        val progress = Resources(wood = 20, stone = 5)
+
+        val clamped = inventory.clampToRemaining(cost, progress)
+        assertEquals(Resources(food = 0, wood = 10, stone = 10, science = 0), clamped)
+    }
+
+    @Test
+    fun encodesAndDecodesAccountRequestsAndStatusResponse() {
+        val cpJson = json.encodeToString(ChangePasswordRequest("oldpass", "newpass123"))
+        val cpDecoded = json.decodeFromString<ChangePasswordRequest>(cpJson)
+        assertEquals("oldpass", cpDecoded.currentPassword)
+        assertEquals("newpass123", cpDecoded.newPassword)
+
+        val rpJson = json.encodeToString(ResetProgressRequest(resetStructures = false))
+        val rpDecoded = json.decodeFromString<ResetProgressRequest>(rpJson)
+        assertEquals(false, rpDecoded.resetStructures)
+
+        val status = json.decodeFromString<StatusResponse>("""{"status":"password_updated"}""")
+        assertEquals("password_updated", status.status)
+
+        val farmHarvestRaw = """
+            {
+              "structure": {
+                "id": "st-farm",
+                "h3_index": "8a1968b654c7fff",
+                "faction_id": "f-1",
+                "builder_id": "p-1",
+                "kind": "farm",
+                "status": "active",
+                "cost": {"food": 0, "wood": 45, "stone": 25, "science": 0},
+                "progress": {"food": 0, "wood": 45, "stone": 25, "science": 0},
+                "vision_radius": 1,
+                "build_radius": 4,
+                "connected": true,
+                "in_territory": true,
+                "stored_food": 0.4,
+                "food_cap": 120,
+                "food_per_hour": 2.0,
+                "steward_id": "p-1",
+                "steward_username": "yurick",
+                "steward_score": 70.0,
+                "created_at": "2026-12-15T10:00:00Z"
+              },
+              "food_harvested": 58,
+              "steward_bonus_applied": true,
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "resources": {"food": 78, "wood": 20, "stone": 10, "science": 0},
+                "era_score": 50
+              }
+            }
+        """.trimIndent()
+        val farmHarvest = json.decodeFromString<HarvestFarmResponse>(farmHarvestRaw)
+        assertEquals(58, farmHarvest.foodHarvested)
+        assertTrue(farmHarvest.stewardBonusApplied)
+        assertEquals("yurick", farmHarvest.structure.stewardUsername)
+        assertEquals(120, farmHarvest.structure.foodCap)
+
+        val depRaw = """
+            {
+              "structure_id": "st-farm",
+              "food_deposited": 25,
+              "era_score_gained": 5,
+              "faction_economy": {
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "population": 12,
+                "unique_vision_hexes": 148,
+                "granary_food": 149.5,
+                "granary_cap": 250,
+                "upkeep_per_hour": 1.8,
+                "science_per_hour": 1.2,
+                "era_per_hour": 3.0,
+                "in_famine": false
+              },
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Pijnacker-Delft Settlers",
+                "resources": {"food": 43, "wood": 20, "stone": 10, "science": 0},
+                "era_score": 55
+              }
+            }
+        """.trimIndent()
+        val dep = json.decodeFromString<DepositFoodResponse>(depRaw)
+        assertEquals(25, dep.foodDeposited)
+        assertEquals(5, dep.eraScoreGained)
+        assertEquals(149.5, dep.factionEconomy.granaryFood, 0.01)
+
+        val ver = json.decodeFromString<AppVersionDto>(
+            """{"version_code":2,"version_name":"0.2.0","download_url":"/download/civgeo.apk","apk_size_bytes":61939094,"updated_at":"2026-12-15T17:09:40Z"}""",
+        )
+        assertEquals(2, ver.versionCode)
+        assertEquals("0.2.0", ver.versionName)
+        assertTrue(ver.isNewerThan(1))
+        assertFalse(ver.isNewerThan(2))
+        assertEquals("https://civ.example.com/download/civgeo.apk", ver.resolveDownloadUrl("https://civ.example.com/"))
+        val absVer = ver.copy(downloadUrl = "https://cdn.example.com/civgeo.apk")
+        assertEquals("https://cdn.example.com/civgeo.apk", absVer.resolveDownloadUrl("https://civ.example.com"))
+    }
+}

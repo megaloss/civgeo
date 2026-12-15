@@ -1,0 +1,808 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"time"
+
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// StructureService handles creating and cooperatively building faction structures.
+type StructureService struct {
+	pool *pgxpool.Pool
+	cfg  config.Config
+	bus  eventbus.Bus
+}
+
+// NewStructureService creates a StructureService.
+func NewStructureService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *StructureService {
+	return &StructureService{pool: pool, cfg: cfg, bus: bus}
+}
+
+// ContributeResponse returns updated structure state, applied contribution, and player profile.
+type ContributeResponse struct {
+	Structure domain.StructureDTO  `json:"structure"`
+	Applied   domain.Resources     `json:"applied"`
+	Completed bool                 `json:"completed"`
+	Player    domain.PlayerProfile `json:"player"`
+}
+
+// HarvestFarmResponse is returned after harvesting Food from an active Polder Farm silo.
+type HarvestFarmResponse struct {
+	Structure           domain.StructureDTO  `json:"structure"`
+	FoodHarvested       int                  `json:"food_harvested"`
+	StewardBonusApplied bool                 `json:"steward_bonus_applied"`
+	Player              domain.PlayerProfile `json:"player"`
+}
+
+// DepositFoodResponse is returned after depositing Food into the shared Faction Granary.
+type DepositFoodResponse struct {
+	StructureID    string                   `json:"structure_id"`
+	FoodDeposited  int                      `json:"food_deposited"`
+	EraScoreGained int                      `json:"era_score_gained"`
+	FactionEconomy domain.FactionEconomyDTO `json:"faction_economy"`
+	Player         domain.PlayerProfile     `json:"player"`
+}
+
+// Create places a new under-construction co-op structure on a nearby non-water hex.
+func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind string) (domain.StructureDTO, error) {
+	blueprint, ok := domain.StructureBlueprints[kind]
+	if !ok {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_structure_kind", "unsupported structure kind")
+	}
+
+	player, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return domain.StructureDTO{}, err
+	}
+	if player.LastH3 == nil || *player.LastH3 == "" {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "location_required", "report your location before placing structures")
+	}
+
+	dist, err := geo.GridDistance(*player.LastH3, h3Index)
+	if err != nil {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_h3", "invalid h3_index")
+	}
+	if dist > s.cfg.InteractionRadius {
+		return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "move closer to place a structure on this hex")
+	}
+	buildRadius := s.cfg.BuildRadiusFor(kind)
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return domain.StructureDTO{}, fmt.Errorf("begin create structure tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var terrainType, parentH3 string
+	err = tx.QueryRow(ctx, `SELECT terrain_type, parent_h3 FROM hexes WHERE h3_index = $1`, h3Index).Scan(&terrainType, &parentH3)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.StructureDTO{}, newAppError(http.StatusNotFound, "hex_not_found", "target hex does not exist")
+		}
+		return domain.StructureDTO{}, fmt.Errorf("lookup target hex: %w", err)
+	}
+	if terrainType == "water" {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "cannot build structures on water hexes")
+	}
+	if kind == "farm" && terrainType != "farmland" {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "Farms can only be built on farmland hexes")
+	}
+
+	costRaw, err := json.Marshal(blueprint.Cost)
+	if err != nil {
+		return domain.StructureDTO{}, err
+	}
+
+	var st domain.StructureDTO
+	var resCostRaw, resProgRaw []byte
+	var ev eventbus.Event
+
+	if kind == "hut" {
+		var playerResRaw []byte
+		var homeStructureID *string
+		err = tx.QueryRow(ctx, `
+			SELECT resources, home_structure_id::text
+			FROM players
+			WHERE id = $1
+			FOR UPDATE
+		`, playerID).Scan(&playerResRaw, &homeStructureID)
+		if err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("lock player for hut: %w", err)
+		}
+		if homeStructureID != nil && *homeStructureID != "" {
+			return domain.StructureDTO{}, newAppError(http.StatusConflict, "home_already_exists", "you already have a Home Hut")
+		}
+
+		var playerRes domain.Resources
+		if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+			return domain.StructureDTO{}, err
+		}
+		if !playerRes.CanAfford(blueprint.Cost) {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough resources to build your Home Hut")
+		}
+
+		newPlayerResRaw, err := json.Marshal(playerRes.Sub(blueprint.Cost))
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+
+		err = tx.QueryRow(ctx, `
+			INSERT INTO structures (
+				h3_index, faction_id, builder_id, kind, status,
+				cost, progress, vision_radius, build_radius, completed_at
+			)
+			VALUES ($1, $2, $3, 'hut', 'active', $4, $4, $5, $6, now())
+			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+			          cost, progress, vision_radius, build_radius, created_at, completed_at
+		`, h3Index, player.FactionID, playerID, costRaw, blueprint.VisionRadius, buildRadius).Scan(
+			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.CreatedAt, &st.CompletedAt,
+		)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				if pgErr.ConstraintName == "idx_structures_one_hut_per_builder" {
+					return domain.StructureDTO{}, newAppError(http.StatusConflict, "home_already_exists", "you already have a Home Hut")
+				}
+				return domain.StructureDTO{}, newAppError(http.StatusConflict, "hex_occupied", "a structure already exists on this hex")
+			}
+			return domain.StructureDTO{}, fmt.Errorf("insert home hut: %w", err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO structure_contributions (structure_id, player_id, resources)
+			VALUES ($1, $2, $3)
+		`, st.ID, playerID, costRaw); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("record home hut contribution: %w", err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			UPDATE players
+			SET resources = $1, era_score = era_score + 25, home_structure_id = $2
+			WHERE id = $3
+		`, newPlayerResRaw, st.ID, playerID); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("update player after home hut: %w", err)
+		}
+		if err := upsertStructureShare(ctx, tx, st.ID, playerID, blueprint.Cost, 0); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("record home hut share: %w", err)
+		}
+
+		st.Connected = true
+		st.InTerritory = true
+
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureCompleted", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"faction_id":   st.FactionID,
+			"player_id":    player.ID,
+			"username":     player.Username,
+		})
+	} else {
+		terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, player.FactionID, player.HomeStructureID, false)
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+		if !terr.HasHome {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "home_required", "build your Home Hut first before placing other structures")
+		}
+		if !terr.ContainsHex(h3Index) {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "outside_territory", "this hex is outside your connected territory")
+		}
+
+		progressRaw, err := json.Marshal(domain.Resources{})
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+
+		err = tx.QueryRow(ctx, `
+			INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius)
+			VALUES ($1, $2, $3, $4, 'under_construction', $5, $6, $7, $8)
+			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+			          cost, progress, vision_radius, build_radius, created_at, completed_at
+		`, h3Index, player.FactionID, playerID, kind, costRaw, progressRaw, blueprint.VisionRadius, buildRadius).Scan(
+			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.CreatedAt, &st.CompletedAt,
+		)
+		if err != nil {
+			if isUniqueViolation(err) {
+				return domain.StructureDTO{}, newAppError(http.StatusConflict, "hex_occupied", "a structure already exists on this hex")
+			}
+			return domain.StructureDTO{}, fmt.Errorf("insert structure: %w", err)
+		}
+		st.InTerritory = true
+
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureStarted", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"faction_id":   st.FactionID,
+			"builder_id":   player.ID,
+			"username":     player.Username,
+		})
+	}
+	if err != nil {
+		return domain.StructureDTO{}, err
+	}
+
+	if err := json.Unmarshal(resCostRaw, &st.Cost); err != nil {
+		return domain.StructureDTO{}, err
+	}
+	if err := json.Unmarshal(resProgRaw, &st.Progress); err != nil {
+		return domain.StructureDTO{}, err
+	}
+	single := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
+		return domain.StructureDTO{}, err
+	}
+	st = single[0]
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.StructureDTO{}, fmt.Errorf("commit create structure tx: %w", err)
+	}
+
+	s.bus.Publish(ctx, ev)
+	return st, nil
+}
+
+// Contribute applies player resources toward an under-construction faction structure.
+func (s *StructureService) Contribute(ctx context.Context, playerID, structureID string, offer domain.Resources) (ContributeResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return ContributeResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	if offer.HasNegative() || !offer.HasPositive() {
+		return ContributeResponse{}, newAppError(http.StatusBadRequest, "invalid_contribution", "contribution must include at least one positive resource and no negatives")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ContributeResponse{}, fmt.Errorf("begin contribute tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Lock structure first, then player, for consistent lock ordering.
+	var st domain.StructureDTO
+	var costRaw, progressRaw []byte
+	var parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius,
+		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ContributeResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return ContributeResponse{}, fmt.Errorf("lock structure: %w", err)
+	}
+	if err := json.Unmarshal(costRaw, &st.Cost); err != nil {
+		return ContributeResponse{}, err
+	}
+	if err := json.Unmarshal(progressRaw, &st.Progress); err != nil {
+		return ContributeResponse{}, err
+	}
+
+	var playerFactionID, username string
+	var playerResRaw []byte
+	var homeStructureID *string
+	err = tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, home_structure_id::text
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &homeStructureID)
+	if err != nil {
+		return ContributeResponse{}, fmt.Errorf("lock player: %w", err)
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return ContributeResponse{}, err
+	}
+
+	if st.FactionID != playerFactionID {
+		return ContributeResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only contribute to your faction's structures")
+	}
+	if st.Status != "under_construction" {
+		return ContributeResponse{}, newAppError(http.StatusConflict, "already_completed", "structure is already active")
+	}
+	if homeStructureID == nil || *homeStructureID == "" {
+		return ContributeResponse{}, newAppError(http.StatusForbidden, "home_required", "build your Home Hut first before contributing to structures")
+	}
+
+	terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, playerFactionID, homeStructureID, false)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+	if !terr.ContainsHex(st.H3Index) {
+		return ContributeResponse{}, newAppError(http.StatusForbidden, "outside_territory", "this structure is outside your connected territory")
+	}
+
+	applied := offer.ClampToRemaining(st.Cost, st.Progress)
+	if !applied.HasPositive() {
+		return ContributeResponse{}, newAppError(http.StatusConflict, "already_completed", "structure requires no further resources")
+	}
+	if !playerRes.CanAfford(applied) {
+		return ContributeResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough resources for this contribution")
+	}
+
+	newPlayerRes := playerRes.Sub(applied)
+	newPlayerResRaw, err := json.Marshal(newPlayerRes)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+
+	newProgress := st.Progress.Add(applied)
+	newProgressRaw, err := json.Marshal(newProgress)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+
+	completed := newProgress.Meets(st.Cost)
+	eraGain := 0
+	if completed {
+		eraGain = 25
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET resources = $1, era_score = era_score + $2
+		WHERE id = $3
+	`, newPlayerResRaw, eraGain, playerID); err != nil {
+		return ContributeResponse{}, fmt.Errorf("deduct player resources: %w", err)
+	}
+
+	appliedRaw, err := json.Marshal(applied)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO structure_contributions (structure_id, player_id, resources)
+		VALUES ($1, $2, $3)
+	`, structureID, playerID, appliedRaw); err != nil {
+		return ContributeResponse{}, fmt.Errorf("record contribution: %w", err)
+	}
+	if err := upsertStructureShare(ctx, tx, structureID, playerID, applied, 0); err != nil {
+		return ContributeResponse{}, fmt.Errorf("record contribution share: %w", err)
+	}
+
+	var ev eventbus.Event
+	if completed {
+		if st.Kind == "farm" {
+			err = tx.QueryRow(ctx, `
+				UPDATE structures
+				SET progress = $1, status = 'active', completed_at = now(), stored_food = 0, last_produced_at = now()
+				WHERE id = $2
+				RETURNING status, completed_at, last_produced_at
+			`, newProgressRaw, structureID).Scan(&st.Status, &st.CompletedAt, &st.LastProducedAt)
+			st.StoredFood = 0
+		} else {
+			err = tx.QueryRow(ctx, `
+				UPDATE structures
+				SET progress = $1, status = 'active', completed_at = now()
+				WHERE id = $2
+				RETURNING status, completed_at
+			`, newProgressRaw, structureID).Scan(&st.Status, &st.CompletedAt)
+		}
+		if err != nil {
+			return ContributeResponse{}, fmt.Errorf("complete structure: %w", err)
+		}
+		enrichFarmState(&st, time.Now().UTC())
+
+		if st.Kind == "outpost" {
+			claimCells, err := geo.GridDisk(st.H3Index, 1)
+			if err != nil {
+				return ContributeResponse{}, err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE hexes
+				SET owner_faction_id = $1
+				WHERE h3_index = ANY($2) AND owner_faction_id IS NULL
+			`, st.FactionID, claimCells); err != nil {
+				return ContributeResponse{}, fmt.Errorf("claim outpost territory: %w", err)
+			}
+		}
+
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureCompleted", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"faction_id":   st.FactionID,
+			"player_id":    playerID,
+			"username":     username,
+		})
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE structures SET progress = $1 WHERE id = $2`, newProgressRaw, structureID)
+		if err != nil {
+			return ContributeResponse{}, fmt.Errorf("update structure progress: %w", err)
+		}
+
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureContributed", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"applied":      applied,
+			"player_id":    playerID,
+			"username":     username,
+		})
+	}
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+
+	st.Progress = newProgress
+	st.InTerritory = true
+	st.Connected = completed
+	updatedSlice := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, tx, playerID, updatedSlice); err != nil {
+		return ContributeResponse{}, err
+	}
+	st = updatedSlice[0]
+
+	if err := tx.Commit(ctx); err != nil {
+		return ContributeResponse{}, fmt.Errorf("commit contribute tx: %w", err)
+	}
+
+	s.bus.Publish(ctx, ev)
+
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+
+	return ContributeResponse{
+		Structure: st,
+		Applied:   applied,
+		Completed: completed,
+		Player:    profile,
+	}, nil
+}
+
+// HarvestFarm collects stockpiled Food from an active Polder Farm within interaction range (k <= 1).
+func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureID string) (HarvestFarmResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return HarvestFarmResponse{}, fmt.Errorf("begin harvest farm tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Lock structure first, then player.
+	var st domain.StructureDTO
+	var costRaw, progressRaw []byte
+	var rawStoredFood float64
+	var parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius,
+		&rawStoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HarvestFarmResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return HarvestFarmResponse{}, fmt.Errorf("lock farm: %w", err)
+	}
+	if err := json.Unmarshal(costRaw, &st.Cost); err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	if err := json.Unmarshal(progressRaw, &st.Progress); err != nil {
+		return HarvestFarmResponse{}, err
+	}
+
+	var playerFactionID, username string
+	var playerResRaw []byte
+	var lastH3, homeStructureID *string
+	err = tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, last_h3, home_structure_id::text
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &homeStructureID)
+	if err != nil {
+		return HarvestFarmResponse{}, fmt.Errorf("lock player for farm harvest: %w", err)
+	}
+
+	if st.FactionID != playerFactionID {
+		return HarvestFarmResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only harvest your faction's farms")
+	}
+	if st.Kind != "farm" {
+		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "not_a_farm", "this structure is not a Polder Farm")
+	}
+	if st.Status != "active" {
+		return HarvestFarmResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction on this farm before harvesting")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before harvesting farms")
+	}
+	dist, err := geo.GridDistance(*lastH3, st.H3Index)
+	if err != nil || dist > s.cfg.InteractionRadius {
+		return HarvestFarmResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to harvest this farm")
+	}
+
+	now := time.Now().UTC()
+	eff := EffectiveFarmFood(rawStoredFood, st.LastProducedAt, now)
+	baseHarvested := int(math.Floor(eff))
+	if baseHarvested < 1 {
+		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "silo_empty", "farm silo has less than 1 Food ready to harvest")
+	}
+	rem := eff - float64(baseHarvested)
+
+	stewardCovered, err := isPlayerStewardCoveringHex(ctx, tx, playerID, playerFactionID, homeStructureID, st.H3Index)
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	harvested := baseHarvested
+	stewardBonus := false
+	if stewardCovered {
+		harvested, stewardBonus = ApplyStewardFoodBonus(baseHarvested)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE structures
+		SET stored_food = $1, last_produced_at = $2
+		WHERE id = $3
+	`, rem, now, structureID); err != nil {
+		return HarvestFarmResponse{}, fmt.Errorf("update farm silo: %w", err)
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	newPlayerResRaw, err := json.Marshal(playerRes.Add(domain.Resources{Food: harvested}))
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newPlayerResRaw, playerID); err != nil {
+		return HarvestFarmResponse{}, fmt.Errorf("credit harvested farm food: %w", err)
+	}
+
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "FarmHarvested", map[string]any{
+		"structure_id":   st.ID,
+		"h3_index":       st.H3Index,
+		"food_harvested": harvested,
+		"steward_bonus":  stewardBonus,
+		"player_id":      playerID,
+		"username":       username,
+	})
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+
+	terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, playerFactionID, homeStructureID, false)
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+
+	st.StoredFood = rem
+	st.LastProducedAt = &now
+	enrichFarmState(&st, now)
+	st.Connected = terr.ConnectedIDs[st.ID]
+	st.InTerritory = terr.ContainsHex(st.H3Index)
+	farmSlice := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, tx, playerID, farmSlice); err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	st = farmSlice[0]
+
+	if err := tx.Commit(ctx); err != nil {
+		return HarvestFarmResponse{}, fmt.Errorf("commit harvest farm tx: %w", err)
+	}
+
+	s.bus.Publish(ctx, ev)
+
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	return HarvestFarmResponse{
+		Structure:           st,
+		FoodHarvested:       harvested,
+		StewardBonusApplied: stewardBonus,
+		Player:              profile,
+	}, nil
+}
+
+// DepositFood transfers personal Food into the shared Faction Granary at any active structure within k <= 1.
+func (s *StructureService) DepositFood(ctx context.Context, playerID, structureID string, amount int) (DepositFoodResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	if amount <= 0 {
+		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "invalid_deposit", "deposit amount must be positive")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("begin deposit food tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Resolve faction first without locking so we follow global lock order: factions -> structures -> players.
+	var factionID, parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.faction_id::text, h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+	`, structureID).Scan(&factionID, &parentH3)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return DepositFoodResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return DepositFoodResponse{}, fmt.Errorf("lookup structure faction: %w", err)
+	}
+
+	var granaryFood float64
+	if err := tx.QueryRow(ctx, `SELECT granary_food FROM factions WHERE id = $1 FOR UPDATE`, factionID).Scan(&granaryFood); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("lock faction: %w", err)
+	}
+
+	structRows, err := tx.Query(ctx, `
+		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+		       cost, progress, vision_radius, build_radius, stored_food, last_produced_at,
+		       created_at, completed_at
+		FROM structures
+		WHERE faction_id = $1
+		ORDER BY created_at ASC
+		FOR UPDATE
+	`, factionID)
+	if err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("lock faction structures: %w", err)
+	}
+	factionStructs, err := scanStructureRows(structRows)
+	structRows.Close()
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+
+	var target *domain.StructureDTO
+	for i := range factionStructs {
+		if factionStructs[i].ID == structureID {
+			target = &factionStructs[i]
+			break
+		}
+	}
+	if target == nil {
+		return DepositFoodResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+	}
+
+	var playerFactionID, username string
+	var playerResRaw []byte
+	var lastH3 *string
+	err = tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, last_h3
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3)
+	if err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("lock player for deposit: %w", err)
+	}
+
+	if target.FactionID != playerFactionID {
+		return DepositFoodResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only deposit to your faction's structures")
+	}
+	if target.Status != "active" {
+		return DepositFoodResponse{}, newAppError(http.StatusConflict, "structure_not_active", "structure must be active to receive Food deposits")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before depositing Food")
+	}
+	dist, err := geo.GridDistance(*lastH3, target.H3Index)
+	if err != nil || dist > s.cfg.InteractionRadius {
+		return DepositFoodResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to an active structure to deposit Food")
+	}
+
+	_, _, granaryCap := ComputeFactionMetrics(factionStructs)
+	space := int(math.Ceil(float64(granaryCap) - granaryFood - 1e-9))
+	if space <= 0 {
+		return DepositFoodResponse{}, newAppError(http.StatusConflict, "granary_full", "faction granary is already at full capacity")
+	}
+
+	deposited := amount
+	if deposited > space {
+		deposited = space
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return DepositFoodResponse{}, err
+	}
+	if playerRes.Food < deposited {
+		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough Food to deposit")
+	}
+
+	eraGain := GranaryDepositEraReward(deposited)
+	newGranary := math.Min(float64(granaryCap), granaryFood+float64(deposited))
+	newPlayerResRaw, err := json.Marshal(playerRes.Sub(domain.Resources{Food: deposited}))
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE factions
+		SET granary_food = $1, famine_started_at = NULL, last_decay_at = NULL
+		WHERE id = $2
+	`, newGranary, factionID); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("update faction granary: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET resources = $1, era_score = era_score + $2
+		WHERE id = $3
+	`, newPlayerResRaw, eraGain, playerID); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("deduct player deposited food: %w", err)
+	}
+	if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("record granary feed share: %w", err)
+	}
+
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "GranaryDeposited", map[string]any{
+		"structure_id":   target.ID,
+		"h3_index":       target.H3Index,
+		"food_deposited": deposited,
+		"era_gained":     eraGain,
+		"player_id":      playerID,
+		"username":       username,
+	})
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+
+	econ, err := LoadFactionEconomy(ctx, tx, factionID, factionStructs)
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("commit deposit food tx: %w", err)
+	}
+
+	s.bus.Publish(ctx, ev)
+
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+	return DepositFoodResponse{
+		StructureID:    structureID,
+		FoodDeposited:  deposited,
+		EraScoreGained: eraGain,
+		FactionEconomy: econ,
+		Player:         profile,
+	}, nil
+}

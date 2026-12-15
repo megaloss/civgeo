@@ -1,0 +1,101 @@
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"civ-server/internal/domain"
+	"civ-server/internal/service"
+	"github.com/go-chi/chi/v5"
+)
+
+type createStructureRequest struct {
+	H3Index string `json:"h3_index"`
+	Kind    string `json:"kind"`
+}
+
+type contributeStructureRequest struct {
+	Resources domain.Resources `json:"resources"`
+}
+
+type depositFoodRequest struct {
+	Amount int `json:"amount"`
+}
+
+func handleCreateStructure(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req createStructureRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.Create(r.Context(), playerID, req.H3Index, req.Kind)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, res)
+	}
+}
+
+func handleContributeStructure(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		structureID := chi.URLParam(r, "id")
+		var req contributeStructureRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.Contribute(r.Context(), playerID, structureID, req.Resources)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleHarvestFarm(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		structureID := chi.URLParam(r, "id")
+		res, err := svc.HarvestFarm(r.Context(), playerID, structureID)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleDepositFood(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		structureID := chi.URLParam(r, "id")
+		var req depositFoodRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.DepositFood(r.Context(), playerID, structureID, req.Amount)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}

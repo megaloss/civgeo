@@ -1,0 +1,700 @@
+package nl.yurick.civ.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import nl.yurick.civ.BuildConfig
+import nl.yurick.civ.data.ApiException
+import nl.yurick.civ.data.AppVersionDto
+import nl.yurick.civ.data.CivApiClient
+import nl.yurick.civ.data.FactionEconomyDto
+import nl.yurick.civ.data.FindingDto
+import nl.yurick.civ.data.GameSettings
+import nl.yurick.civ.data.HexDto
+import nl.yurick.civ.data.LocationRequest
+import nl.yurick.civ.data.LocationResponse
+import nl.yurick.civ.data.NearbyPlayerDto
+import nl.yurick.civ.data.PlayerProfile
+import nl.yurick.civ.data.RegionDto
+import nl.yurick.civ.data.SessionStore
+import nl.yurick.civ.data.StructureDto
+import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.location.AlertNotifier
+import nl.yurick.civ.location.ExplorationBus
+import nl.yurick.civ.location.ExplorationForegroundService
+
+sealed interface SelectedSheet {
+    data class Finding(val finding: FindingDto) : SelectedSheet
+    data class Structure(val structure: StructureDto) : SelectedSheet
+    data class Hex(val hex: HexDto) : SelectedSheet
+}
+
+data class GameUiState(
+    val serverUrl: String = "",
+    val token: String? = null,
+    val isAuthBusy: Boolean = false,
+    val authError: String? = null,
+    val isSyncing: Boolean = false,
+    val player: PlayerProfile? = null,
+    val regions: List<RegionDto> = emptyList(),
+    val inRangeH3: Set<String> = emptySet(),
+    val hexesById: Map<String, HexDto> = emptyMap(),
+    val findingsById: Map<String, FindingDto> = emptyMap(),
+    val structuresById: Map<String, StructureDto> = emptyMap(),
+    val territory: TerritoryDto = TerritoryDto(),
+    val factionEconomy: FactionEconomyDto? = null,
+    val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
+    val currentH3: String? = null,
+    val currentLat: Double? = null,
+    val currentLon: Double? = null,
+    val cameraLat: Double? = null,
+    val cameraLon: Double? = null,
+    val cameraZoom: Double = 15.8,
+    val cameraTilt: Double = 35.0,
+    val cameraBearing: Double = 0.0,
+    val hasCenteredOnBootstrap: Boolean = false,
+    val hasCenteredOnLiveGps: Boolean = false,
+    val headingDeg: Float = 0f,
+    val latestSeq: Long = 0L,
+    val debugWalkMode: Boolean = false,
+    val settings: GameSettings = GameSettings(),
+    val showSettings: Boolean = false,
+    val isSettingsBusy: Boolean = false,
+    val settingsFeedback: String? = null,
+    val isBackgroundRunning: Boolean = false,
+    val availableUpdate: AppVersionDto? = null,
+    val previewBuildKind: String? = null,
+    val selectedSheet: SelectedSheet? = null,
+    val bannerMessage: String? = null,
+) {
+    val isLoggedIn: Boolean get() = !token.isNullOrBlank()
+}
+
+class GameViewModel(application: Application) : AndroidViewModel(application) {
+    private val sessionStore = SessionStore(application)
+    private val api = CivApiClient()
+    private val alertedFindingIds = mutableSetOf<String>()
+
+    private val _state = MutableStateFlow(loadInitialState())
+    val state: StateFlow<GameUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            ExplorationBus.events.collect { sync ->
+                _state.update { prev ->
+                    applyLocationSync(prev, sync.lat, sync.lon, sync.response)
+                }
+            }
+        }
+        viewModelScope.launch {
+            ExplorationBus.isServiceRunning.collect { running ->
+                val latestSettings = sessionStore.loadSettings()
+                _state.update { it.copy(isBackgroundRunning = running, settings = latestSettings) }
+            }
+        }
+        checkForAppUpdate(userInitiated = false)
+        if (_state.value.isLoggedIn) {
+            refreshBootstrap()
+        }
+    }
+
+    fun checkForAppUpdate(userInitiated: Boolean = false) {
+        val url = _state.value.serverUrl
+        if (url.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val remote = api.fetchAppVersion(url)
+                if (remote.isNewerThan(BuildConfig.VERSION_CODE)) {
+                    _state.update {
+                        it.copy(
+                            availableUpdate = remote,
+                            settingsFeedback = if (userInitiated) null else it.settingsFeedback,
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            availableUpdate = null,
+                            settingsFeedback = if (userInitiated) {
+                                "You're on the latest version (v${BuildConfig.VERSION_NAME})."
+                            } else {
+                                it.settingsFeedback
+                            },
+                        )
+                    }
+                }
+            } catch (err: Exception) {
+                if (userInitiated) {
+                    _state.update { it.copy(settingsFeedback = formatError(err)) }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _state.update { it.copy(availableUpdate = null) }
+    }
+
+    private fun loadInitialState(): GameUiState {
+        val stored = sessionStore.load()
+        return GameUiState(
+            serverUrl = stored.serverUrl,
+            token = stored.token,
+            settings = sessionStore.loadSettings(),
+        )
+    }
+
+    fun authenticate(serverUrl: String, username: String, password: String, isRegister: Boolean) {
+        val cleanUrl = serverUrl.trim().trimEnd('/')
+        if (cleanUrl.isBlank() || username.isBlank() || password.isBlank()) {
+            _state.update { it.copy(authError = "Server URL, username, and password are required") }
+            return
+        }
+
+        viewModelScope.launch {
+            _state.update { it.copy(isAuthBusy = true, authError = null) }
+            try {
+                val res = if (isRegister) {
+                    api.register(cleanUrl, username.trim(), password)
+                } else {
+                    api.login(cleanUrl, username.trim(), password)
+                }
+                sessionStore.saveAuth(cleanUrl, res.token, res.player.username)
+                _state.update {
+                    it.copy(
+                        serverUrl = cleanUrl,
+                        token = res.token,
+                        player = res.player,
+                        isAuthBusy = false,
+                        authError = null,
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update {
+                    it.copy(
+                        isAuthBusy = false,
+                        authError = formatError(err),
+                    )
+                }
+            }
+        }
+    }
+
+    fun logout() {
+        ExplorationForegroundService.stop(getApplication())
+        alertedFindingIds.clear()
+        sessionStore.clearAuth()
+        _state.update {
+            GameUiState(
+                serverUrl = it.serverUrl,
+                settings = sessionStore.loadSettings(),
+            )
+        }
+    }
+
+    fun refreshBootstrap() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val boot = api.bootstrap(url, token)
+                _state.update { prev ->
+                    val updatedStructs = boot.structures.associateBy { it.id }
+                    val refreshedSheet = (prev.selectedSheet as? SelectedSheet.Structure)?.let { s ->
+                        updatedStructs[s.structure.id]?.let { SelectedSheet.Structure(it) }
+                    } ?: prev.selectedSheet
+                    prev.copy(
+                        isSyncing = false,
+                        player = boot.player,
+                        regions = boot.regions,
+                        inRangeH3 = boot.inRangeH3.toSet(),
+                        hexesById = boot.discoveredHexes.associateBy { it.h3Index },
+                        findingsById = boot.findings.associateBy { it.id },
+                        structuresById = updatedStructs,
+                        territory = boot.territory,
+                        factionEconomy = boot.factionEconomy,
+                        selectedSheet = refreshedSheet,
+                        currentH3 = boot.player.lastH3 ?: prev.currentH3,
+                        currentLat = boot.player.lastLat ?: prev.currentLat,
+                        currentLon = boot.player.lastLon ?: prev.currentLon,
+                        latestSeq = maxOf(prev.latestSeq, boot.latestSeq),
+                    )
+                }
+            } catch (err: ApiException) {
+                if (err.status == 401) {
+                    logout()
+                    _state.update { it.copy(authError = "Session expired, please sign in again") }
+                } else {
+                    _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun updateHeading(deg: Float) {
+        _state.update { it.copy(headingDeg = deg) }
+    }
+
+    fun updateCameraPosition(
+        lat: Double,
+        lon: Double,
+        zoom: Double,
+        tilt: Double,
+        bearing: Double,
+    ) {
+        _state.update {
+            it.copy(
+                cameraLat = lat,
+                cameraLon = lon,
+                cameraZoom = zoom,
+                cameraTilt = tilt,
+                cameraBearing = bearing,
+            )
+        }
+    }
+
+    fun markCenteredOnBootstrap() {
+        _state.update { it.copy(hasCenteredOnBootstrap = true) }
+    }
+
+    fun markCenteredOnLiveGps() {
+        _state.update { it.copy(hasCenteredOnLiveGps = true, hasCenteredOnBootstrap = true) }
+    }
+
+    fun reportLocation(lat: Double, lon: Double, accuracyM: Float, simulated: Boolean = false) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        val sinceSeq = _state.value.latestSeq
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true, currentLat = lat, currentLon = lon) }
+            try {
+                val res = api.updateLocation(
+                    url,
+                    token,
+                    LocationRequest(
+                        lat = lat,
+                        lon = lon,
+                        accuracyM = accuracyM,
+                        sinceSeq = sinceSeq,
+                        simulated = simulated,
+                    ),
+                )
+                val curSettings = _state.value.settings
+                val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
+                var alertedAny = false
+                for (f in res.findings) {
+                    if (f.h3Index in visibleHexIds &&
+                        alertedFindingIds.add(f.id) &&
+                        AlertNotifier.shouldAlertFinding(f.kind, curSettings)
+                    ) {
+                        alertedAny = true
+                    }
+                }
+                if (alertedAny || (res.milestonesUnlocked.isNotEmpty() && curSettings.alertMilestones)) {
+                    AlertNotifier.triggerVibration(getApplication(), curSettings)
+                }
+                _state.update { prev ->
+                    applyLocationSync(prev, lat, lon, res)
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    private fun applyLocationSync(
+        prev: GameUiState,
+        lat: Double,
+        lon: Double,
+        res: LocationResponse,
+    ): GameUiState {
+        val mergedHexes = prev.hexesById.toMutableMap().apply {
+            for (h in res.hexes) put(h.h3Index, h)
+        }
+        val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
+        val mergedFindings = prev.findingsById.toMutableMap().apply {
+            entries.removeAll { (_, f) -> f.h3Index in visibleHexIds }
+            for (f in res.findings) put(f.id, f)
+        }
+        val mergedStructures = prev.structuresById.toMutableMap().apply {
+            for (s in res.structures) put(s.id, s)
+        }
+        val banner = when {
+            res.milestonesUnlocked.contains("expedition_2km") ->
+                "Expedition 2 km milestone! (+10 Science, +20 Era Score)"
+            res.milestonesUnlocked.contains("supply_cart_500m") ->
+                "Supply Cart arrived! (+5 Food, +5 Wood, +3 Stone)"
+            res.newlyDiscoveredH3.isNotEmpty() ->
+                "Explored ${res.newlyDiscoveredH3.size} new hex(es)!"
+            res.events.isNotEmpty() ->
+                "${res.events.last().eventType} nearby"
+            else -> prev.bannerMessage
+        }
+        return prev.copy(
+            isSyncing = false,
+            player = res.player,
+            currentH3 = res.currentH3,
+            currentLat = lat,
+            currentLon = lon,
+            inRangeH3 = visibleHexIds,
+            hexesById = mergedHexes,
+            findingsById = mergedFindings,
+            structuresById = mergedStructures,
+            territory = res.territory,
+            factionEconomy = res.factionEconomy ?: prev.factionEconomy,
+            nearbyPlayers = res.nearbyPlayers,
+            latestSeq = maxOf(prev.latestSeq, res.latestSeq),
+            bannerMessage = banner,
+        )
+    }
+
+    fun harvestHex(h3Index: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.harvestHex(url, token, h3Index)
+                _state.update { prev ->
+                    val updatedHex = prev.hexesById[h3Index]?.copy(nextHarvestAt = res.nextHarvestAt)
+                    val updatedMap = if (updatedHex != null) {
+                        prev.hexesById + (h3Index to updatedHex)
+                    } else {
+                        prev.hexesById
+                    }
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        hexesById = updatedMap,
+                        selectedSheet = null,
+                        bannerMessage = res.outcomeMessage?.takeIf { it.isNotBlank() }
+                            ?: "Harvested ${res.terrainType} hex! (+${res.eraScoreGained} Era Score)",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun claimFinding(findingId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.claimFinding(url, token, findingId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        findingsById = prev.findingsById - findingId,
+                        selectedSheet = null,
+                        bannerMessage = "Claimed ${res.title}! (+${res.eraScoreGained} Era Score)",
+                    )
+                }
+            } catch (err: ApiException) {
+                _state.update { prev ->
+                    val cleanedFindings = if (err.code == "already_claimed") {
+                        prev.findingsById - findingId
+                    } else {
+                        prev.findingsById
+                    }
+                    prev.copy(
+                        isSyncing = false,
+                        findingsById = cleanedFindings,
+                        selectedSheet = if (err.code == "already_claimed") null else prev.selectedSheet,
+                        bannerMessage = formatError(err),
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun createStructure(h3Index: String, kind: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val created = api.createStructure(url, token, h3Index, kind)
+                _state.update { prev ->
+                    val msg = if (created.kind == "hut" && created.status == "active") {
+                        "Home Hut built! 5-hex vision & 8-hex territory unlocked."
+                    } else {
+                        "Started ${created.kind}! Contribute resources to finish it."
+                    }
+                    prev.copy(
+                        isSyncing = false,
+                        structuresById = prev.structuresById + (created.id to created),
+                        previewBuildKind = null,
+                        selectedSheet = SelectedSheet.Structure(created),
+                        bannerMessage = msg,
+                    )
+                }
+                if (created.status == "active") {
+                    refreshBootstrap()
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun contributeToStructure(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        val st = _state.value.structuresById[structureId] ?: return
+        val player = _state.value.player ?: return
+        val offer = player.resources.clampToRemaining(st.cost, st.progress)
+        if (!offer.hasPositive()) {
+            _state.update { it.copy(bannerMessage = "No matching resources available to contribute") }
+            return
+        }
+
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.contributeStructure(url, token, structureId, offer)
+                _state.update { prev ->
+                    val msg = if (res.completed) {
+                        "${res.structure.kind.replaceFirstChar { it.uppercase() }} completed! (+25 Era Score)"
+                    } else {
+                        "Contributed resources to ${res.structure.kind}"
+                    }
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = msg,
+                    )
+                }
+                if (res.completed) {
+                    refreshBootstrap()
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun harvestFarm(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.harvestFarm(url, token, structureId)
+                val bonusTag = if (res.stewardBonusApplied) " (+20% Steward Bonus!)" else ""
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Harvested +${res.foodHarvested} Food from Polder Farm!$bonusTag",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun depositFood(structureId: String, amount: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.depositFood(url, token, structureId, amount)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        factionEconomy = res.factionEconomy,
+                        bannerMessage = "Deposited ${res.foodDeposited} Food to Granary! (+${res.eraScoreGained} Era Score)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun toggleDebugWalkMode() {
+        val next = !_state.value.debugWalkMode
+        val bgEnabled = _state.value.settings.backgroundTrackingEnabled
+        if (next) {
+            ExplorationForegroundService.stop(getApplication())
+        } else if (bgEnabled) {
+            ExplorationForegroundService.start(getApplication())
+        }
+        _state.update { prev ->
+            prev.copy(
+                debugWalkMode = next,
+                bannerMessage = if (next) "Walk Sim ON: tap map to walk" else "Walk Sim OFF: using GPS",
+            )
+        }
+    }
+
+    fun openSettings() {
+        _state.update { it.copy(showSettings = true, settingsFeedback = null) }
+    }
+
+    fun closeSettings() {
+        _state.update { it.copy(showSettings = false, settingsFeedback = null) }
+    }
+
+    fun updateSettings(newSettings: GameSettings) {
+        sessionStore.saveSettings(newSettings)
+        _state.update { it.copy(settings = newSettings) }
+        if (newSettings.backgroundTrackingEnabled && !_state.value.debugWalkMode) {
+            ExplorationForegroundService.start(getApplication())
+        } else {
+            ExplorationForegroundService.stop(getApplication())
+        }
+    }
+
+    fun updateServerUrl(newUrl: String) {
+        val clean = newUrl.trim().trimEnd('/')
+        if (clean.isBlank()) {
+            _state.update { it.copy(settingsFeedback = "Server URL cannot be empty") }
+            return
+        }
+        sessionStore.saveServerUrl(clean)
+        _state.update { it.copy(serverUrl = clean, settingsFeedback = "Saved server URL") }
+        refreshBootstrap()
+    }
+
+    fun changePassword(currentPass: String, newPass: String, confirmPass: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        if (currentPass.isBlank() || newPass.isBlank()) {
+            _state.update { it.copy(settingsFeedback = "Enter current and new password") }
+            return
+        }
+        if (newPass.length < 6) {
+            _state.update { it.copy(settingsFeedback = "New password must be at least 6 characters") }
+            return
+        }
+        if (newPass != confirmPass) {
+            _state.update { it.copy(settingsFeedback = "New passwords do not match") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
+            try {
+                api.changePassword(url, token, currentPass, newPass)
+                _state.update {
+                    it.copy(
+                        isSettingsBusy = false,
+                        settingsFeedback = "Password updated successfully.",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update {
+                    it.copy(isSettingsBusy = false, settingsFeedback = formatError(err))
+                }
+            }
+        }
+    }
+
+    fun resetGameplay(resetStructures: Boolean) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
+            try {
+                val boot = api.resetProgress(url, token, resetStructures)
+                alertedFindingIds.clear()
+                _state.update { prev ->
+                    prev.copy(
+                        isSettingsBusy = false,
+                        showSettings = false,
+                        player = boot.player,
+                        regions = boot.regions,
+                        inRangeH3 = emptySet(),
+                        hexesById = boot.discoveredHexes.associateBy { it.h3Index },
+                        findingsById = boot.findings.associateBy { it.id },
+                        structuresById = boot.structures.associateBy { it.id },
+                        territory = boot.territory,
+                        factionEconomy = boot.factionEconomy,
+                        previewBuildKind = null,
+                        selectedSheet = null,
+                        nearbyPlayers = emptyList(),
+                        currentH3 = null,
+                        currentLat = null,
+                        currentLon = null,
+                        cameraLat = null,
+                        cameraLon = null,
+                        hasCenteredOnBootstrap = false,
+                        hasCenteredOnLiveGps = false,
+                        latestSeq = boot.latestSeq,
+                        bannerMessage = "Gameplay reset! Fresh world ready.",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update {
+                    it.copy(isSettingsBusy = false, settingsFeedback = formatError(err))
+                }
+            }
+        }
+    }
+
+    fun selectFinding(id: String) {
+        _state.value.findingsById[id]?.let { f ->
+            _state.update { it.copy(selectedSheet = SelectedSheet.Finding(f)) }
+        }
+    }
+
+    fun selectStructure(id: String) {
+        _state.value.structuresById[id]?.let { s ->
+            _state.update { it.copy(selectedSheet = SelectedSheet.Structure(s)) }
+        }
+    }
+
+    fun selectHex(h3Index: String) {
+        _state.update { prev ->
+            val h = prev.hexesById[h3Index] ?: return@update prev
+            val hasStructure = prev.structuresById.values.any { it.h3Index == h3Index }
+            val autoPreview = when {
+                h.terrainType == "water" || hasStructure -> null
+                !prev.territory.hasHome -> "hut"
+                h.inTerritory -> if (h.terrainType == "farmland") "farm" else "watchtower"
+                else -> null
+            }
+            prev.copy(selectedSheet = SelectedSheet.Hex(h), previewBuildKind = autoPreview)
+        }
+    }
+
+    fun setPreviewBuildKind(kind: String?) {
+        _state.update { it.copy(previewBuildKind = kind) }
+    }
+
+    fun dismissSheet() {
+        _state.update { it.copy(selectedSheet = null, previewBuildKind = null) }
+    }
+
+    fun clearBanner() {
+        _state.update { it.copy(bannerMessage = null) }
+    }
+
+    private fun formatError(err: Exception): String = when (err) {
+        is ApiException -> err.message
+        else -> err.message ?: "Network error"
+    }
+}

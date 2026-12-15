@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-civ}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-civ_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-civ}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-civ} -d ${POSTGRES_DB:-civ}"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./server
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-change_me_in_production_min_32_chars}
+      DEV_MODE: ${DEV_MODE:-true}
+      PORT: "8080"
+      APK_FILE_PATH: /app/downloads/app-debug.apk
+      TILES_DIR: /app/tiles
+    volumes:
+      - ./android/app/build/outputs/apk/debug:/app/downloads:ro
+      - ./tiles:/app/tiles:ro
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  osm-importer:
+    build:
+      context: ./importer
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+    volumes:
+      - ./importer/cache:/app/cache
+      - ./tiles:/app/tiles
+
+volumes:
+  pgdata:

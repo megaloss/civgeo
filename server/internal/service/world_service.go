@@ -1,0 +1,1081 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"net/http"
+	"time"
+
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// WorldService handles map bootstrap, GPS heartbeat updates, fog-of-war, and delta sync.
+type WorldService struct {
+	pool *pgxpool.Pool
+	cfg  config.Config
+	bus  eventbus.Bus
+}
+
+// NewWorldService creates a WorldService.
+func NewWorldService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *WorldService {
+	return &WorldService{pool: pool, cfg: cfg, bus: bus}
+}
+
+// BootstrapResponse provides initial map regions, player state, explored hexes, faction structures, and territory.
+type BootstrapResponse struct {
+	Regions         []domain.RegionDTO       `json:"regions"`
+	Player          domain.PlayerProfile     `json:"player"`
+	InRangeH3       []string                 `json:"in_range_h3"`
+	DiscoveredHexes []domain.HexDTO          `json:"discovered_hexes"`
+	Findings        []domain.FindingDTO      `json:"findings"`
+	Structures      []domain.StructureDTO    `json:"structures"`
+	Territory       domain.TerritoryDTO      `json:"territory"`
+	FactionEconomy  domain.FactionEconomyDTO `json:"faction_economy"`
+	LatestSeq       int64                    `json:"latest_seq"`
+}
+
+// LocationRequest is sent periodically by the mobile client.
+type LocationRequest struct {
+	Lat       float64 `json:"lat"`
+	Lon       float64 `json:"lon"`
+	AccuracyM float64 `json:"accuracy_m"`
+	SinceSeq  int64   `json:"since_seq"`
+	Simulated bool    `json:"simulated"`
+}
+
+// LocationResponse returns newly revealed tiles, visible findings, nearby players, and region events.
+type LocationResponse struct {
+	Player             domain.PlayerProfile     `json:"player"`
+	CurrentH3          string                   `json:"current_h3"`
+	NewlyDiscoveredH3  []string                 `json:"newly_discovered_h3"`
+	DistanceGainedM    float64                  `json:"distance_gained_m"`
+	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
+	Hexes              []domain.HexDTO          `json:"hexes"`
+	Findings           []domain.FindingDTO      `json:"findings"`
+	Structures         []domain.StructureDTO    `json:"structures"`
+	Territory          domain.TerritoryDTO      `json:"territory"`
+	FactionEconomy     domain.FactionEconomyDTO `json:"faction_economy"`
+	NearbyPlayers      []domain.NearbyPlayerDTO `json:"nearby_players"`
+	Events             []domain.RegionEventDTO  `json:"events"`
+	LatestSeq          int64                    `json:"latest_seq"`
+}
+
+// ResetProgressRequest configures what resets during a player gameplay restart.
+type ResetProgressRequest struct {
+	ResetStructures bool `json:"reset_structures"`
+}
+
+// HarvestHexResponse is returned after harvesting a hex's resource node.
+type HarvestHexResponse struct {
+	H3Index             string               `json:"h3_index"`
+	TerrainType         string               `json:"terrain_type"`
+	ResourceNode        *string              `json:"resource_node,omitempty"`
+	Yields              domain.Resources     `json:"yields"`
+	EraScoreGained      int                  `json:"era_score_gained"`
+	StewardBonusApplied bool                 `json:"steward_bonus_applied"`
+	OutcomeTitle        string               `json:"outcome_title,omitempty"`
+	OutcomeMessage      string               `json:"outcome_message,omitempty"`
+	NextHarvestAt       time.Time            `json:"next_harvest_at"`
+	Player              domain.PlayerProfile `json:"player"`
+}
+
+// CreditedWalkDistance computes server-verified walking/cycling distance credit in meters.
+func CreditedWalkDistance(distM, elapsedSec, accuracyM float64, simulated bool) float64 {
+	if simulated || accuracyM > 50.0 || distM < 15.0 || distM > 500.0 {
+		return 0
+	}
+	if elapsedSec < 1.0 {
+		elapsedSec = 1.0
+	}
+	speed := distM / elapsedSec
+	switch {
+	case speed <= 4.5:
+		return distM
+	case speed <= 7.0:
+		return distM * 0.5
+	default:
+		return 0
+	}
+}
+
+// EvaluateDistanceMilestones computes newly unlocked 500m Supply Cart and 2km Expedition rewards.
+func EvaluateDistanceMilestones(newWalkedM float64, prev500Count, prev2kmCount int) (int, int, domain.Resources, int, []string) {
+	new500 := int(newWalkedM / 500.0)
+	new2km := int(newWalkedM / 2000.0)
+	var reward domain.Resources
+	eraBonus := 0
+	labels := []string{}
+
+	if new500 > prev500Count {
+		delta := new500 - prev500Count
+		reward = reward.Add(domain.Resources{
+			Food:  5 * delta,
+			Wood:  5 * delta,
+			Stone: 3 * delta,
+		})
+		eraBonus += 5 * delta
+		for i := 0; i < delta; i++ {
+			labels = append(labels, "supply_cart_500m")
+		}
+	} else {
+		new500 = prev500Count
+	}
+
+	if new2km > prev2kmCount {
+		delta := new2km - prev2kmCount
+		reward = reward.Add(domain.Resources{Science: 10 * delta})
+		eraBonus += 20 * delta
+		for i := 0; i < delta; i++ {
+			labels = append(labels, "expedition_2km")
+		}
+	} else {
+		new2km = prev2kmCount
+	}
+
+	return new500, new2km, reward, eraBonus, labels
+}
+
+// HexVisibility returns "active" if covered by faction vision or visited within 72h, else "shrouded".
+func HexVisibility(lastVisitedAt *time.Time, inFactionVision bool, now time.Time) string {
+	if inFactionVision {
+		return "active"
+	}
+	if lastVisitedAt != nil && now.Sub(*lastVisitedAt) < 72*time.Hour {
+		return "active"
+	}
+	return "shrouded"
+}
+
+// Bootstrap returns the player's known world state on app startup.
+func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (BootstrapResponse, error) {
+	player, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	regRows, err := s.pool.Query(ctx, `
+		SELECT id, name, min_lat, max_lat, min_lon, max_lon, h3_resolution
+		FROM regions
+		ORDER BY created_at ASC
+	`)
+	if err != nil {
+		return BootstrapResponse{}, fmt.Errorf("query regions: %w", err)
+	}
+	defer regRows.Close()
+
+	regions := []domain.RegionDTO{}
+	for regRows.Next() {
+		var r domain.RegionDTO
+		if err := regRows.Scan(&r.ID, &r.Name, &r.MinLat, &r.MaxLat, &r.MinLon, &r.MaxLon, &r.H3Resolution); err != nil {
+			return BootstrapResponse{}, err
+		}
+		regions = append(regions, r)
+	}
+	if err := regRows.Err(); err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	terrRes, structures, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	visionSet := make(map[string]struct{})
+	for _, st := range structures {
+		if st.Status != "active" || !terrRes.ConnectedIDs[st.ID] {
+			continue
+		}
+		disk, err := geo.GridDisk(st.H3Index, st.VisionRadius)
+		if err != nil {
+			continue
+		}
+		for _, cell := range disk {
+			visionSet[cell] = struct{}{}
+		}
+	}
+	factionVisionCells := make([]string, 0, len(visionSet))
+	for cell := range visionSet {
+		factionVisionCells = append(factionVisionCells, cell)
+	}
+
+	inRangeH3 := []string{}
+	if player.LastH3 != nil && *player.LastH3 != "" {
+		if disk, err := geo.GridDisk(*player.LastH3, s.cfg.InteractionRadius); err == nil {
+			inRangeH3 = disk
+		}
+	}
+
+	hexRows, err := s.pool.Query(ctx, `
+		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
+		       h.owner_faction_id::text, h.first_discovered_by::text, h.center_lat, h.center_lon,
+		       CASE
+		           WHEN h.h3_index = ANY($2) OR d.last_visited_at >= now() - interval '3 days' THEN 'active'
+		           ELSE 'shrouded'
+		       END AS visibility,
+		       CASE
+		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
+		           THEN hh.last_harvested_at + interval '6 hours'
+		           ELSE NULL
+		       END AS next_harvest_at
+		FROM hexes h
+		LEFT JOIN hex_discoveries d ON d.h3_index = h.h3_index AND d.player_id = $1
+		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
+		WHERE h.h3_index = ANY($2)
+		   OR d.player_id IS NOT NULL
+	`, playerID, factionVisionCells)
+	if err != nil {
+		return BootstrapResponse{}, fmt.Errorf("query discovered hexes: %w", err)
+	}
+	defer hexRows.Close()
+
+	hexes, err := scanHexRows(hexRows)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	for i := range hexes {
+		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
+	}
+
+	activeCells := make([]string, 0, len(hexes))
+	for _, h := range hexes {
+		if h.Visibility == "active" {
+			activeCells = append(activeCells, h.H3Index)
+		}
+	}
+
+	findings, err := s.queryClaimableFindings(ctx, playerID, activeCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	latestSeq, err := latestEventSeq(ctx, s.pool)
+	if err != nil {
+		return BootstrapResponse{}, fmt.Errorf("latest seq: %w", err)
+	}
+
+	factionEconomy, err := LoadFactionEconomy(ctx, s.pool, player.FactionID, structures)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	return BootstrapResponse{
+		Regions:         regions,
+		Player:          player,
+		InRangeH3:       inRangeH3,
+		DiscoveredHexes: hexes,
+		Findings:        findings,
+		Structures:      structures,
+		Territory:       terrDTO,
+		FactionEconomy:  factionEconomy,
+		LatestSeq:       latestSeq,
+	}, nil
+}
+
+// ResetPlayerProgress clears a player's discoveries, harvests, finding claims, inventory, and optional structures.
+func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string, req ResetProgressRequest) (BootstrapResponse, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return BootstrapResponse{}, fmt.Errorf("begin reset tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var factionID string
+	err = tx.QueryRow(ctx, `SELECT faction_id::text FROM players WHERE id = $1`, playerID).Scan(&factionID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return BootstrapResponse{}, newAppError(http.StatusNotFound, "player_not_found", "player does not exist")
+		}
+		return BootstrapResponse{}, fmt.Errorf("lookup player faction for reset: %w", err)
+	}
+
+	// Lock order: factions -> structures -> players -> structure_shares
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM factions WHERE id = $1 FOR UPDATE`, factionID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("lock faction for reset: %w", err)
+	}
+
+	structRows, err := tx.Query(ctx, `
+		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+		       cost, progress, vision_radius, build_radius, stored_food, last_produced_at,
+		       created_at, completed_at
+		FROM structures
+		WHERE faction_id = $1
+		ORDER BY created_at ASC
+		FOR UPDATE
+	`, factionID)
+	if err != nil {
+		return BootstrapResponse{}, fmt.Errorf("lock faction structures for reset: %w", err)
+	}
+	factionStructs, err := scanStructureRows(structRows)
+	structRows.Close()
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM players WHERE id = $1 FOR UPDATE)`, playerID).Scan(&exists); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("lock player for reset: %w", err)
+	}
+	if !exists {
+		return BootstrapResponse{}, newAppError(http.StatusNotFound, "player_not_found", "player does not exist")
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM hex_discoveries WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete discoveries: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM hex_harvests WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete harvests: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM finding_claims WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete finding claims: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE findings SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("release exclusive findings: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE hexes
+		SET first_discovered_by = NULL, first_discovered_at = NULL
+		WHERE first_discovered_by = $1
+		  AND NOT EXISTS (SELECT 1 FROM hex_discoveries hd WHERE hd.h3_index = hexes.h3_index)
+	`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("clear first discoveries: %w", err)
+	}
+
+	// Always remove the resetting player's personal Home Hut.
+	if _, err := tx.Exec(ctx, `DELETE FROM structures WHERE builder_id = $1 AND kind = 'hut'`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete player home hut: %w", err)
+	}
+
+	structIDs := make([]string, 0, len(factionStructs))
+	for _, st := range factionStructs {
+		if st.Kind != "hut" {
+			structIDs = append(structIDs, st.ID)
+		}
+	}
+	if len(structIDs) > 0 {
+		shareRows, err := tx.Query(ctx, `
+			SELECT structure_id::text, player_id::text, wood, stone, food, granary_food_fed
+			FROM structure_shares
+			WHERE structure_id = ANY($1)
+			FOR UPDATE
+		`, structIDs)
+		if err != nil {
+			return BootstrapResponse{}, fmt.Errorf("lock structure shares for reset: %w", err)
+		}
+		type shareCounts struct {
+			playerRes domain.Resources
+			hasPlayer bool
+			otherCnt  int
+		}
+		byStruct := make(map[string]*shareCounts)
+		for shareRows.Next() {
+			var sid, pid string
+			var w, stn, f, gf int
+			if err := shareRows.Scan(&sid, &pid, &w, &stn, &f, &gf); err != nil {
+				shareRows.Close()
+				return BootstrapResponse{}, err
+			}
+			sc := byStruct[sid]
+			if sc == nil {
+				sc = &shareCounts{}
+				byStruct[sid] = sc
+			}
+			if pid == playerID {
+				sc.playerRes = domain.Resources{Wood: w, Stone: stn, Food: f}
+				sc.hasPlayer = true
+			} else if w+stn+f+gf > 0 {
+				sc.otherCnt++
+			}
+		}
+		shareRows.Close()
+		if err := shareRows.Err(); err != nil {
+			return BootstrapResponse{}, err
+		}
+
+		if _, err := tx.Exec(ctx, `DELETE FROM structure_shares WHERE player_id = $1`, playerID); err != nil {
+			return BootstrapResponse{}, fmt.Errorf("delete player structure shares: %w", err)
+		}
+
+		var surviving []domain.StructureDTO
+		var decayedOutposts []string
+		for i := range factionStructs {
+			st := factionStructs[i]
+			if st.Kind == "hut" && st.BuilderID == playerID {
+				continue
+			}
+			sc := byStruct[st.ID]
+			isSoloBlueprint := st.Kind != "hut" && st.BuilderID == playerID && (sc == nil || sc.otherCnt == 0)
+			if req.ResetStructures && isSoloBlueprint {
+				if _, err := tx.Exec(ctx, `DELETE FROM structures WHERE id = $1`, st.ID); err != nil {
+					return BootstrapResponse{}, fmt.Errorf("delete unshared player structure: %w", err)
+				}
+				if st.Kind == "outpost" {
+					decayedOutposts = append(decayedOutposts, st.H3Index)
+				}
+				continue
+			}
+
+			if sc != nil && sc.hasPlayer && st.Kind != "hut" {
+				newProg := domain.Resources{
+					Food:    max(0, st.Progress.Food-sc.playerRes.Food),
+					Wood:    max(0, st.Progress.Wood-sc.playerRes.Wood),
+					Stone:   max(0, st.Progress.Stone-sc.playerRes.Stone),
+					Science: st.Progress.Science,
+				}
+				newProgRaw, err := json.Marshal(newProg)
+				if err != nil {
+					return BootstrapResponse{}, err
+				}
+				regressed := st.Status == "active" && !newProg.Meets(st.Cost)
+				if regressed {
+					if _, err := tx.Exec(ctx, `
+						UPDATE structures
+						SET status = 'under_construction',
+						    progress = $1,
+						    completed_at = NULL,
+						    stored_food = 0,
+						    last_produced_at = NULL
+						WHERE id = $2
+					`, newProgRaw, st.ID); err != nil {
+						return BootstrapResponse{}, fmt.Errorf("regress structure on reset: %w", err)
+					}
+					st.Status = "under_construction"
+					st.Progress = newProg
+					st.CompletedAt = nil
+					if st.Kind == "outpost" {
+						decayedOutposts = append(decayedOutposts, st.H3Index)
+					}
+				} else {
+					if _, err := tx.Exec(ctx, `UPDATE structures SET progress = $1 WHERE id = $2`, newProgRaw, st.ID); err != nil {
+						return BootstrapResponse{}, fmt.Errorf("deduct structure progress on reset: %w", err)
+					}
+					st.Progress = newProg
+				}
+			}
+			surviving = append(surviving, st)
+		}
+		for _, outpostH3 := range decayedOutposts {
+			if err := releaseOrphanedOutpostHexes(ctx, tx, factionID, outpostH3, surviving); err != nil {
+				return BootstrapResponse{}, err
+			}
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET resources = '{"food":20,"wood":20,"stone":10,"science":0}'::jsonb,
+		    era_score = 0,
+		    walked_meters = 0,
+		    milestone_500m_count = 0,
+		    milestone_2km_count = 0,
+		    pending_science_frac = 0,
+		    pending_era_frac = 0,
+		    home_structure_id = NULL,
+		    last_h3 = NULL,
+		    last_lat = NULL,
+		    last_lon = NULL,
+		    last_location_at = NULL
+		WHERE id = $1
+	`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("reset player profile: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("commit reset tx: %w", err)
+	}
+
+	return s.Bootstrap(ctx, playerID)
+}
+
+// UpdateLocation validates GPS coordinates, updates Fog of War, and returns nearby delta state.
+func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req LocationRequest) (LocationResponse, error) {
+	if math.IsNaN(req.Lat) || math.IsNaN(req.Lon) || req.Lat < -90 || req.Lat > 90 || req.Lon < -180 || req.Lon > 180 {
+		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_coordinates", "lat/lon out of range")
+	}
+	if req.AccuracyM < 0 {
+		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_accuracy", "accuracy_m cannot be negative")
+	}
+	if !s.cfg.DevMode && req.AccuracyM > s.cfg.MaxAccuracyM {
+		return LocationResponse{}, newAppError(http.StatusUnprocessableEntity, "low_gps_accuracy", "GPS accuracy is too coarse")
+	}
+
+	currentH3, err := geo.LatLngToCell(req.Lat, req.Lon)
+	if err != nil {
+		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_coordinates", "failed to map coordinates to H3 cell")
+	}
+
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE h3_index = $1)`, currentH3).Scan(&exists); err != nil {
+		return LocationResponse{}, fmt.Errorf("check playable hex: %w", err)
+	}
+	if !exists {
+		return LocationResponse{}, newAppError(http.StatusBadRequest, "outside_playable_area", "coordinates are outside the loaded playable map")
+	}
+
+	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("grid disk: %w", err)
+	}
+	structureCells, err := geo.GridDisk(currentH3, 3)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("structure disk: %w", err)
+	}
+	parentH3, err := geo.ParentCell(currentH3)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("parent cell: %w", err)
+	}
+	parentDisk, err := geo.GridDisk(parentH3, 1)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("parent disk: %w", err)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("begin location tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var prevLat, prevLon *float64
+	var prevAt *time.Time
+	var username, factionID string
+	var playerResRaw []byte
+	var walkedMeters float64
+	var m500Count, m2kmCount int
+	err = tx.QueryRow(ctx, `
+		SELECT username, faction_id::text, resources, walked_meters,
+		       milestone_500m_count, milestone_2km_count,
+		       last_lat, last_lon, last_location_at
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(
+		&username, &factionID, &playerResRaw, &walkedMeters,
+		&m500Count, &m2kmCount,
+		&prevLat, &prevLon, &prevAt,
+	)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("lock player position: %w", err)
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return LocationResponse{}, err
+	}
+
+	var distanceGained float64
+	if prevLat != nil && prevLon != nil && prevAt != nil {
+		distM := geo.HaversineMeters(*prevLat, *prevLon, req.Lat, req.Lon)
+		elapsed := time.Since(*prevAt).Seconds()
+		if elapsed < 1.0 {
+			elapsed = 1.0
+		}
+		speed := distM / elapsed
+		if !s.cfg.DevMode && distM > 150 && speed > s.cfg.MaxSpeedMPS {
+			return LocationResponse{}, newAppError(http.StatusUnprocessableEntity, "impossible_movement", "movement speed exceeds allowed limit")
+		}
+		distanceGained = CreditedWalkDistance(distM, elapsed, req.AccuracyM, req.Simulated)
+	}
+
+	newWalked := walkedMeters + distanceGained
+	new500, new2km, msReward, msEra, unlockedLabels := EvaluateDistanceMilestones(newWalked, m500Count, m2kmCount)
+	updatedRes := playerRes.Add(msReward)
+	updatedResRaw, err := json.Marshal(updatedRes)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET last_h3 = $1, last_lat = $2, last_lon = $3, last_location_at = now(),
+		    walked_meters = $4, milestone_500m_count = $5, milestone_2km_count = $6,
+		    resources = $7, era_score = era_score + $8
+		WHERE id = $9
+	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, playerID); err != nil {
+		return LocationResponse{}, fmt.Errorf("update player location: %w", err)
+	}
+
+	var eventsToPublish []eventbus.Event
+	if len(unlockedLabels) > 0 {
+		ev, err := insertRegionEvent(ctx, tx, parentH3, "MilestoneReached", map[string]any{
+			"player_id":     playerID,
+			"username":      username,
+			"milestones":    unlockedLabels,
+			"walked_meters": math.Round(newWalked),
+		})
+		if err != nil {
+			return LocationResponse{}, err
+		}
+		eventsToPublish = append(eventsToPublish, ev)
+	}
+
+	discRows, err := tx.Query(ctx, `
+		INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+		SELECT $1, h.h3_index, now()
+		FROM hexes h
+		WHERE h.h3_index = ANY($2)
+		ON CONFLICT (player_id, h3_index) DO UPDATE
+		SET last_visited_at = now()
+		RETURNING h3_index, (xmax = 0) AS is_new
+	`, playerID, visibleCells)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("insert hex discoveries: %w", err)
+	}
+	newlyDiscovered := []string{}
+	for discRows.Next() {
+		var h3Idx string
+		var isNew bool
+		if err := discRows.Scan(&h3Idx, &isNew); err != nil {
+			discRows.Close()
+			return LocationResponse{}, err
+		}
+		if isNew {
+			newlyDiscovered = append(newlyDiscovered, h3Idx)
+		}
+	}
+	discRows.Close()
+	if err := discRows.Err(); err != nil {
+		return LocationResponse{}, err
+	}
+
+	if len(newlyDiscovered) > 0 {
+		firstRows, err := tx.Query(ctx, `
+			UPDATE hexes
+			SET first_discovered_by = $1, first_discovered_at = now()
+			WHERE h3_index = ANY($2) AND first_discovered_by IS NULL
+			RETURNING h3_index, parent_h3
+		`, playerID, newlyDiscovered)
+		if err != nil {
+			return LocationResponse{}, fmt.Errorf("update first discoveries: %w", err)
+		}
+
+		type firstDisc struct {
+			h3Idx    string
+			parentH3 string
+		}
+		var firstList []firstDisc
+		for firstRows.Next() {
+			var fd firstDisc
+			if err := firstRows.Scan(&fd.h3Idx, &fd.parentH3); err != nil {
+				firstRows.Close()
+				return LocationResponse{}, err
+			}
+			firstList = append(firstList, fd)
+		}
+		firstRows.Close()
+		if err := firstRows.Err(); err != nil {
+			return LocationResponse{}, err
+		}
+
+		if len(firstList) > 0 {
+			eraBonus := len(firstList) * 5
+			scienceBonus := len(firstList) * 2
+			if _, err := tx.Exec(ctx, `
+				UPDATE players
+				SET era_score = era_score + $1,
+				    resources = jsonb_set(
+				        resources,
+				        '{science}',
+				        to_jsonb(COALESCE((resources->>'science')::int, 0) + $2)
+				    )
+				WHERE id = $3
+			`, eraBonus, scienceBonus, playerID); err != nil {
+				return LocationResponse{}, fmt.Errorf("award discovery bonus: %w", err)
+			}
+
+			for _, fd := range firstList {
+				ev, err := insertRegionEvent(ctx, tx, fd.parentH3, "HexFirstDiscovered", map[string]any{
+					"h3_index":  fd.h3Idx,
+					"player_id": playerID,
+					"username":  username,
+				})
+				if err != nil {
+					return LocationResponse{}, err
+				}
+				eventsToPublish = append(eventsToPublish, ev)
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return LocationResponse{}, fmt.Errorf("commit location tx: %w", err)
+	}
+
+	for _, ev := range eventsToPublish {
+		s.bus.Publish(ctx, ev)
+	}
+
+	player, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	hexRows, err := s.pool.Query(ctx, `
+		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
+		       h.owner_faction_id::text, h.first_discovered_by::text, h.center_lat, h.center_lon,
+		       'active'::text AS visibility,
+		       CASE
+		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
+		           THEN hh.last_harvested_at + interval '6 hours'
+		           ELSE NULL
+		       END AS next_harvest_at
+		FROM hexes h
+		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $2
+		WHERE h.h3_index = ANY($1)
+	`, visibleCells, playerID)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("query visible hexes: %w", err)
+	}
+	defer hexRows.Close()
+
+	hexes, err := scanHexRows(hexRows)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	terrRes, allFactionStructs, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	for i := range hexes {
+		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
+	}
+
+	findings, err := s.queryClaimableFindings(ctx, playerID, visibleCells)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	nearbyCellSet := make(map[string]struct{}, len(structureCells))
+	for _, c := range structureCells {
+		nearbyCellSet[c] = struct{}{}
+	}
+	structures := make([]domain.StructureDTO, 0)
+	for _, st := range allFactionStructs {
+		if _, ok := nearbyCellSet[st.H3Index]; ok {
+			structures = append(structures, st)
+		}
+	}
+
+	nearbyPlayers, err := s.queryNearbyPlayers(ctx, playerID, parentDisk)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	events, err := s.queryRegionEvents(ctx, parentDisk, req.SinceSeq)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	latestSeq, err := latestEventSeq(ctx, s.pool)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	factionEconomy, err := LoadFactionEconomy(ctx, s.pool, player.FactionID, allFactionStructs)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
+		return LocationResponse{}, err
+	}
+
+	return LocationResponse{
+		Player:             player,
+		CurrentH3:          currentH3,
+		NewlyDiscoveredH3:  newlyDiscovered,
+		DistanceGainedM:    distanceGained,
+		MilestonesUnlocked: unlockedLabels,
+		Hexes:              hexes,
+		Findings:           findings,
+		Structures:         structures,
+		Territory:          terrDTO,
+		FactionEconomy:     factionEconomy,
+		NearbyPlayers:      nearbyPlayers,
+		Events:             events,
+		LatestSeq:          latestSeq,
+	}, nil
+}
+
+// RollFishingCatch returns randomized canal fishing catch yields, era bonus, title, and banner message.
+func RollFishingCatch(roll float64) (domain.Resources, int, string, string) {
+	switch {
+	case roll < 0.15:
+		return domain.Resources{Food: 1}, 1, "Old Leather Boot", "Reeled in a soggy boot and a tiny minnow! (+1 Food, +1 Era)"
+	case roll < 0.55:
+		return domain.Resources{Food: 4}, 2, "Canal Perch", "Caught a fresh canal perch! (+4 Food, +2 Era)"
+	case roll < 0.80:
+		return domain.Resources{Food: 7}, 3, "Big Dutch Pike", "Great catch! Reeled in a hefty Dutch pike! (+7 Food, +3 Era)"
+	case roll < 0.93:
+		return domain.Resources{Food: 3, Wood: 4, Stone: 2}, 4, "Sunken Driftwood & Stones", "Lucky haul! Fished up drifted timber and river stones! (+3 Food, +4 Wood, +2 Stone, +4 Era)"
+	default:
+		return domain.Resources{Food: 8, Science: 5}, 8, "Golden Koi & Canal Relic", "JACKPOT! Shimmering golden koi & a sunken trinket! (+8 Food, +5 Science, +8 Era)"
+	}
+}
+
+func nodeDisplayName(node string) string {
+	switch node {
+	case "tree_oak":
+		return "Oak Grove"
+	case "tree_pine":
+		return "Pine Thicket"
+	case "rock_boulder":
+		return "Stone Outcrop"
+	case "rock_quarry":
+		return "Limestone Quarry"
+	case "food_wheat":
+		return "Golden Wheat Field"
+	case "food_cow":
+		return "Dairy Pasture"
+	case "food_berries":
+		return "Berry Thicket"
+	case "food_fish":
+		return "Canal Fishing Spot"
+	case "civic_study":
+		return "Civic Study Spot"
+	default:
+		return "Resource Node"
+	}
+}
+
+// HarvestHex awards a nearby harvestable resource node's yields once every 6 hours per player.
+func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string) (HarvestHexResponse, error) {
+	const harvestCooldown = 6 * time.Hour
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("begin harvest tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var factionID string
+	var homeStructureID, lastH3 *string
+	var playerResRaw []byte
+	err = tx.QueryRow(ctx, `
+		SELECT faction_id::text, home_structure_id::text, last_h3, resources
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(&factionID, &homeStructureID, &lastH3, &playerResRaw)
+	if err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("lock player: %w", err)
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return HarvestHexResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before harvesting hexes")
+	}
+
+	dist, err := geo.GridDistance(*lastH3, h3Index)
+	if err != nil {
+		return HarvestHexResponse{}, newAppError(http.StatusBadRequest, "invalid_h3", "invalid h3_index")
+	}
+	if dist > s.cfg.InteractionRadius {
+		return HarvestHexResponse{}, newAppError(http.StatusForbidden, "too_far", "move closer to harvest this hex")
+	}
+
+	var terrainType string
+	var yieldsRaw []byte
+	var resourceNode *string
+	err = tx.QueryRow(ctx, `
+		SELECT terrain_type, base_yields, resource_node
+		FROM hexes
+		WHERE h3_index = $1
+	`, h3Index).Scan(&terrainType, &yieldsRaw, &resourceNode)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HarvestHexResponse{}, newAppError(http.StatusNotFound, "hex_not_found", "target hex does not exist")
+		}
+		return HarvestHexResponse{}, fmt.Errorf("load hex: %w", err)
+	}
+	if resourceNode == nil || *resourceNode == "" {
+		return HarvestHexResponse{}, newAppError(http.StatusBadRequest, "not_harvestable", "this hex has no harvestable resource node")
+	}
+
+	var yields domain.Resources
+	if err := json.Unmarshal(yieldsRaw, &yields); err != nil {
+		return HarvestHexResponse{}, err
+	}
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return HarvestHexResponse{}, err
+	}
+
+	var lastHarvested time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT last_harvested_at
+		FROM hex_harvests
+		WHERE player_id = $1 AND h3_index = $2
+	`, playerID, h3Index).Scan(&lastHarvested)
+	if err == nil {
+		nextAllowed := lastHarvested.Add(harvestCooldown)
+		if time.Now().UTC().Before(nextAllowed) {
+			minsLeft := int(math.Ceil(time.Until(nextAllowed).Minutes()))
+			return HarvestHexResponse{}, newAppError(
+				http.StatusTooManyRequests,
+				"harvest_cooldown",
+				fmt.Sprintf("hex already harvested; ready in %d min", minsLeft),
+			)
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return HarvestHexResponse{}, fmt.Errorf("check harvest cooldown: %w", err)
+	}
+
+	eraBonus := 2
+	outcomeTitle := nodeDisplayName(*resourceNode)
+	outcomeMessage := fmt.Sprintf("Harvested %s! (+%d Era Score)", outcomeTitle, eraBonus)
+	if *resourceNode == "food_fish" {
+		yields, eraBonus, outcomeTitle, outcomeMessage = RollFishingCatch(rand.Float64())
+	}
+
+	stewardCovered, err := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeStructureID, h3Index)
+	if err != nil {
+		return HarvestHexResponse{}, err
+	}
+	stewardBonus := false
+	if stewardCovered {
+		yields, stewardBonus = ApplyStewardHarvestBonus(yields)
+		if stewardBonus {
+			outcomeMessage += " (+20% Steward Bonus!)"
+		}
+	}
+
+	var harvestedAt time.Time
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO hex_harvests (player_id, h3_index, last_harvested_at)
+		VALUES ($1, $2, now())
+		ON CONFLICT (player_id, h3_index) DO UPDATE
+		SET last_harvested_at = now()
+		RETURNING last_harvested_at
+	`, playerID, h3Index).Scan(&harvestedAt); err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("record hex harvest: %w", err)
+	}
+
+	newResRaw, err := json.Marshal(playerRes.Add(yields))
+	if err != nil {
+		return HarvestHexResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET resources = $1, era_score = era_score + $2
+		WHERE id = $3
+	`, newResRaw, eraBonus, playerID); err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("credit harvest yields: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("commit harvest tx: %w", err)
+	}
+
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return HarvestHexResponse{}, err
+	}
+
+	return HarvestHexResponse{
+		H3Index:             h3Index,
+		TerrainType:         terrainType,
+		ResourceNode:        resourceNode,
+		Yields:              yields,
+		EraScoreGained:      eraBonus,
+		StewardBonusApplied: stewardBonus,
+		OutcomeTitle:        outcomeTitle,
+		OutcomeMessage:      outcomeMessage,
+		NextHarvestAt:       harvestedAt.Add(harvestCooldown),
+		Player:              profile,
+	}, nil
+}
+
+func (s *WorldService) queryClaimableFindings(ctx context.Context, playerID string, cells []string) ([]domain.FindingDTO, error) {
+	if len(cells) == 0 {
+		return []domain.FindingDTO{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT f.id::text, f.h3_index, f.kind, f.claim_mode, f.title, f.reward, f.lat, f.lon
+		FROM findings f
+		WHERE f.h3_index = ANY($1)
+		  AND (f.expires_at IS NULL OR f.expires_at > now())
+		  AND (
+		      (f.claim_mode = 'exclusive' AND f.claimed_by IS NULL)
+		      OR (
+		          f.claim_mode = 'per_player'
+		          AND NOT EXISTS (
+		              SELECT 1 FROM finding_claims fc
+		              WHERE fc.finding_id = f.id AND fc.player_id = $2
+		          )
+		      )
+		  )
+		ORDER BY f.created_at ASC
+	`, cells, playerID)
+	if err != nil {
+		return nil, fmt.Errorf("query claimable findings: %w", err)
+	}
+	defer rows.Close()
+	return scanFindingRows(rows)
+}
+
+func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, parentDisk []string) ([]domain.NearbyPlayerDTO, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT p.id::text, p.username, p.faction_id::text, p.last_h3,
+		       h.center_lat, h.center_lon, p.last_location_at
+		FROM players p
+		JOIN hexes h ON h.h3_index = p.last_h3
+		WHERE p.id <> $1
+		  AND p.last_h3 IS NOT NULL
+		  AND p.last_location_at >= now() - interval '10 minutes'
+		  AND h.parent_h3 = ANY($2)
+	`, playerID, parentDisk)
+	if err != nil {
+		return nil, fmt.Errorf("query nearby players: %w", err)
+	}
+	defer rows.Close()
+
+	list := []domain.NearbyPlayerDTO{}
+	for rows.Next() {
+		var np domain.NearbyPlayerDTO
+		if err := rows.Scan(
+			&np.PlayerID, &np.Username, &np.FactionID, &np.H3Index,
+			&np.Center.Lat, &np.Center.Lon, &np.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, np)
+	}
+	return list, rows.Err()
+}
+
+func (s *WorldService) queryRegionEvents(ctx context.Context, parentDisk []string, sinceSeq int64) ([]domain.RegionEventDTO, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT seq, parent_h3, event_type, payload, created_at
+		FROM region_events
+		WHERE parent_h3 = ANY($1) AND seq > $2
+		ORDER BY seq ASC
+		LIMIT 200
+	`, parentDisk, sinceSeq)
+	if err != nil {
+		return nil, fmt.Errorf("query region events: %w", err)
+	}
+	defer rows.Close()
+
+	list := []domain.RegionEventDTO{}
+	for rows.Next() {
+		var ev domain.RegionEventDTO
+		var raw []byte
+		if err := rows.Scan(&ev.Seq, &ev.ParentH3, &ev.EventType, &raw, &ev.CreatedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &ev.Payload); err != nil {
+			return nil, err
+		}
+		list = append(list, ev)
+	}
+	return list, rows.Err()
+}

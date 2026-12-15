@@ -1,0 +1,188 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// FindingService handles atomic claiming of ruins, relics, and resource caches.
+type FindingService struct {
+	pool *pgxpool.Pool
+	cfg  config.Config
+	bus  eventbus.Bus
+}
+
+// NewFindingService creates a FindingService.
+func NewFindingService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *FindingService {
+	return &FindingService{pool: pool, cfg: cfg, bus: bus}
+}
+
+// ClaimFindingResponse is returned after a successful claim.
+type ClaimFindingResponse struct {
+	FindingID      string               `json:"finding_id"`
+	Title          string               `json:"title"`
+	Reward         domain.Resources     `json:"reward"`
+	EraScoreGained int                  `json:"era_score_gained"`
+	Player         domain.PlayerProfile `json:"player"`
+}
+
+// Claim atomically claims an exclusive or per-player finding within interaction range.
+func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) (ClaimFindingResponse, error) {
+	if _, err := uuid.Parse(findingID); err != nil {
+		return ClaimFindingResponse{}, newAppError(http.StatusBadRequest, "invalid_finding_id", "finding id must be a UUID")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ClaimFindingResponse{}, fmt.Errorf("begin claim tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var lastH3 *string
+	var username string
+	var playerResRaw []byte
+	err = tx.QueryRow(ctx, `
+		SELECT last_h3, username, resources
+		FROM players
+		WHERE id = $1
+		FOR UPDATE
+	`, playerID).Scan(&lastH3, &username, &playerResRaw)
+	if err != nil {
+		return ClaimFindingResponse{}, fmt.Errorf("lock player: %w", err)
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return ClaimFindingResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before claiming findings")
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return ClaimFindingResponse{}, err
+	}
+
+	var targetH3, parentH3, kind, claimMode, title string
+	var rewardRaw []byte
+	var expiresAt *time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT f.h3_index, h.parent_h3, f.kind, f.claim_mode, f.title, f.reward, f.expires_at
+		FROM findings f
+		JOIN hexes h ON h.h3_index = f.h3_index
+		WHERE f.id = $1
+	`, findingID).Scan(&targetH3, &parentH3, &kind, &claimMode, &title, &rewardRaw, &expiresAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ClaimFindingResponse{}, newAppError(http.StatusNotFound, "finding_not_found", "finding does not exist")
+		}
+		return ClaimFindingResponse{}, fmt.Errorf("load finding: %w", err)
+	}
+	if expiresAt != nil && expiresAt.Before(time.Now().UTC()) {
+		return ClaimFindingResponse{}, newAppError(http.StatusGone, "finding_expired", "finding has expired")
+	}
+
+	dist, err := geo.GridDistance(*lastH3, targetH3)
+	if err != nil {
+		return ClaimFindingResponse{}, fmt.Errorf("grid distance: %w", err)
+	}
+	if dist > s.cfg.InteractionRadius {
+		return ClaimFindingResponse{}, newAppError(http.StatusForbidden, "too_far", "move closer to interact with this finding")
+	}
+
+	var reward domain.Resources
+	if err := json.Unmarshal(rewardRaw, &reward); err != nil {
+		return ClaimFindingResponse{}, err
+	}
+
+	switch claimMode {
+	case "exclusive":
+		var claimedID string
+		err = tx.QueryRow(ctx, `
+			UPDATE findings
+			SET claimed_by = $1, claimed_at = now()
+			WHERE id = $2
+			  AND claim_mode = 'exclusive'
+			  AND claimed_by IS NULL
+			  AND (expires_at IS NULL OR expires_at > now())
+			RETURNING id::text
+		`, playerID, findingID).Scan(&claimedID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ClaimFindingResponse{}, newAppError(http.StatusConflict, "already_claimed", "this finding has already been claimed")
+		}
+		if err != nil {
+			return ClaimFindingResponse{}, fmt.Errorf("atomic exclusive claim: %w", err)
+		}
+	case "per_player":
+		var insertedID string
+		err = tx.QueryRow(ctx, `
+			INSERT INTO finding_claims (finding_id, player_id)
+			VALUES ($1, $2)
+			ON CONFLICT (finding_id, player_id) DO NOTHING
+			RETURNING finding_id::text
+		`, findingID, playerID).Scan(&insertedID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ClaimFindingResponse{}, newAppError(http.StatusConflict, "already_claimed", "you have already claimed this finding")
+		}
+		if err != nil {
+			return ClaimFindingResponse{}, fmt.Errorf("per_player claim: %w", err)
+		}
+	default:
+		return ClaimFindingResponse{}, fmt.Errorf("unknown claim_mode %q", claimMode)
+	}
+
+	const eraBonus = 10
+	newRes := playerRes.Add(reward)
+	newResRaw, err := json.Marshal(newRes)
+	if err != nil {
+		return ClaimFindingResponse{}, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET resources = $1, era_score = era_score + $2
+		WHERE id = $3
+	`, newResRaw, eraBonus, playerID); err != nil {
+		return ClaimFindingResponse{}, fmt.Errorf("credit player reward: %w", err)
+	}
+
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "FindingClaimed", map[string]any{
+		"finding_id": findingID,
+		"h3_index":   targetH3,
+		"kind":       kind,
+		"claim_mode": claimMode,
+		"title":      title,
+		"player_id":  playerID,
+		"username":   username,
+	})
+	if err != nil {
+		return ClaimFindingResponse{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return ClaimFindingResponse{}, fmt.Errorf("commit claim tx: %w", err)
+	}
+
+	s.bus.Publish(ctx, ev)
+
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return ClaimFindingResponse{}, err
+	}
+
+	return ClaimFindingResponse{
+		FindingID:      findingID,
+		Title:          title,
+		Reward:         reward,
+		EraScoreGained: eraBonus,
+		Player:         profile,
+	}, nil
+}

@@ -1,0 +1,497 @@
+package nl.yurick.civ.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import nl.yurick.civ.BuildConfig
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    state: GameUiState,
+    viewModel: GameViewModel,
+) {
+    BackHandler { viewModel.closeSettings() }
+
+    val context = LocalContext.current
+    val settings = state.settings
+
+    var serverUrlInput by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
+    var currentPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var resetStructures by remember { mutableStateOf(true) }
+
+    var hasFgLocation by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var hasBgLocation by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+
+    val bgLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasBgLocation = granted
+    }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+    val fgLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { perms ->
+        hasFgLocation = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (hasFgLocation) {
+            viewModel.updateSettings(settings.copy(backgroundTrackingEnabled = true))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                modifier = Modifier.statusBarsPadding(),
+                title = { Text("Settings", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = viewModel::closeSettings) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to map",
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 1. Background / Screen-Off Exploration & Map Controls
+            SectionCard("Exploration & Screen-Off Mode") {
+                SettingSwitchRow(
+                    title = "Background / Screen-Off Tracking",
+                    subtitle = if (state.isBackgroundRunning) {
+                        "Active — running location updates with persistent notification"
+                    } else {
+                        "Keep discovering hexes and logging distance when screen is off"
+                    },
+                    checked = settings.backgroundTrackingEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable && !hasFgLocation) {
+                            fgLocationLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        } else {
+                            viewModel.updateSettings(settings.copy(backgroundTrackingEnabled = enable))
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    },
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasBgLocation) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    Text(
+                        text = "Tip: Allow 'All the time' location permission for reliable tracking when the screen stays off.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null),
+                                        ),
+                                    )
+                                } else {
+                                    bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                }
+                            },
+                        ) {
+                            Text("Allow Always in Settings")
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Text(
+                    text = "GPS Update Interval",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((mode, label) in listOf(
+                        "high" to "High (6s)",
+                        "balanced" to "Balanced (12s)",
+                        "saver" to "Saver (25s)",
+                    )) {
+                        FilterChip(
+                            selected = settings.gpsIntervalMode == mode,
+                            onClick = {
+                                viewModel.updateSettings(settings.copy(gpsIntervalMode = mode))
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                SettingSwitchRow(
+                    title = "Heading-Up Compass Map",
+                    subtitle = "Automatically rotate map bearing toward your walking direction",
+                    checked = settings.headingUpCamera,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(headingUpCamera = it))
+                    },
+                )
+            }
+
+            // 2. Customizing Finding & Milestone Alerts
+            SectionCard("Findings & Distance Alerts") {
+                SettingSwitchRow(
+                    title = "Rare Relics",
+                    subtitle = "Alert when entering reach of an exclusive Relic",
+                    checked = settings.alertRareRelics,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(alertRareRelics = it))
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Ancient Ruins",
+                    subtitle = "Alert when within reach of a co-op Ancient Ruin",
+                    checked = settings.alertAncientRuins,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(alertAncientRuins = it))
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Treasure Chests",
+                    subtitle = "Alert when within reach of a Treasure Chest",
+                    checked = settings.alertResourceCaches,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(alertResourceCaches = it))
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Walk Milestones (500 m / 2 km)",
+                    subtitle = "Notify on Supply Cart & Expedition rewards",
+                    checked = settings.alertMilestones,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(alertMilestones = it))
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Vibration on Alerts",
+                    subtitle = "Short haptic buzz when a finding or milestone triggers",
+                    checked = settings.alertVibrate,
+                    onCheckedChange = {
+                        viewModel.updateSettings(settings.copy(alertVibrate = it))
+                    },
+                )
+            }
+
+            // 3. Account, Server & Password Change
+            SectionCard("Account & Security") {
+                Text(
+                    text = "${state.player?.username ?: "Settler"} • ${state.player?.factionName ?: "Pijnacker-Delft Settlers"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = serverUrlInput,
+                        onValueChange = { serverUrlInput = it },
+                        label = { Text("Server URL") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { viewModel.updateServerUrl(serverUrlInput) },
+                        enabled = !state.isSettingsBusy,
+                    ) {
+                        Text("Save")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Text(
+                    text = "Change Password",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = currentPass,
+                    onValueChange = { currentPass = it },
+                    label = { Text("Current password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = newPass,
+                    onValueChange = { newPass = it },
+                    label = { Text("New password (min 6 chars)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = confirmPass,
+                    onValueChange = { confirmPass = it },
+                    label = { Text("Confirm new password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = { viewModel.changePassword(currentPass, newPass, confirmPass) },
+                    enabled = !state.isSettingsBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.isSettingsBusy) "Updating..." else "Update Password")
+                }
+
+                if (!state.settingsFeedback.isNullOrBlank()) {
+                    Text(
+                        text = state.settingsFeedback,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                OutlinedButton(
+                    onClick = viewModel::logout,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Log Out")
+                }
+            }
+
+            // 4. Restart Gameplay (Progress Reset)
+            SectionCard("Restart Gameplay") {
+                Text(
+                    text = "Reset your personal Fog of War, harvests, finding claims, walked distance, and inventory back to a fresh start.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                )
+                Button(
+                    onClick = { showResetDialog = true },
+                    enabled = !state.isSettingsBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Restart Gameplay")
+                }
+            }
+
+            // 5. App Version & Manual Update Check
+            SectionCard("App Version") {
+                Text(
+                    text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(
+                    onClick = { viewModel.checkForAppUpdate(userInitiated = true) },
+                    enabled = !state.isSettingsBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Check for Updates")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Restart Gameplay?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This clears all hexes you discovered, your 6h harvests, claimed findings, walked distance, and resets resources to 20 Food / 20 Wood / 10 Stone / 0 Science.",
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = resetStructures,
+                            onCheckedChange = { resetStructures = it },
+                        )
+                        Text(
+                            text = "Also remove co-op structures I built",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetDialog = false
+                        viewModel.resetGameplay(resetStructures)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("Reset Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

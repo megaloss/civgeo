@@ -1,0 +1,1558 @@
+import math
+from dataclasses import dataclass
+from pathlib import Path
+import random
+import sys
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+OUTLINE = (62, 42, 26, 255)          # Unified warm Minish brown #3E2A1A
+SHADOW_COL = (56, 134, 46, 130)      # Soft Minish emerald turf shadow #38862E
+GRASS_BG = (110, 198, 74)            # Exact Minish Cap tile base green #6EC64A
+
+
+@dataclass(frozen=True)
+class SpriteSpec:
+    id: str
+    name: str
+    category: str
+    role: str
+    palette_hex: tuple[str, str, str]
+    has_ground: bool
+    draw_fn_name: str
+
+
+SPECS: list[SpriteSpec] = [
+    # 1. Tile-Baked Environment (baked directly onto map tiles, non-interactive)
+    SpriteSpec("tile_house_red", "Hyrule Cottage (Crimson)", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#D94E3E", "#F27B58", "#FAF0D2"), True, "draw_tile_house_red"),
+    SpriteSpec("tile_house_blue", "Canal House (Cobalt)", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#3886D8", "#6CB4F4", "#FAF0D2"), True, "draw_tile_house_blue"),
+    SpriteSpec("tile_house_ochre", "Baker's Cottage (Ochre)", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#E29D34", "#F8C458", "#FAF0D2"), True, "draw_tile_house_ochre"),
+    SpriteSpec("tile_bush_round", "Hyrule Hedge Bush", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#2C863E", "#52BE54", "#8CE266"), True, "draw_tile_bush_round"),
+    SpriteSpec("tile_tulips_mix", "Dutch Tulip Patch", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#E63B56", "#FFD638", "#D44EC8"), True, "draw_tile_tulips_mix"),
+    SpriteSpec("tile_wildflowers", "Meadow Daisies & Tufts", "1. Tile-Baked Environment (Houses & Greenery on Map Tiles)", "TILE", ("#4B9B32", "#FFF9D6", "#FFE45E"), True, "draw_tile_wildflowers"),
+
+    # 1b. Tile-Baked Landmark Buildings (Libraries/Schools, Churches, Municipality, Stores, Farms)
+    SpriteSpec("tile_bldg_academy", "Academy / Library", "1b. Tile-Baked Landmark Buildings (Civic, Market, Farm)", "TILE", ("#366C9C", "#5A98CA", "#F6ECD4"), True, "draw_tile_bldg_academy"),
+    SpriteSpec("tile_bldg_church", "Church / Cathedral", "1b. Tile-Baked Landmark Buildings (Civic, Market, Farm)", "TILE", ("#5C5278", "#8478A4", "#FFD448"), True, "draw_tile_bldg_church"),
+    SpriteSpec("tile_bldg_townhall", "Town Hall / Municipality", "1b. Tile-Baked Landmark Buildings (Civic, Market, Farm)", "TILE", ("#A83238", "#D85458", "#FFD448"), True, "draw_tile_bldg_townhall"),
+    SpriteSpec("tile_bldg_market", "Market / Store", "1b. Tile-Baked Landmark Buildings (Civic, Market, Farm)", "TILE", ("#DF782C", "#E03C3C", "#FFF6E0"), True, "draw_tile_bldg_market"),
+    SpriteSpec("tile_bldg_farm", "Farm / Barn & Silo", "1b. Tile-Baked Landmark Buildings (Civic, Market, Farm)", "TILE", ("#D89A3E", "#C44A3C", "#3C9E64"), True, "draw_tile_bldg_farm"),
+
+    # 2. Harvestable Resource Overlays (chop trees, mine rocks, reap wheat, forage berries, tend cows, fish, study)
+    SpriteSpec("res_tree_oak", "Choppable Oak Tree", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#1E6B34", "#3CA84C", "#78DC62"), True, "draw_res_tree_oak"),
+    SpriteSpec("res_tree_pine", "Choppable Pine Cluster", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#1C5E4E", "#2E8C6E", "#62C492"), True, "draw_res_tree_pine"),
+    SpriteSpec("res_rock_boulder", "Stone Boulder Outcrop", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#566474", "#8A9CAE", "#D2DEE8"), True, "draw_res_rock_boulder"),
+    SpriteSpec("res_rock_quarry", "Limestone Mineral Vein", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#8E948C", "#E4E6DE", "#FFB830"), True, "draw_res_rock_quarry"),
+    SpriteSpec("res_food_wheat", "Golden Wheat Patch", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#B87A14", "#E6A622", "#FCD856"), True, "draw_res_food_wheat"),
+    SpriteSpec("res_food_berries", "Berry Bush (Food)", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#2C863E", "#52BE54", "#E83A52"), True, "draw_res_food_berries"),
+    SpriteSpec("res_food_cow", "Grazing Dutch Cow", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#FFFFFF", "#2C2826", "#F4A2B0"), True, "draw_res_food_cow"),
+    SpriteSpec("res_food_fish", "Canal Fishing Spot", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#2CA8E0", "#88EAFF", "#E43B3B"), False, "draw_res_food_fish"),
+    SpriteSpec("res_science_study", "Civic Study Spot", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#2488F0", "#5CE4FF", "#F6ECD4"), True, "draw_res_science_study"),
+    SpriteSpec("res_harvest_ready", "Harvest Ready Pip", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#FFE248", "#78DC62", "#3E2A1A"), False, "draw_res_harvest_ready"),
+
+    # 3. Rare Findings Overlays (3-5x sparser, distinct jewel hues)
+    SpriteSpec("find_rare_relic", "Rare Relic (Exclusive)", "3. Rare Findings Overlays (3-5x Sparser Jewel Tokens)", "FINDING", ("#E01E68", "#FF629C", "#FFD84A"), True, "draw_find_rare_relic"),
+    SpriteSpec("find_ancient_ruin", "Ancient Ruin (Co-op)", "3. Rare Findings Overlays (3-5x Sparser Jewel Tokens)", "FINDING", ("#7C38C8", "#B878F8", "#D6CEDC"), True, "draw_find_ancient_ruin"),
+    SpriteSpec("find_resource_cache", "Treasure Chest (Co-op)", "3. Rare Findings Overlays (3-5x Sparser Jewel Tokens)", "FINDING", ("#D88A1E", "#FFD448", "#2AD8E8"), True, "draw_find_resource_cache"),
+
+    # 4. Co-op Faction Structures
+    SpriteSpec("struct_hut", "Home Hut (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#E6A832", "#C47E1E", "#52BE54"), True, "draw_struct_hut"),
+    SpriteSpec("struct_farm", "Polder Farm (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84E3C", "#52B242", "#F4C244"), True, "draw_struct_farm"),
+    SpriteSpec("struct_watchtower", "Watchtower (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#246CE0", "#68A8FF", "#DFD6C2"), True, "draw_struct_watchtower"),
+    SpriteSpec("struct_outpost", "Outpost (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#D83838", "#FFD448", "#9E6636"), True, "draw_struct_outpost"),
+    SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
+    SpriteSpec("struct_building", "Under Construction", "4. Co-op Faction Structures", "STRUCTURE", ("#F08020", "#FFA840", "#C48A48"), True, "draw_struct_building"),
+
+    # 5. HUD Micro-Icons
+    SpriteSpec("hud_food", "Food - Baguette (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#D98A2B", "#F2B642", "#FFF3C8"), False, "draw_hud_food"),
+    SpriteSpec("hud_wood", "Wood - Logs (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#965E32", "#E8BE82", "#58C848"), False, "draw_hud_wood"),
+    SpriteSpec("hud_stone", "Stone (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#566474", "#8A9CAE", "#D2DEE8"), False, "draw_hud_stone"),
+    SpriteSpec("hud_science", "Science (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#2488F0", "#5CE4FF", "#FFFFFF"), False, "draw_hud_science"),
+    SpriteSpec("hud_era", "Era Score (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#FFD448", "#E09A1E", "#FFF8D8"), False, "draw_hud_era"),
+
+    # 6. Players & Beacons
+    SpriteSpec("player_self", "Player Beacon & Compass", "6. Players & Compass Beacons", "PLAYER", ("#1E88E5", "#FFB300", "#FFFFFF"), True, "draw_player_self"),
+    SpriteSpec("player_ally", "Teammate Pawn", "6. Players & Compass Beacons", "PLAYER", ("#00B894", "#4CE0B8", "#FFE6A8"), True, "draw_player_ally"),
+]
+
+
+def _with_sticker_rim(
+    fg: Image.Image,
+    radius_px: int = 9,
+    rim_col: tuple[int, int, int, int] = (255, 253, 244, 255),
+) -> Image.Image:
+    alpha = fg.getchannel("A")
+    dilated = alpha.filter(ImageFilter.MaxFilter(radius_px * 2 + 1))
+    rim = Image.new("RGBA", fg.size, (rim_col[0], rim_col[1], rim_col[2], 0))
+    rim.putalpha(dilated.point(lambda p: rim_col[3] if p > 64 else 0))
+    return Image.alpha_composite(rim, fg)
+
+
+def _compose_pop(
+    shadow_bounds: tuple[int, int, int, int] | None,
+    glow_spec: tuple[int, int, int, int, tuple[int, int, int]] | None,
+    draw_fn,
+    sticker_rim: bool = False,
+) -> Image.Image:
+    base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    if glow_spec is not None:
+        cx, cy, r_outer, r_mid, rgb = glow_spec
+        gl = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(gl)
+        gd.ellipse([cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer], fill=(rgb[0], rgb[1], rgb[2], 95))
+        gd.ellipse([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], fill=(rgb[0], rgb[1], rgb[2], 145))
+        gl = gl.filter(ImageFilter.GaussianBlur(radius=24))
+        base = Image.alpha_composite(base, gl)
+    if shadow_bounds is not None:
+        sh = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        x0, y0, x1, y1 = shadow_bounds
+        sd.ellipse([x0, y0, x1, y1], fill=(24, 18, 12, 165))
+        ix = int((x1 - x0) * 0.16)
+        iy = int((y1 - y0) * 0.18)
+        sd.ellipse([x0 + ix, y0 + iy, x1 - ix, y1 - iy], fill=(16, 12, 8, 110))
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=9))
+        base = Image.alpha_composite(base, sh)
+    fg = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(fg)
+    draw_fn(fg, d)
+    if sticker_rim:
+        fg = _with_sticker_rim(fg)
+    combined = Image.alpha_composite(base, fg)
+    return combined.resize((256, 256), Image.Resampling.LANCZOS)
+
+
+def _draw_sparkle(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, fill: tuple[int, int, int, int] = (255, 252, 224, 255)) -> None:
+    pts = []
+    for i in range(8):
+        ang = math.radians(i * 45 - 90)
+        rad = r if i % 2 == 0 else max(4, int(r * 0.34))
+        pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
+    d.polygon(pts, fill=fill)
+    d.line(pts + [pts[0]], fill=OUTLINE, width=4)
+
+
+def _draw_pin_backdrop(
+    d: ImageDraw.ImageDraw,
+    cx: int,
+    cy: int,
+    r: int,
+    tip_y: int,
+    face_fill: tuple[int, int, int, int],
+    bevel_fill: tuple[int, int, int, int],
+    top_highlight: tuple[int, int, int, int],
+) -> None:
+    rim_col = (255, 253, 244, 255)
+    # 1. Outer bright white-cream sticker silhouette (circle + teardrop pointer)
+    pad = 16
+    tip_poly_outer = [(cx - int(r * 0.50), cy + int(r * 0.62)), (cx, tip_y + 12), (cx + int(r * 0.50), cy + int(r * 0.62))]
+    d.polygon(tip_poly_outer, fill=rim_col)
+    d.ellipse([cx - r - pad, cy - r - pad, cx + r + pad, cy + r + pad], fill=rim_col)
+    # 2. Dark warm outline frame around pin
+    tip_poly_mid = [(cx - int(r * 0.42), cy + int(r * 0.64)), (cx, tip_y), (cx + int(r * 0.42), cy + int(r * 0.64))]
+    d.polygon(tip_poly_mid, fill=OUTLINE)
+    d.ellipse([cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6], fill=OUTLINE)
+    # 3. Inner bright bevel ring + vivid jewel medallion face
+    tip_poly_in = [(cx - int(r * 0.30), cy + int(r * 0.64)), (cx, tip_y - 16), (cx + int(r * 0.30), cy + int(r * 0.64))]
+    d.polygon(tip_poly_in, fill=bevel_fill)
+    d.ellipse([cx - r + 4, cy - r + 4, cx + r - 4, cy + r - 4], fill=bevel_fill)
+    d.ellipse([cx - r + 18, cy - r + 18, cx + r - 18, cy + r - 18], fill=face_fill, outline=OUTLINE, width=6)
+    # Top-left curved specular highlight
+    d.arc([cx - r + 26, cy - r + 26, cx + r - 26, cy + r - 26], start=195, end=300, fill=top_highlight, width=10)
+
+
+def _draw_stone_plinth(d: ImageDraw.ImageDraw, x0: int, x1: int, y_top: int, y_bot: int, accent: tuple[int, int, int, int]) -> None:
+    # Thick bright ivory rim + dark outline around fortified base so structures never blend into tiles
+    pad = 10
+    d.rounded_rectangle([x0 - pad, y_top - 4, x1 + pad, y_bot + 6], radius=22, fill=(255, 253, 244, 255), outline=OUTLINE, width=7)
+    d.rounded_rectangle([x0, y_top, x1, y_bot], radius=16, fill=(192, 186, 174, 255), outline=OUTLINE, width=7)
+    d.rectangle([x0 + 16, y_top + 4, x1 - 16, y_top + 18], fill=(232, 226, 212, 255))
+    d.rectangle([x0 + 28, y_top + 20, x1 - 28, y_bot - 6], fill=accent)
+
+
+def _compose(shadow_bounds: tuple[int, int, int, int] | None, draw_fn) -> Image.Image:
+    base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    if shadow_bounds is not None:
+        sd = ImageDraw.Draw(base)
+        sd.ellipse(list(shadow_bounds), fill=SHADOW_COL)
+    fg = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(fg)
+    draw_fn(fg, d)
+    combined = Image.alpha_composite(base, fg)
+    return combined.resize((256, 256), Image.Resampling.LANCZOS)
+
+
+def _draw_cottage_body(
+    d: ImageDraw.ImageDraw,
+    roof_main: tuple[int, int, int, int],
+    roof_hi: tuple[int, int, int, int],
+    roof_shade: tuple[int, int, int, int],
+    trim: tuple[int, int, int, int],
+) -> None:
+    # 1. Straight-on front wall tucked beneath overhanging eaves (~30% height, zero side wall)
+    d.rectangle([84, 296, 428, 424], fill=(250, 240, 210, 255), outline=OUTLINE, width=9)
+    # Cast shadow under the overhanging front roof lip
+    d.rectangle([88, 298, 424, 320], fill=(214, 198, 162, 255))
+    # Corner & framing timber posts
+    d.rectangle([84, 298, 102, 424], fill=(146, 98, 52, 255), outline=OUTLINE, width=6)
+    d.rectangle([410, 298, 428, 424], fill=(146, 98, 52, 255), outline=OUTLINE, width=6)
+
+    # Cobblestone doorstep & centered arched wooden door
+    d.rounded_rectangle([216, 418, 296, 434], radius=6, fill=(212, 198, 168, 255), outline=OUTLINE, width=5)
+    d.rounded_rectangle([226, 342, 286, 424], radius=18, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+    d.ellipse([268, 380, 278, 390], fill=(246, 214, 96, 255))
+
+    # Symmetrical front windows with painted shutters & flower boxes
+    for wx0, wy0, wx1, wy1 in ((124, 336, 178, 384), (334, 336, 388, 384)):
+        d.rectangle([wx0 - 10, wy0, wx0, wy1], fill=trim, outline=OUTLINE, width=4)
+        d.rectangle([wx1, wy0, wx1 + 10, wy1], fill=trim, outline=OUTLINE, width=4)
+        d.rectangle([wx0, wy0, wx1, wy1], fill=(254, 224, 118, 255), outline=OUTLINE, width=6)
+        d.line([(wx0, (wy0 + wy1) // 2), (wx1, (wy0 + wy1) // 2)], fill=OUTLINE, width=5)
+        d.line([((wx0 + wx1) // 2, wy0), ((wx0 + wx1) // 2, wy1)], fill=OUTLINE, width=5)
+        # Flower box
+        d.rectangle([wx0 - 8, wy1, wx1 + 8, wy1 + 16], fill=(138, 86, 44, 255), outline=OUTLINE, width=5)
+        for fx, fcol in (
+            (wx0 + 6, (255, 114, 142, 255)),
+            ((wx0 + wx1) // 2, (255, 228, 94, 255)),
+            (wx1 - 6, (124, 204, 255, 255)),
+        ):
+            d.ellipse([fx - 9, wy1 - 11, fx + 9, wy1 + 6], fill=fcol, outline=OUTLINE, width=4)
+
+    # 2. Broad Minish Cap front-up hipped roof (~65% height)
+    back_top_l, back_top_r = (96, 76), (416, 76)
+    ridge_l, ridge_r = (146, 118), (366, 118)
+    eave_l, eave_r = (58, 298), (454, 298)
+
+    # Back top slope (sunlit bevel), left sunlit hip, right shaded hip, large front South slope
+    d.polygon([back_top_l, back_top_r, ridge_r, ridge_l], fill=roof_hi)
+    d.polygon([back_top_l, ridge_l, eave_l], fill=roof_hi)
+    d.polygon([back_top_r, eave_r, ridge_r], fill=roof_shade)
+    d.polygon([ridge_l, ridge_r, eave_r, eave_l], fill=roof_main)
+
+    # Horizontal shingle bands & subtle tile ribs on front slope
+    for sy, sx0, sx1 in ((162, 126, 386), (206, 104, 408), (250, 82, 430)):
+        d.line([(sx0, sy), (sx1, sy)], fill=roof_shade, width=5)
+        d.line([(sx0 + 4, sy - 5), (sx1 - 4, sy - 5)], fill=roof_hi, width=3)
+
+    # Hip seam lines + prominent sunlit ridge crest + eave trim bar
+    for p0, p1 in ((back_top_l, ridge_l), (back_top_r, ridge_r), (ridge_l, eave_l), (ridge_r, eave_r)):
+        d.line([p0, p1], fill=OUTLINE, width=7)
+    d.line([ridge_l, ridge_r], fill=roof_hi, width=16)
+    d.line([ridge_l, ridge_r], fill=OUTLINE, width=8)
+    outer_roof = [back_top_l, back_top_r, eave_r, eave_l]
+    d.line(outer_roof + [outer_roof[0]], fill=OUTLINE, width=9)
+
+    # 3. Cozy stone chimney seated cleanly on upper-right roof slope
+    d.polygon([(344, 126), (392, 126), (402, 146), (354, 146)], fill=roof_shade)
+    d.rectangle([342, 48, 388, 126], fill=(196, 178, 148, 255), outline=OUTLINE, width=8)
+    d.rectangle([334, 42, 396, 66], fill=(224, 206, 174, 255), outline=OUTLINE, width=7)
+
+
+def draw_tile_house_red() -> Image.Image:
+    return _compose((62, 396, 450, 464), lambda _, d: _draw_cottage_body(d, (217, 78, 62, 255), (242, 123, 88, 255), (182, 60, 48, 255), (56, 134, 216, 255)))
+
+
+def draw_tile_house_blue() -> Image.Image:
+    return _compose((62, 396, 450, 464), lambda _, d: _draw_cottage_body(d, (56, 134, 216, 255), (108, 180, 244, 255), (42, 102, 174, 255), (217, 78, 62, 255)))
+
+
+def draw_tile_house_ochre() -> Image.Image:
+    return _compose((62, 396, 450, 464), lambda _, d: _draw_cottage_body(d, (226, 157, 52, 255), (248, 196, 88, 255), (188, 124, 36, 255), (46, 152, 92, 255)))
+
+
+def _draw_front_hip_roof(
+    d: ImageDraw.ImageDraw,
+    x0: int,
+    x1: int,
+    y_top: int,
+    y_eave: int,
+    roof_main: tuple[int, int, int, int],
+    roof_hi: tuple[int, int, int, int],
+    roof_shade: tuple[int, int, int, int],
+) -> None:
+    inset_top = 42
+    inset_ridge = 84
+    ridge_y = y_top + 38
+    btl, btr = (x0 + inset_top, y_top), (x1 - inset_top, y_top)
+    rl, rr = (x0 + inset_ridge, ridge_y), (x1 - inset_ridge, ridge_y)
+    el, er = (x0, y_eave), (x1, y_eave)
+    d.polygon([btl, btr, rr, rl], fill=roof_hi)
+    d.polygon([btl, rl, el], fill=roof_hi)
+    d.polygon([btr, er, rr], fill=roof_shade)
+    d.polygon([rl, rr, er, el], fill=roof_main)
+    steps = 3
+    for i in range(1, steps + 1):
+        t = i / (steps + 1)
+        sy = int(ridge_y + t * (y_eave - ridge_y))
+        sx0 = int(rl[0] + t * (el[0] - rl[0])) + 8
+        sx1 = int(rr[0] + t * (er[0] - rr[0])) - 8
+        d.line([(sx0, sy), (sx1, sy)], fill=roof_shade, width=5)
+        d.line([(sx0, sy - 4), (sx1, sy - 4)], fill=roof_hi, width=3)
+    for p0, p1 in ((btl, rl), (btr, rr), (rl, el), (rr, er)):
+        d.line([p0, p1], fill=OUTLINE, width=7)
+    d.line([rl, rr], fill=roof_hi, width=14)
+    d.line([rl, rr], fill=OUTLINE, width=7)
+    outer = [btl, btr, er, el]
+    d.line(outer + [outer[0]], fill=OUTLINE, width=9)
+
+
+def draw_tile_bldg_academy() -> Image.Image:
+    def paint(_, d):
+        # Front-up sandstone facade with fluted columns & glowing library windows
+        d.rectangle([64, 292, 448, 428], fill=(246, 236, 212, 255), outline=OUTLINE, width=9)
+        d.rectangle([68, 294, 444, 318], fill=(210, 194, 158, 255))
+        d.rounded_rectangle([208, 418, 304, 436], radius=6, fill=(212, 198, 168, 255), outline=OUTLINE, width=5)
+        d.rounded_rectangle([222, 342, 290, 426], radius=20, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+        d.ellipse([272, 384, 282, 394], fill=(255, 212, 72, 255))
+
+        for wx0, wx1 in ((124, 168), (344, 388)):
+            d.rounded_rectangle([wx0, 326, wx1, 398], radius=16, fill=(254, 224, 118, 255), outline=OUTLINE, width=6)
+            d.line([(wx0, 362), (wx1, 362)], fill=OUTLINE, width=4)
+            d.line([((wx0 + wx1) // 2, 326), ((wx0 + wx1) // 2, 398)], fill=OUTLINE, width=4)
+
+        for cx in (88, 184, 308, 404):
+            d.rectangle([cx, 296, cx + 20, 426], fill=(255, 250, 236, 255), outline=OUTLINE, width=5)
+            d.rectangle([cx - 4, 296, cx + 24, 312], fill=(230, 216, 182, 255), outline=OUTLINE, width=4)
+
+        # Teal-slate hipped roof
+        _draw_front_hip_roof(d, 44, 468, 96, 296, (54, 108, 156, 255), (90, 152, 202, 255), (40, 80, 118, 255))
+
+        # Glowing golden scholarly cupola on ridge + open-book gable pediment crest
+        d.rectangle([224, 68, 288, 128], fill=(246, 236, 212, 255), outline=OUTLINE, width=7)
+        d.rectangle([238, 80, 274, 116], fill=(254, 224, 118, 255), outline=OUTLINE, width=5)
+        cup_roof = [(210, 72), (256, 28), (302, 72)]
+        d.polygon(cup_roof, fill=(255, 212, 72, 255))
+        d.polygon([(210, 72), (256, 28), (256, 72)], fill=(255, 236, 138, 255))
+        d.line(cup_roof + [cup_roof[0]], fill=OUTLINE, width=7)
+
+        # Open book plaque on center eave
+        d.rounded_rectangle([222, 224, 290, 276], radius=10, fill=(255, 248, 224, 255), outline=OUTLINE, width=6)
+        d.line([(256, 226), (256, 274)], fill=OUTLINE, width=5)
+        d.line([(232, 242), (248, 242)], fill=(54, 108, 156, 255), width=4)
+        d.line([(232, 256), (248, 256)], fill=(54, 108, 156, 255), width=4)
+        d.line([(264, 242), (280, 242)], fill=(54, 108, 156, 255), width=4)
+        d.line([(264, 256), (280, 256)], fill=(54, 108, 156, 255), width=4)
+
+    return _compose((48, 398, 464, 466), paint)
+
+
+def draw_tile_bldg_church() -> Image.Image:
+    def paint(_, d):
+        # Warm limestone nave wall + stone corner buttresses
+        d.rectangle([76, 296, 436, 424], fill=(238, 232, 216, 255), outline=OUTLINE, width=9)
+        d.rectangle([80, 298, 432, 318], fill=(204, 196, 178, 255))
+        for bx in (76, 410):
+            d.rectangle([bx, 296, bx + 26, 424], fill=(214, 206, 188, 255), outline=OUTLINE, width=6)
+        for wx0, wx1 in ((120, 162), (350, 392)):
+            d.rounded_rectangle([wx0, 330, wx1, 398], radius=18, fill=(254, 224, 118, 255), outline=OUTLINE, width=6)
+            d.line([((wx0 + wx1) // 2, 330), ((wx0 + wx1) // 2, 398)], fill=OUTLINE, width=4)
+
+        # Plum-slate nave roof
+        _draw_front_hip_roof(d, 56, 456, 126, 296, (92, 82, 120, 255), (132, 120, 164, 255), (66, 58, 88, 255))
+
+        # Central front-up limestone bell tower + pointed spire
+        d.rectangle([196, 146, 316, 428], fill=(246, 240, 224, 255), outline=OUTLINE, width=9)
+        spire = [(182, 152), (256, 34), (330, 152)]
+        d.polygon(spire, fill=(92, 82, 120, 255))
+        d.polygon([(182, 152), (256, 34), (256, 152)], fill=(132, 120, 164, 255))
+        d.line(spire + [spire[0]], fill=OUTLINE, width=9)
+        # Golden cross / star finial
+        d.line([(256, 34), (256, 10)], fill=(255, 212, 72, 255), width=8)
+        d.line([(244, 20), (268, 20)], fill=(255, 212, 72, 255), width=7)
+
+        # Multicolor stained-glass rose window inside bell tower
+        cx, cy, r = 256, 216, 36
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        for seg_idx, col in enumerate(((232, 64, 96, 255), (64, 168, 240, 255), (168, 92, 232, 255), (92, 210, 128, 255))):
+            a0 = seg_idx * 90
+            d.pieslice([cx - r + 6, cy - r + 6, cx + r - 6, cy + r - 6], start=a0, end=a0 + 90, fill=col, outline=OUTLINE, width=3)
+        d.ellipse([cx - 10, cy - 10, cx + 10, cy + 10], fill=(255, 236, 148, 255), outline=OUTLINE, width=3)
+
+        # Tall arched wooden church portal + doorstep
+        d.rounded_rectangle([212, 420, 300, 436], radius=6, fill=(214, 206, 188, 255), outline=OUTLINE, width=5)
+        d.rounded_rectangle([222, 336, 290, 428], radius=26, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+        d.line([(256, 338), (256, 426)], fill=OUTLINE, width=5)
+
+    return _compose((60, 398, 452, 466), paint)
+
+
+def draw_tile_bldg_townhall() -> Image.Image:
+    def paint(_, d):
+        # Symmetric Delft Stadhuis / Hyrule Municipality facade
+        d.rectangle([62, 286, 450, 424], fill=(250, 240, 212, 255), outline=OUTLINE, width=9)
+        d.rectangle([66, 288, 446, 312], fill=(214, 198, 162, 255))
+
+        for wx0, wx1 in ((88, 124), (138, 174), (338, 374), (388, 424)):
+            d.rectangle([wx0, 326, wx1, 386], fill=(254, 224, 118, 255), outline=OUTLINE, width=6)
+            d.line([(wx0, 356), (wx1, 356)], fill=OUTLINE, width=4)
+
+        # Crimson-burgundy grand hipped roof
+        _draw_front_hip_roof(d, 44, 468, 94, 286, (168, 50, 56, 255), (216, 84, 88, 255), (124, 34, 40, 255))
+        d.line([(128, 132), (384, 132)], fill=(255, 212, 72, 255), width=8)
+
+        # Central clock tower pediment + stepped civic doorway + banners
+        d.rectangle([198, 138, 314, 426], fill=(254, 246, 222, 255), outline=OUTLINE, width=9)
+        ped = [(186, 144), (256, 66), (326, 144)]
+        d.polygon(ped, fill=(168, 50, 56, 255))
+        d.polygon([(186, 144), (256, 66), (256, 144)], fill=(216, 84, 88, 255))
+        d.line(ped + [ped[0]], fill=OUTLINE, width=8)
+        d.line([(256, 66), (256, 32)], fill=(255, 212, 72, 255), width=8)
+        d.ellipse([246, 26, 266, 46], fill=(255, 212, 72, 255), outline=OUTLINE, width=5)
+
+        # Town Hall Clock
+        cx, cy, cr = 256, 208, 34
+        d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(255, 252, 240, 255), outline=(216, 158, 34, 255), width=8)
+        d.ellipse([cx - cr - 2, cy - cr - 2, cx + cr + 2, cy + cr + 2], outline=OUTLINE, width=4)
+        d.line([(cx, cy), (cx - 14, cy - 14)], fill=OUTLINE, width=6)
+        d.line([(cx, cy), (cx + 18, cy - 8)], fill=OUTLINE, width=5)
+
+        # Royal-blue civic banners flanking steps
+        for bx in (180, 312):
+            pts = [(bx, 294), (bx + 20, 294), (bx + 20, 376), (bx + 10, 360), (bx, 376)]
+            d.polygon(pts, fill=(44, 114, 216, 255))
+            d.line(pts + [pts[0]], fill=OUTLINE, width=5)
+            d.rectangle([bx + 3, 306, bx + 17, 320], fill=(255, 212, 72, 255))
+
+        d.rounded_rectangle([196, 412, 316, 436], radius=6, fill=(214, 198, 168, 255), outline=OUTLINE, width=5)
+        d.rounded_rectangle([222, 336, 290, 422], radius=22, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+        d.line([(256, 338), (256, 420)], fill=OUTLINE, width=5)
+
+    return _compose((48, 398, 464, 466), paint)
+
+
+def draw_tile_bldg_market() -> Image.Image:
+    def paint(_, d):
+        # Cozy Hyrule Market / Storefront with colorful display windows & striped awning
+        d.rectangle([66, 286, 446, 424], fill=(250, 240, 210, 255), outline=OUTLINE, width=9)
+        d.rounded_rectangle([216, 418, 296, 434], radius=6, fill=(212, 198, 168, 255), outline=OUTLINE, width=5)
+        d.rounded_rectangle([222, 334, 290, 424], radius=16, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+
+        # Wide shop display windows filled with colorful crates
+        for wx0, wx1 in ((92, 194), (318, 420)):
+            d.rectangle([wx0, 328, wx1, 396], fill=(124, 196, 232, 255), outline=OUTLINE, width=7)
+            d.rectangle([wx0 + 8, 368, wx1 - 8, 392], fill=(176, 122, 62, 255), outline=OUTLINE, width=4)
+            # Colorful goods (apples, cheese, melons)
+            for idx, gx in enumerate((wx0 + 22, wx0 + 50, wx0 + 78)):
+                gcol = ((228, 59, 59, 255), (255, 212, 72, 255), (88, 200, 72, 255))[idx % 3]
+                d.ellipse([gx - 11, 352, gx + 11, 374], fill=gcol, outline=OUTLINE, width=4)
+
+        # Warm orange-terracotta roof
+        _draw_front_hip_roof(d, 48, 464, 78, 268, (223, 120, 44, 255), (248, 166, 76, 255), (176, 88, 30, 255))
+
+        # Hanging golden Market signboard on the front roof slope (cozy apple + wheat badge)
+        d.rounded_rectangle([198, 162, 314, 224], radius=14, fill=(255, 232, 134, 255), outline=OUTLINE, width=7)
+        # Cute red apple & green leaf in center of signboard
+        d.ellipse([236, 178, 276, 214], fill=(228, 59, 59, 255), outline=OUTLINE, width=5)
+        d.polygon([(256, 180), (274, 168), (284, 178), (264, 186)], fill=(88, 200, 72, 255), outline=OUTLINE)
+        d.ellipse([212, 186, 228, 202], fill=(255, 196, 56, 255), outline=OUTLINE, width=4)
+        d.ellipse([284, 186, 300, 202], fill=(255, 196, 56, 255), outline=OUTLINE, width=4)
+
+        # Classic red-and-cream striped shop awning jutting below eaves
+        ax0, ax1, ay0, ay1 = 52, 460, 258, 314
+        n_stripes = 9
+        sw = (ax1 - ax0) / n_stripes
+        for i in range(n_stripes):
+            sx0 = int(round(ax0 + i * sw))
+            sx1 = int(round(ax0 + (i + 1) * sw))
+            scol = (224, 60, 60, 255) if i % 2 == 0 else (255, 246, 224, 255)
+            d.rectangle([sx0, ay0, sx1, ay1 - 10], fill=scol)
+            d.chord([sx0, ay1 - 24, sx1, ay1 + 4], start=0, end=180, fill=scol, outline=OUTLINE, width=5)
+        d.rectangle([ax0, ay0, ax1, ay1 - 10], outline=OUTLINE, width=7)
+
+    return _compose((52, 396, 460, 464), paint)
+
+
+def draw_tile_bldg_farm() -> Image.Image:
+    def paint(_, d):
+        # 1. Right-hand cylindrical stone/timber grain silo with conical emerald-copper cap
+        d.rectangle([372, 134, 448, 422], fill=(224, 214, 192, 255), outline=OUTLINE, width=8)
+        d.rectangle([416, 134, 448, 422], fill=(192, 180, 156, 255))
+        d.rectangle([372, 134, 448, 422], outline=OUTLINE, width=8)
+        for ry in (198, 266, 338):
+            d.line([(374, ry), (446, ry)], fill=(154, 108, 62, 255), width=6)
+        silo_cap = [(362, 138), (410, 58), (458, 138)]
+        d.polygon(silo_cap, fill=(60, 158, 100, 255))
+        d.polygon([(362, 138), (410, 58), (410, 138)], fill=(102, 200, 134, 255))
+        d.line(silo_cap + [silo_cap[0]], fill=OUTLINE, width=8)
+
+        # 2. Front-up barn wall in classic barn-red planks tucked under golden-thatch eaves
+        d.rectangle([72, 294, 376, 426], fill=(196, 74, 60, 255), outline=OUTLINE, width=9)
+        d.rectangle([76, 296, 372, 318], fill=(152, 52, 42, 255))
+        # Subtle vertical barn plank lines
+        for px in range(100, 360, 28):
+            d.line([(px, 318), (px, 424)], fill=(164, 56, 46, 255), width=4)
+
+        # White-cream corner trim posts
+        d.rectangle([72, 296, 92, 426], fill=(250, 240, 210, 255), outline=OUTLINE, width=6)
+        d.rectangle([356, 296, 376, 426], fill=(250, 240, 210, 255), outline=OUTLINE, width=6)
+
+        # Centered white-trimmed X-braced double barn doors
+        dx0, dy0, dx1, dy1 = 166, 326, 282, 426
+        d.rectangle([dx0 - 10, dy0 - 8, dx1 + 10, dy1], fill=(250, 240, 210, 255), outline=OUTLINE, width=7)
+        d.rectangle([dx0, dy0, dx1, dy1], fill=(156, 92, 48, 255), outline=OUTLINE, width=6)
+        mx = (dx0 + dx1) // 2
+        d.line([(mx, dy0), (mx, dy1)], fill=OUTLINE, width=6)
+        for lx0, lx1 in ((dx0 + 4, mx - 4), (mx + 4, dx1 - 4)):
+            d.line([(lx0, dy0 + 4), (lx1, dy1 - 4)], fill=(250, 240, 210, 255), width=8)
+            d.line([(lx1, dy0 + 4), (lx0, dy1 - 4)], fill=(250, 240, 210, 255), width=8)
+
+        # Small bright windows flanking barn doors
+        for wx0, wx1 in ((108, 140), (308, 340)):
+            d.rectangle([wx0, 338, wx1, 378], fill=(254, 224, 118, 255), outline=(250, 240, 210, 255), width=5)
+            d.rectangle([wx0 - 2, 336, wx1 + 2, 380], outline=OUTLINE, width=4)
+
+        # 3. Broad front-up golden-thatch hipped barn roof + hayloft hatch
+        _draw_front_hip_roof(d, 52, 392, 96, 296, (216, 154, 62, 255), (242, 190, 92, 255), (176, 116, 36, 255))
+        d.rounded_rectangle([196, 184, 252, 244], radius=10, fill=(138, 86, 44, 255), outline=OUTLINE, width=6)
+        d.rectangle([206, 194, 242, 234], fill=(246, 206, 98, 255), outline=OUTLINE, width=4)
+
+        # Cozy rolled golden hay bale on left turf
+        d.rounded_rectangle([54, 386, 120, 434], radius=18, fill=(242, 190, 68, 255), outline=OUTLINE, width=7)
+        d.line([(72, 388), (72, 432)], fill=(196, 134, 34, 255), width=4)
+        d.line([(100, 388), (100, 432)], fill=(196, 134, 34, 255), width=4)
+
+        # Cute Minish Cap white chicken (Cucco) near right front corner
+        # Tiny golden feet
+        d.line([(324, 424), (324, 438)], fill=(255, 184, 34, 255), width=5)
+        d.line([(340, 424), (340, 438)], fill=(255, 184, 34, 255), width=5)
+        d.line([(316, 438), (330, 438)], fill=(255, 184, 34, 255), width=4)
+        d.line([(334, 438), (348, 438)], fill=(255, 184, 34, 255), width=4)
+        # Tail feather puff
+        d.polygon([(346, 398), (366, 384), (360, 412)], fill=(255, 255, 255, 255))
+        d.line([(346, 398), (366, 384), (360, 412)], fill=OUTLINE, width=5)
+        # Plump white body + tucked wing + head
+        d.ellipse([308, 394, 356, 428], fill=(255, 255, 255, 255), outline=OUTLINE, width=5)
+        d.arc([320, 402, 346, 422], start=0, end=190, fill=(208, 200, 186, 255), width=4)
+        # Red comb & wattle + golden beak + eye
+        d.ellipse([312, 372, 326, 386], fill=(228, 59, 59, 255), outline=OUTLINE, width=4)
+        d.ellipse([320, 374, 334, 388], fill=(228, 59, 59, 255), outline=OUTLINE, width=4)
+        d.ellipse([306, 380, 338, 410], fill=(255, 255, 255, 255), outline=OUTLINE, width=5)
+        d.ellipse([310, 404, 320, 416], fill=(228, 59, 59, 255), outline=OUTLINE, width=3)
+        d.polygon([(308, 392), (294, 398), (308, 404)], fill=(255, 184, 34, 255))
+        d.line([(308, 392), (294, 398), (308, 404)], fill=OUTLINE, width=4)
+        d.ellipse([314, 388, 321, 395], fill=OUTLINE)
+
+    return _compose((48, 396, 464, 464), paint)
+
+
+def _draw_bush(d: ImageDraw.ImageDraw, berries: bool = False) -> None:
+    lobes = [(154, 290, 92), (358, 290, 92), (256, 248, 118), (190, 326, 86), (322, 326, 86)]
+    for cx, cy, r in lobes:
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(44, 134, 62, 255), outline=(34, 88, 42, 255), width=8)
+    for cx, cy, r in ((160, 278, 76), (350, 282, 74), (256, 236, 102), (256, 306, 94)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(82, 190, 84, 255))
+    for cx, cy, r in ((164, 254, 48), (248, 196, 68), (338, 254, 44)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(140, 226, 102, 255))
+    if berries:
+        for bx, by in ((162, 266), (222, 220), (294, 246), (344, 286), (192, 336), (268, 324), (318, 206)):
+            d.ellipse([bx - 16, by - 16, bx + 16, by + 16], fill=(232, 58, 82, 255), outline=OUTLINE, width=5)
+            d.ellipse([bx - 8, by - 10, bx - 1, by - 3], fill=(255, 190, 200, 255))
+
+
+def draw_tile_bush_round() -> Image.Image:
+    return _compose((64, 344, 448, 424), lambda _, d: _draw_bush(d, berries=False))
+
+
+def draw_res_food_berries() -> Image.Image:
+    return _compose((64, 344, 448, 424), lambda _, d: _draw_bush(d, berries=True))
+
+
+def draw_tile_tulips_mix() -> Image.Image:
+    def paint(_, d):
+        colors = [(230, 59, 86, 255), (255, 214, 56, 255), (212, 78, 200, 255), (76, 130, 240, 255)]
+        spots = [
+            (130, 178, 0), (220, 166, 1), (312, 174, 2), (390, 190, 3),
+            (108, 280, 1), (196, 270, 2), (288, 276, 0), (378, 284, 1),
+            (142, 378, 2), (236, 370, 3), (332, 376, 0),
+        ]
+        for x, y, cidx in spots:
+            d.line([(x, y + 32), (x, y - 26)], fill=(48, 132, 48, 255), width=10)
+            d.polygon([(x, y + 22), (x - 24, y - 6), (x - 4, y + 8)], fill=(96, 196, 78, 255), outline=(42, 98, 46, 255))
+            d.polygon([(x, y + 22), (x + 24, y - 6), (x + 4, y + 8)], fill=(96, 196, 78, 255), outline=(42, 98, 46, 255))
+            cup = [(x - 22, y - 24), (x - 18, y - 66), (x - 4, y - 46), (x, y - 70), (x + 4, y - 46), (x + 18, y - 66), (x + 22, y - 24)]
+            d.polygon(cup, fill=colors[cidx])
+            d.line(cup + [cup[0]], fill=OUTLINE, width=6)
+
+    return _compose((64, 348, 448, 434), paint)
+
+
+def draw_tile_wildflowers() -> Image.Image:
+    def paint(_, d):
+        for tx, ty in ((144, 248), (344, 232), (242, 336), (170, 392), (356, 384)):
+            d.line([(tx, ty), (tx - 16, ty - 34)], fill=(58, 138, 44, 255), width=9)
+            d.line([(tx, ty), (tx, ty - 44)], fill=(116, 212, 74, 255), width=9)
+            d.line([(tx, ty), (tx + 18, ty - 32)], fill=(58, 138, 44, 255), width=9)
+        for dx, dy, r in ((184, 180, 32), (306, 174, 28), (126, 324, 30), (266, 272, 36), (378, 314, 30)):
+            for ang in range(0, 360, 60):
+                px = dx + math.cos(math.radians(ang)) * r * 0.72
+                py = dy + math.sin(math.radians(ang)) * r * 0.72
+                pr = r * 0.48
+                d.ellipse([px - pr, py - pr, px + pr, py + pr], fill=(255, 249, 214, 255), outline=(92, 136, 56, 255), width=4)
+            cr = r * 0.38
+            d.ellipse([dx - cr, dy - cr, dx + cr, dy + cr], fill=(255, 216, 62, 255), outline=OUTLINE, width=4)
+
+    return _compose((72, 344, 440, 424), paint)
+
+
+def draw_res_tree_oak() -> Image.Image:
+    def paint(_, d):
+        # Single thick oak trunk grounded in shadow, crowned with lush emerald Minish canopy
+        d.polygon([(220, 418), (292, 418), (280, 290), (232, 290)], fill=(138, 86, 44, 255))
+        d.line([(220, 418), (292, 418), (280, 290), (232, 290), (220, 418)], fill=OUTLINE, width=9)
+        r = 148
+        cx, cy = 256, 216
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(30, 107, 52, 255), outline=(24, 76, 38, 255), width=10)
+        d.ellipse([cx - 128, cy - 132, cx + 126, cy + 114], fill=(60, 168, 76, 255))
+        for ox, oy, sr in ((-62, -22, 74), (60, -16, 70), (-8, -62, 82)):
+            d.ellipse([cx + ox - sr, cy + oy - sr, cx + ox + sr, cy + oy + sr], fill=(92, 206, 92, 255))
+        d.ellipse([cx - 78, cy - 96, cx + 48, cy + 20], fill=(120, 220, 98, 255))
+
+    return _compose((92, 376, 420, 452), paint)
+
+
+def draw_res_tree_pine() -> Image.Image:
+    def paint(_, d):
+        def pine(cx: int, base_y: int, h: int, w: int) -> None:
+            d.rectangle([cx - 16, base_y - 44, cx + 16, base_y], fill=(124, 78, 42, 255), outline=OUTLINE, width=7)
+            for tier in range(3):
+                ty = base_y - 36 - tier * int(h * 0.27)
+                tw = int(w * (1.0 - tier * 0.22))
+                th = int(h * 0.48)
+                pts = [(cx, ty - th), (cx - tw, ty), (cx + tw, ty)]
+                d.polygon(pts, fill=(28, 94, 78, 255))
+                d.line(pts + [pts[0]], fill=(22, 68, 56, 255), width=8)
+                d.polygon([(cx, ty - th + 10), (cx - tw + 16, ty - 8), (cx + 12, ty - 6)], fill=(46, 140, 110, 255))
+                d.polygon([(cx - 4, ty - th + 18), (cx - tw + 26, ty - 16), (cx - 10, ty - 16)], fill=(98, 196, 146, 255))
+
+        pine(154, 412, 274, 102)
+        pine(356, 416, 260, 96)
+        pine(256, 434, 304, 114)
+
+    return _compose((60, 386, 452, 462), paint)
+
+
+def draw_res_rock_boulder() -> Image.Image:
+    rock_ink = (40, 48, 60, 255)
+
+    def paint(_, d):
+        # Back high ridge boulder
+        b2 = [(232, 368), (258, 184), (346, 118), (434, 192), (450, 344), (368, 392)]
+        d.polygon(b2, fill=(74, 88, 104, 255))
+        d.polygon([(258, 184), (346, 118), (374, 224), (284, 268)], fill=(132, 152, 174, 255))
+        d.polygon([(266, 178), (346, 118), (332, 184), (274, 214)], fill=(216, 230, 244, 255))
+        d.line([(346, 118), (374, 224), (450, 344)], fill=rock_ink, width=8)
+        d.line(b2 + [b2[0]], fill=rock_ink, width=10)
+
+        # Hero front jagged outcrop with strong 3-plane 3D lighting
+        b1 = [(64, 386), (86, 226), (178, 146), (298, 188), (348, 336), (276, 408), (118, 408)]
+        d.polygon(b1, fill=(78, 92, 110, 255))
+        d.polygon([(86, 226), (178, 146), (272, 206), (212, 316), (94, 314)], fill=(138, 158, 180, 255))
+        d.polygon([(104, 222), (178, 146), (228, 184), (156, 246)], fill=(224, 236, 248, 255))
+        d.line([(178, 146), (212, 316), (348, 336)], fill=rock_ink, width=8)
+        d.line(b1 + [b1[0]], fill=rock_ink, width=10)
+
+        # Front foreground stone chunk
+        p = [(288, 412), (314, 356), (382, 348), (410, 396), (344, 424)]
+        d.polygon(p, fill=(116, 134, 154, 255))
+        d.polygon([(314, 356), (382, 348), (360, 384), (308, 386)], fill=(208, 222, 236, 255))
+        d.line(p + [p[0]], fill=rock_ink, width=8)
+
+    return _compose_pop((56, 404, 456, 466), (256, 268, 204, 152, (164, 194, 226)), paint, sticker_rim=True)
+
+
+def draw_res_rock_quarry() -> Image.Image:
+    rock_ink = (40, 48, 60, 255)
+
+    def draw_amber_cluster(d: ImageDraw.ImageDraw, cx: int, cy: int, s: int) -> None:
+        # Side shard left
+        l_gem = [(cx - int(s * 0.9), cy + int(s * 0.25)), (cx - int(s * 0.55), cy - int(s * 0.55)), (cx - int(s * 0.1), cy + int(s * 0.15))]
+        d.polygon(l_gem, fill=(238, 148, 24, 255))
+        d.line(l_gem + [l_gem[0]], fill=OUTLINE, width=5)
+        # Main crystal shard
+        gem = [(cx, cy - s), (cx + int(s * 0.72), cy - int(s * 0.1)), (cx + int(s * 0.45), cy + int(s * 0.72)), (cx - int(s * 0.45), cy + int(s * 0.72)), (cx - int(s * 0.72), cy - int(s * 0.1))]
+        d.polygon(gem, fill=(255, 184, 48, 255))
+        d.polygon([(cx, cy - s), (cx, cy + int(s * 0.72)), (cx - int(s * 0.45), cy + int(s * 0.72)), (cx - int(s * 0.72), cy - int(s * 0.1))], fill=(255, 234, 138, 255))
+        d.line(gem + [gem[0]], fill=OUTLINE, width=6)
+
+    def paint(_, d):
+        # 1. Back tallest limestone cliff terrace (stepped 3D bench)
+        top_cliff = [(126, 264), (146, 132), (242, 84), (366, 114), (402, 232), (382, 286)]
+        d.polygon(top_cliff, fill=(88, 100, 116, 255))
+        # Sunlit cream limestone top cap
+        d.polygon([(146, 132), (242, 84), (366, 114), (308, 168), (186, 164)], fill=(246, 243, 232, 255))
+        # Stepped front vertical wall with chisel striations
+        d.polygon([(146, 132), (186, 164), (308, 168), (366, 114), (402, 232), (126, 264)], fill=(154, 162, 164, 255))
+        d.polygon([(146, 132), (186, 164), (176, 256), (126, 264)], fill=(214, 216, 206, 255))
+        d.line(top_cliff + [top_cliff[0]], fill=rock_ink, width=9)
+
+        # 2. Middle wide stepped quarry terrace
+        mid_bench = [(72, 344), (96, 236), (264, 208), (434, 246), (446, 362), (256, 396)]
+        d.polygon(mid_bench, fill=(76, 88, 102, 255))
+        d.polygon([(96, 236), (264, 208), (434, 246), (344, 288), (148, 276)], fill=(244, 240, 226, 255))
+        d.polygon([(96, 236), (148, 276), (138, 366), (72, 344)], fill=(182, 188, 184, 255))
+        d.line([(148, 276), (344, 288), (434, 246)], fill=rock_ink, width=7)
+        d.line(mid_bench + [mid_bench[0]], fill=rock_ink, width=9)
+
+        # 3. Foreground cut limestone ashlar block + lower ledge
+        front_blk = [(96, 408), (112, 324), (272, 308), (366, 340), (356, 418), (168, 424)]
+        d.polygon(front_blk, fill=(96, 108, 122, 255))
+        d.polygon([(112, 324), (272, 308), (366, 340), (240, 362), (118, 346)], fill=(248, 246, 236, 255))
+        d.line([(118, 346), (240, 362), (366, 340)], fill=rock_ink, width=7)
+        d.line([(240, 362), (240, 420)], fill=rock_ink, width=7)
+        d.line(front_blk + [front_blk[0]], fill=rock_ink, width=9)
+
+        # Glowing golden-amber crystal clusters + steel quarry pickaxe
+        draw_amber_cluster(d, 252, 174, 42)
+        draw_amber_cluster(d, 166, 288, 36)
+        draw_amber_cluster(d, 294, 348, 32)
+
+        # Iron quarry pickaxe resting on the right ledge
+        d.line([(364, 396), (430, 244)], fill=OUTLINE, width=16)
+        d.line([(364, 396), (430, 244)], fill=(168, 108, 56, 255), width=8)
+        pick_head = [(376, 222), (432, 234), (470, 280), (438, 260), (382, 246)]
+        d.polygon(pick_head, fill=(138, 158, 178, 255))
+        d.line(pick_head + [pick_head[0]], fill=rock_ink, width=7)
+
+        _draw_sparkle(d, 134, 118, 22)
+        _draw_sparkle(d, 378, 124, 24)
+
+    return _compose_pop((64, 408, 448, 468), (256, 252, 210, 158, (255, 206, 92)), paint, sticker_rim=True)
+
+
+def draw_res_food_wheat() -> Image.Image:
+    def draw_wheat_ear(d: ImageDraw.ImageDraw, x_bot: float, y_bot: float, x_top: float, y_top: float) -> None:
+        dx = x_top - x_bot
+        dy = y_top - y_bot
+        length = math.hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+
+        # Golden spine running full length behind kernels so kernels knit into a solid golden ear
+        d.line([(x_bot, y_bot), (x_bot + dx * 0.95, y_bot + dy * 0.95)], fill=OUTLINE, width=15)
+        d.line([(x_bot, y_bot), (x_bot + dx * 0.95, y_bot + dy * 0.95)], fill=(214, 148, 28, 255), width=9)
+
+        # Fine golden whisker awns fanning off top of ear
+        for side in (-1.0, 0.0, 1.0):
+            ax0 = x_bot + dx * 0.88 + nx * side * 7
+            ay0 = y_bot + dy * 0.88 + ny * side * 7
+            ax1 = ax0 + ux * 36 + nx * side * 14
+            ay1 = ay0 + uy * 36 + ny * side * 14
+            d.line([(ax0, ay0), (ax1, ay1)], fill=OUTLINE, width=6)
+            d.line([(ax0, ay0), (ax1, ay1)], fill=(255, 236, 138, 255), width=3)
+
+        # Braided overlapping herringbone grain kernels along upper 60% of stalk
+        for k in range(5):
+            t = 0.42 + k * 0.115
+            cx = x_bot + dx * t
+            cy = y_bot + dy * t
+            k_len = 28.0 - k * 1.4
+            k_wid = 13.5 - k * 0.6
+            for side, fill_col in ((-1.0, (252, 224, 92, 255)), (1.0, (232, 162, 30, 255))):
+                kx, ky = cx + nx * side * 3.0, cy + ny * side * 3.0
+                tip_x = kx + ux * k_len + nx * side * 15.0
+                tip_y = ky + uy * k_len + ny * side * 15.0
+                mid1_x = kx + ux * (k_len * 0.45) + nx * side * (k_wid * 1.15)
+                mid1_y = ky + uy * (k_len * 0.45) + ny * side * (k_wid * 1.15)
+                mid2_x = kx + ux * (k_len * 0.62) - nx * side * 2.0
+                mid2_y = ky + uy * (k_len * 0.62) - ny * side * 2.0
+                poly = [(kx, ky), (mid1_x, mid1_y), (tip_x, tip_y), (mid2_x, mid2_y)]
+                d.polygon(poly, fill=fill_col)
+                d.line(poly + [poly[0]], fill=OUTLINE, width=4)
+
+        # Single sunlit top tip grain
+        tx0, ty0 = x_bot + dx * 0.92, y_bot + dy * 0.92
+        top_poly = [
+            (tx0 - nx * 7, ty0 - ny * 7),
+            (tx0 + ux * 22, ty0 + uy * 22),
+            (tx0 + nx * 7, ty0 + ny * 7),
+        ]
+        d.polygon(top_poly, fill=(255, 234, 118, 255))
+        d.line(top_poly + [top_poly[0]], fill=OUTLINE, width=4)
+
+    def paint(_, d):
+        # Tapered pointed golden-green flag leaves flanking lower sheaf
+        for leaf in (
+            [(236, 336), (178, 294), (94, 272), (144, 336), (208, 368)],
+            [(276, 336), (334, 294), (418, 272), (368, 336), (304, 368)],
+            [(224, 366), (174, 354), (112, 384), (174, 396), (222, 396)],
+            [(288, 366), (338, 354), (400, 384), (338, 396), (290, 396)],
+        ):
+            d.polygon(leaf, fill=(148, 194, 54, 255))
+            d.line(leaf + [leaf[0]], fill=OUTLINE, width=6)
+
+        # Fan of 7 braided golden wheat ears rising from tied waist
+        ears = [
+            (242, 360, 126, 138),
+            (270, 360, 386, 138),
+            (248, 364, 174, 102),
+            (264, 364, 338, 102),
+            (254, 366, 218, 86),
+            (258, 366, 294, 86),
+            (256, 368, 256, 74),
+        ]
+        for xb, yb, xt, yt in ears:
+            draw_wheat_ear(d, xb, yb, xt, yt)
+
+        # Flared bottom cut stems + warm crimson & gold harvest ribbon binding the sheaf
+        stems = [(228, 336), (284, 336), (308, 412), (204, 412)]
+        d.polygon(stems, fill=(214, 152, 36, 255))
+        for sx in (224, 244, 264, 284):
+            d.line([(256 + (sx - 256) * 0.4, 338), (sx, 410)], fill=(156, 98, 20, 255), width=4)
+        d.line(stems + [stems[0]], fill=OUTLINE, width=7)
+
+        d.rounded_rectangle([216, 314, 296, 344], radius=12, fill=(217, 78, 62, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([244, 310, 268, 348], radius=8, fill=(255, 212, 72, 255), outline=OUTLINE, width=6)
+
+    return _compose_pop((76, 408, 436, 466), (256, 248, 206, 152, (255, 216, 78)), paint, sticker_rim=True)
+
+
+def draw_res_food_cow() -> Image.Image:
+    def paint(_, d):
+        # Legs
+        for lx in (138, 190, 294, 348):
+            d.rectangle([lx, 314, lx + 28, 412], fill=(246, 244, 238, 255), outline=OUTLINE, width=7)
+            d.rectangle([lx, 390, lx + 28, 412], fill=(64, 56, 52, 255), outline=OUTLINE, width=6)
+        # Body
+        d.rounded_rectangle([114, 186, 396, 344], radius=58, fill=(255, 255, 255, 255), outline=OUTLINE, width=9)
+        # Black Holstein spots
+        d.ellipse([180, 198, 278, 274], fill=(44, 40, 38, 255))
+        d.ellipse([288, 240, 372, 316], fill=(44, 40, 38, 255))
+        # Tail
+        d.line([(394, 224), (434, 286)], fill=OUTLINE, width=9)
+        d.ellipse([420, 278, 448, 310], fill=(44, 40, 38, 255), outline=OUTLINE, width=5)
+        # Head + ears + horns
+        d.polygon([(112, 166), (72, 146), (104, 198)], fill=(44, 40, 38, 255), outline=OUTLINE)
+        d.polygon([(204, 166), (244, 146), (212, 198)], fill=(44, 40, 38, 255), outline=OUTLINE)
+        d.polygon([(118, 144), (102, 108), (138, 134)], fill=(236, 214, 162, 255), outline=OUTLINE)
+        d.polygon([(198, 144), (214, 108), (178, 134)], fill=(236, 214, 162, 255), outline=OUTLINE)
+        d.rounded_rectangle([94, 132, 222, 248], radius=42, fill=(255, 255, 255, 255), outline=OUTLINE, width=8)
+        d.ellipse([104, 142, 154, 194], fill=(44, 40, 38, 255))
+        # Eyes
+        d.ellipse([122, 168, 138, 186], fill=OUTLINE)
+        d.ellipse([178, 168, 194, 186], fill=OUTLINE)
+        # Cute pink muzzle
+        d.rounded_rectangle([104, 206, 212, 258], radius=24, fill=(244, 162, 176, 255), outline=OUTLINE, width=7)
+        d.ellipse([128, 224, 140, 236], fill=OUTLINE)
+        d.ellipse([176, 224, 188, 236], fill=OUTLINE)
+        # Gold cowbell
+        d.ellipse([146, 260, 176, 294], fill=(255, 212, 72, 255), outline=OUTLINE, width=6)
+
+    return _compose((84, 378, 434, 444), paint)
+
+
+def draw_res_food_fish() -> Image.Image:
+    def paint(fg, d):
+        # Concentric shimmering aqua water ripple pool (opaque + crisp cel highlight arcs)
+        d.ellipse([66, 266, 446, 434], fill=(44, 168, 224, 255), outline=OUTLINE, width=10)
+        d.ellipse([96, 286, 416, 412], fill=(98, 212, 248, 255), outline=(136, 234, 255, 255), width=6)
+        d.ellipse([154, 314, 376, 392], fill=(44, 168, 224, 255), outline=(224, 250, 255, 255), width=6)
+
+        # Leaping silver-blue canal fish arching upward out of the ripples
+        fish = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fish)
+        # Tail fin
+        tail = [(316, 252), (384, 216), (392, 296)]
+        fd.polygon(tail, fill=(56, 134, 216, 255))
+        fd.line(tail + [tail[0]], fill=OUTLINE, width=9)
+        # Plump curved fish body (lower pale belly + upper sapphire-aqua back)
+        fd.ellipse([148, 128, 344, 274], fill=(76, 168, 224, 255), outline=OUTLINE, width=10)
+        fd.chord([154, 168, 338, 270], start=10, end=185, fill=(214, 244, 255, 255))
+        fd.ellipse([148, 128, 344, 274], outline=OUTLINE, width=10)
+        # Dorsal fin & pectoral fin
+        dorsal = [(222, 136), (254, 86), (294, 136)]
+        fd.polygon(dorsal, fill=(136, 234, 255, 255))
+        fd.line(dorsal + [dorsal[0]], fill=OUTLINE, width=8)
+        pec = [(222, 214), (264, 246), (218, 254)]
+        fd.polygon(pec, fill=(136, 234, 255, 255))
+        fd.line(pec + [pec[0]], fill=OUTLINE, width=7)
+        # Eye & cheerful smile gill
+        fd.ellipse([178, 174, 206, 202], fill=(255, 255, 255, 255), outline=OUTLINE, width=5)
+        fd.ellipse([184, 180, 198, 194], fill=OUTLINE)
+        fd.arc([204, 166, 236, 224], start=-55, end=65, fill=OUTLINE, width=6)
+
+        rotated_fish = fish.rotate(18, resample=Image.Resampling.BICUBIC)
+        fg.alpha_composite(rotated_fish)
+
+        # Bright splash droplets above surface
+        for sx, sy, sr in ((170, 292, 9), (336, 278, 10), (366, 304, 7)):
+            d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(224, 250, 255, 255), outline=OUTLINE, width=5)
+
+        # Classic red-and-white Minish fishing bobber in front-left ripple
+        d.line([(122, 306), (122, 268)], fill=(255, 248, 224, 255), outline=None, width=7) if False else None
+        d.rectangle([116, 274, 128, 314], fill=(246, 240, 220, 255), outline=OUTLINE, width=5)
+        d.chord([88, 304, 156, 372], start=180, end=360, fill=(228, 59, 59, 255), outline=OUTLINE, width=8)
+        d.chord([88, 304, 156, 372], start=0, end=180, fill=(255, 255, 255, 255), outline=OUTLINE, width=8)
+        d.ellipse([100, 314, 118, 328], fill=(255, 168, 168, 255))
+
+    return _compose(None, paint)
+
+
+def draw_res_science_study() -> Image.Image:
+    def paint(_, d):
+        # 1. Warm oak lectern / study stand
+        d.rounded_rectangle([182, 366, 330, 410], radius=12, fill=(110, 66, 32, 255), outline=OUTLINE, width=9)
+        d.rectangle([226, 254, 286, 372], fill=(150, 94, 50, 255), outline=OUTLINE, width=9)
+        d.rectangle([234, 264, 252, 366], fill=(188, 126, 72, 255))
+
+        # Angled lectern desk & open leather-bound parchment codex
+        cover = [(102, 284), (132, 184), (380, 184), (410, 284)]
+        d.polygon(cover, fill=(138, 76, 40, 255))
+        d.line(cover + [cover[0]], fill=OUTLINE, width=9)
+
+        # Left & right open pages (#FAF0D2)
+        left_pg = [(118, 272), (144, 192), (256, 198), (256, 278)]
+        right_pg = [(256, 278), (256, 198), (368, 192), (394, 272)]
+        d.polygon(left_pg, fill=(250, 240, 210, 255))
+        d.polygon(right_pg, fill=(242, 228, 190, 255))
+        d.line(left_pg + [left_pg[0]], fill=OUTLINE, width=7)
+        d.line(right_pg + [right_pg[0]], fill=OUTLINE, width=7)
+        # Ink text lines + cobalt geometric diagram on pages
+        for ly in (214, 232, 250):
+            d.line([(152, ly), (234, ly + 2)], fill=(96, 74, 52, 255), width=5)
+        d.ellipse([292, 208, 344, 258], outline=(36, 136, 240, 255), width=6)
+        d.line([(298, 233), (338, 233)], fill=(36, 136, 240, 255), width=4)
+
+        # Glowing cyan-cobalt arcane study orb & rays floating above codex (locked to hud_science)
+        d.ellipse([198, 70, 314, 186], fill=(36, 136, 240, 255), outline=OUTLINE, width=9)
+        d.ellipse([214, 84, 298, 168], fill=(92, 228, 255, 255))
+        # Crisp 4-point knowledge star spark in center + orbit motes
+        star = []
+        for i in range(8):
+            ang = math.radians(i * 45 - 90)
+            r = 42 if i % 2 == 0 else 15
+            star.append((256 + math.cos(ang) * r, 126 + math.sin(ang) * r))
+        d.polygon(star, fill=(255, 255, 255, 255))
+        for mx, my, mr in ((144, 114, 11), (368, 108, 11), (350, 160, 8)):
+            d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(92, 228, 255, 255), outline=OUTLINE, width=5)
+
+    return _compose((118, 378, 394, 444), paint)
+
+
+def draw_res_harvest_ready() -> Image.Image:
+    def paint(_, d):
+        # Radiant emerald medallion + bright sparkling gold star-burst
+        d.ellipse([66, 66, 446, 446], fill=(56, 178, 72, 255), outline=OUTLINE, width=12)
+        d.ellipse([90, 90, 422, 422], fill=(120, 220, 98, 255))
+        pts = []
+        for i in range(8):
+            ang = math.radians(i * 45 - 90)
+            r = 128 if i % 2 == 0 else 56
+            pts.append((256 + math.cos(ang) * r, 256 + math.sin(ang) * r))
+        d.polygon(pts, fill=(255, 226, 72, 255))
+        d.line(pts + [pts[0]], fill=OUTLINE, width=9)
+
+    return _compose(None, paint)
+
+
+def draw_find_rare_relic() -> Image.Image:
+    def paint(_, d):
+        # Elevated 3D Ruby-Gold Pin Medallion + Royal Crown + Sparkles
+        _draw_pin_backdrop(
+            d,
+            cx=256,
+            cy=208,
+            r=164,
+            tip_y=414,
+            face_fill=(224, 30, 104, 255),
+            bevel_fill=(255, 216, 74, 255),
+            top_highlight=(255, 134, 184, 255),
+        )
+        crown = [(146, 294), (132, 160), (196, 214), (256, 124), (316, 214), (380, 160), (366, 294)]
+        d.polygon(crown, fill=(255, 216, 74, 255))
+        d.line(crown + [crown[0]], fill=OUTLINE, width=9)
+        d.rectangle([146, 272, 366, 310], fill=(230, 166, 34, 255), outline=OUTLINE, width=8)
+        for cx, cy, r in ((256, 228, 24), (186, 246, 17), (326, 246, 17)):
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 58, 128, 255), outline=OUTLINE, width=5)
+            d.ellipse([cx - r * 0.4, cy - r * 0.5, cx, cy - r * 0.1], fill=(255, 216, 234, 255))
+        _draw_sparkle(d, 98, 86, 28)
+        _draw_sparkle(d, 416, 94, 24)
+        _draw_sparkle(d, 404, 304, 20, fill=(255, 226, 92, 255))
+
+    return _compose_pop((126, 424, 386, 476), (256, 214, 218, 170, (255, 184, 96)), paint)
+
+
+def draw_find_ancient_ruin() -> Image.Image:
+    def paint(_, d):
+        # Elevated 3D Royal Violet Pin Medallion + Carved Runic Stone Arch + Arcane Sparkles
+        _draw_pin_backdrop(
+            d,
+            cx=256,
+            cy=208,
+            r=164,
+            tip_y=414,
+            face_fill=(124, 56, 200, 255),
+            bevel_fill=(226, 218, 236, 255),
+            top_highlight=(186, 134, 255, 255),
+        )
+        d.rectangle([162, 186, 208, 322], fill=(224, 216, 232, 255), outline=OUTLINE, width=8)
+        d.rectangle([304, 186, 350, 322], fill=(186, 174, 200, 255), outline=OUTLINE, width=8)
+        lintel = [(140, 148), (372, 148), (358, 200), (154, 200)]
+        d.polygon(lintel, fill=(242, 236, 248, 255))
+        d.line(lintel + [lintel[0]], fill=OUTLINE, width=8)
+        rune = [(256, 208), (290, 258), (256, 308), (222, 258)]
+        d.polygon(rune, fill=(92, 228, 255, 255))
+        d.line(rune + [rune[0]], fill=(255, 255, 255, 255), width=6)
+        _draw_sparkle(d, 102, 92, 26, fill=(214, 246, 255, 255))
+        _draw_sparkle(d, 412, 90, 26, fill=(214, 246, 255, 255))
+        _draw_sparkle(d, 112, 306, 20)
+
+    return _compose_pop((126, 424, 386, 476), (256, 214, 218, 170, (176, 114, 255)), paint)
+
+
+def draw_find_resource_cache() -> Image.Image:
+    def paint(fg, d):
+        # Radiant golden sunbeam fan rising from behind the cracked-open lid
+        rays = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(rays)
+        rd.polygon([(196, 178), (92, 56), (168, 42), (228, 170)], fill=(255, 240, 142, 165))
+        rd.polygon([(236, 168), (218, 34), (294, 34), (276, 168)], fill=(255, 246, 178, 180))
+        rd.polygon([(284, 170), (344, 42), (420, 56), (316, 178)], fill=(255, 240, 142, 165))
+        fg.alpha_composite(rays)
+
+        # Crisp bright ivory sticker halo around open treasure chest so it never blends into brown roofs
+        d.rounded_rectangle([80, 108, 432, 398], radius=48, fill=(255, 253, 244, 255), outline=OUTLINE, width=8)
+
+        # Tilted open curved wooden & gold chest lid (upper back)
+        d.rounded_rectangle([94, 120, 418, 224], radius=38, fill=(216, 138, 30, 255), outline=OUTLINE, width=9)
+        for bx in (138, 348):
+            d.rectangle([bx, 122, bx + 26, 214], fill=(255, 212, 72, 255), outline=OUTLINE, width=6)
+
+        # Glowing treasure interior packed with golden coins & turquoise/ruby gems
+        d.rectangle([104, 198, 408, 246], fill=(58, 34, 18, 255), outline=OUTLINE, width=7)
+        for gx, gy, gr, gcol in (
+            (156, 216, 20, (255, 220, 72, 255)),
+            (196, 212, 22, (255, 232, 118, 255)),
+            (256, 208, 24, (42, 226, 242, 255)),
+            (314, 212, 22, (255, 220, 72, 255)),
+            (356, 216, 20, (255, 76, 138, 255)),
+        ):
+            d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr], fill=gcol, outline=OUTLINE, width=5)
+
+        # Solid chest front wall + bright gold trim bands + glowing turquoise lock clasp
+        d.rectangle([94, 232, 418, 386], fill=(182, 102, 22, 255), outline=OUTLINE, width=9)
+        for bx in (138, 348):
+            d.rectangle([bx, 232, bx + 26, 386], fill=(255, 212, 72, 255), outline=OUTLINE, width=6)
+        d.rectangle([94, 226, 418, 258], fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([224, 224, 288, 302], radius=14, fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        d.ellipse([236, 240, 276, 282], fill=(42, 226, 242, 255), outline=OUTLINE, width=5)
+
+        _draw_sparkle(d, 108, 86, 26)
+        _draw_sparkle(d, 258, 72, 24, fill=(176, 248, 255, 255))
+        _draw_sparkle(d, 408, 92, 26)
+
+    return _compose_pop((96, 422, 416, 474), (256, 234, 226, 174, (255, 218, 78)), paint)
+
+
+def draw_struct_hut() -> Image.Image:
+    def paint(_, d):
+        # Bright sunlit plinth matching hero structures so Home Hut stands out over tile cottages
+        _draw_stone_plinth(d, 86, 426, 372, 426, (230, 168, 50, 255))
+
+        # Cozy warm cream plaster & timber-framed cabin walls
+        d.rectangle([136, 224, 376, 384], fill=(224, 208, 178, 255), outline=OUTLINE, width=9)
+        d.rectangle([136, 224, 256, 384], fill=(246, 236, 212, 255))
+        d.line([(136, 224), (376, 224), (376, 384), (136, 384), (136, 224)], fill=OUTLINE, width=9)
+        # Corner & mid timber beams
+        for bx in (136, 250, 362):
+            d.rectangle([bx, 224, bx + 14, 384], fill=(142, 92, 48, 255), outline=OUTLINE, width=5)
+
+        # Arched timber door with brass handle
+        d.rounded_rectangle([168, 286, 232, 384], radius=24, fill=(134, 82, 40, 255), outline=OUTLINE, width=8)
+        d.line([(200, 288), (200, 382)], fill=OUTLINE, width=5)
+        d.ellipse([214, 336, 224, 346], fill=(255, 220, 86, 255), outline=OUTLINE, width=3)
+
+        # Glowing golden hearth window on right cabin wall
+        d.rectangle([282, 276, 344, 332], fill=(255, 226, 82, 255), outline=OUTLINE, width=7)
+        d.line([(313, 276), (313, 332)], fill=OUTLINE, width=5)
+        d.line([(282, 304), (344, 304)], fill=OUTLINE, width=5)
+
+        # Stone chimney on right roof slope + crisp white smoke puffs
+        d.rectangle([322, 108, 362, 198], fill=(188, 182, 170, 255), outline=OUTLINE, width=7)
+        d.rectangle([314, 96, 370, 114], fill=(224, 218, 206, 255), outline=OUTLINE, width=6)
+        for sx, sy, sr in ((348, 72, 16), (366, 48, 21), (392, 30, 14)):
+            d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 255, 255, 235), outline=OUTLINE, width=5)
+
+        # Steep pitched/conical golden-straw thatched roof with scalloped eaves
+        roof = [(96, 238), (416, 238), (256, 70)]
+        d.polygon(roof, fill=(208, 142, 34, 255))
+        d.polygon([(96, 238), (256, 238), (256, 70)], fill=(244, 190, 68, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=9)
+        for rx in range(114, 396, 32):
+            d.chord([rx - 16, 222, rx + 16, 252], start=0, end=180, fill=(230, 168, 50, 255), outline=OUTLINE, width=6)
+
+        # Dark wood finial + green-gold Home pennant at the peak
+        d.line([(256, 70), (256, 26)], fill=OUTLINE, width=8)
+        d.polygon([(256, 26), (336, 44), (256, 62)], fill=(82, 190, 84, 255), outline=OUTLINE)
+        d.polygon([(256, 34), (312, 44), (256, 54)], fill=(255, 216, 74, 255))
+
+    return _compose_pop((76, 410, 436, 468), (256, 240, 214, 166, (255, 206, 92)), paint)
+
+
+def draw_struct_farm() -> Image.Image:
+    def paint(_, d):
+        # Fortified meadow plinth with emerald green accent trim
+        _draw_stone_plinth(d, 82, 430, 372, 426, (82, 178, 66, 255))
+
+        # Cylindrical timber & golden-roofed Grain Silo on the right side
+        d.rectangle([288, 186, 404, 384], fill=(208, 148, 72, 255), outline=OUTLINE, width=8)
+        d.rectangle([288, 186, 344, 384], fill=(232, 176, 98, 255))
+        d.line([(288, 186), (404, 186), (404, 384), (288, 384), (288, 186)], fill=OUTLINE, width=8)
+        # Iron hoop bands on silo
+        for hy in (242, 304, 356):
+            d.line([(288, hy), (404, hy)], fill=(86, 96, 108, 255), width=7)
+        # Silo domed golden roof
+        d.chord([282, 126, 410, 232], start=180, end=360, fill=(244, 194, 68, 255), outline=OUTLINE, width=8)
+        d.line([(282, 186), (410, 186)], fill=OUTLINE, width=7)
+
+        # Dutch Polder Windmill tower on left-center (warm barn-red brick lower, cream upper cap)
+        tower = [(114, 384), (286, 384), (264, 154), (136, 154)]
+        d.polygon(tower, fill=(184, 62, 48, 255))
+        d.polygon([(114, 384), (200, 384), (200, 154), (136, 154)], fill=(214, 82, 62, 255))
+        d.line(tower + [tower[0]], fill=OUTLINE, width=9)
+        # Green timber collar & dark arched door
+        d.rectangle([130, 154, 270, 182], fill=(64, 162, 64, 255), outline=OUTLINE, width=6)
+        d.rounded_rectangle([170, 300, 230, 384], radius=24, fill=(116, 68, 36, 255), outline=OUTLINE, width=7)
+
+        # Windmill cream-thatch domed cap
+        cap = [(126, 160), (274, 160), (244, 98), (200, 74), (156, 98)]
+        d.polygon(cap, fill=(238, 224, 192, 255))
+        d.line(cap + [cap[0]], fill=OUTLINE, width=8)
+
+        # Bold diagonal white-lattice wooden sails in unmistakable X silhouette
+        hub_x, hub_y = 200, 134
+        for ang_deg in (42, 132, 222, 312):
+            ang = math.radians(ang_deg)
+            ux, uy = math.cos(ang), math.sin(ang)
+            px, py = -uy, ux
+            # Spar
+            x_end, y_end = hub_x + ux * 118, hub_y + uy * 118
+            d.line([(hub_x, hub_y), (x_end, y_end)], fill=OUTLINE, width=12)
+            # Lattice sail paddle offset beside spar
+            p1 = (hub_x + ux * 26, hub_y + uy * 26)
+            p2 = (hub_x + ux * 114, hub_y + uy * 114)
+            p3 = (p2[0] + px * 26, p2[1] + py * 26)
+            p4 = (p1[0] + px * 26, p1[1] + py * 26)
+            d.polygon([p1, p2, p3, p4], fill=(252, 248, 236, 255))
+            d.line([p1, p2, p3, p4, p1], fill=OUTLINE, width=5)
+            d.line([(p1[0] + px * 13, p1[1] + py * 13), (p2[0] + px * 13, p2[1] + py * 13)], fill=OUTLINE, width=3)
+        d.ellipse([hub_x - 16, hub_y - 16, hub_x + 16, hub_y + 16], fill=(244, 194, 68, 255), outline=OUTLINE, width=6)
+
+        # Bundled golden wheat sheaves at the silo base
+        for wx in (312, 344, 376):
+            sheaf = [(wx - 14, 388), (wx + 14, 388), (wx + 10, 326), (wx - 10, 326)]
+            d.polygon(sheaf, fill=(244, 194, 68, 255))
+            d.line(sheaf + [sheaf[0]], fill=OUTLINE, width=5)
+        d.rectangle([296, 354, 392, 366], fill=(200, 78, 60, 255), outline=OUTLINE, width=4)
+
+    return _compose_pop((72, 410, 440, 468), (256, 236, 218, 168, (244, 194, 68)), paint)
+
+
+def draw_struct_watchtower() -> Image.Image:
+    def paint(_, d):
+        # High-contrast drop base & tall cobalt lookout fortress towering over regular cottages
+        _draw_stone_plinth(d, 114, 398, 370, 426, (36, 108, 224, 255))
+        # Tall tapered stone tower + machicolation battlements
+        tower = [(164, 388), (348, 388), (318, 160), (194, 160)]
+        d.polygon(tower, fill=(223, 214, 194, 255))
+        d.polygon([(164, 388), (256, 388), (256, 160), (194, 160)], fill=(246, 240, 224, 255))
+        d.line(tower + [tower[0]], fill=OUTLINE, width=9)
+        d.rectangle([176, 144, 336, 182], fill=(166, 108, 56, 255), outline=OUTLINE, width=8)
+        # Tall cobalt roof spire + large fluttering golden pennant
+        roof = [(146, 152), (366, 152), (256, 36)]
+        d.polygon(roof, fill=(36, 108, 224, 255))
+        d.polygon([(146, 152), (256, 152), (256, 36)], fill=(104, 168, 255, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=9)
+        d.line([(256, 36), (256, 10)], fill=OUTLINE, width=7)
+        d.polygon([(256, 10), (350, 28), (256, 46)], fill=(255, 212, 72, 255), outline=OUTLINE)
+        d.rounded_rectangle([224, 304, 288, 388], radius=22, fill=(138, 86, 44, 255), outline=OUTLINE, width=8)
+        d.rectangle([236, 210, 276, 256], fill=(254, 224, 118, 255), outline=OUTLINE, width=7)
+
+    return _compose_pop((96, 410, 416, 468), (256, 240, 212, 162, (92, 162, 255)), paint)
+
+
+def draw_struct_outpost() -> Image.Image:
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 372, 426, (216, 56, 56, 255))
+        # Tall Crimson & Gold command pavilion + giant golden war banner + log palisade
+        tent = [(110, 326), (256, 98), (402, 326)]
+        d.polygon(tent, fill=(216, 56, 56, 255))
+        d.polygon([(110, 326), (256, 98), (256, 326)], fill=(242, 92, 82, 255))
+        d.line(tent + [tent[0]], fill=OUTLINE, width=9)
+        d.polygon([(204, 326), (256, 228), (308, 326)], fill=(76, 48, 30, 255), outline=OUTLINE)
+        d.line([(256, 98), (256, 24)], fill=OUTLINE, width=8)
+        d.polygon([(256, 24), (370, 50), (256, 76)], fill=(255, 212, 72, 255), outline=OUTLINE)
+        for lx in range(86, 408, 44):
+            pts = [(lx, 396), (lx, 300), (lx + 18, 278), (lx + 36, 300), (lx + 36, 396)]
+            d.polygon(pts, fill=(158, 102, 54, 255))
+            d.line(pts + [pts[0]], fill=OUTLINE, width=7)
+
+    return _compose_pop((66, 410, 446, 468), (256, 246, 216, 166, (255, 118, 92)), paint)
+
+
+def draw_struct_monument() -> Image.Image:
+    def paint(_, d):
+        _draw_stone_plinth(d, 90, 422, 372, 426, (48, 168, 255, 255))
+        d.rectangle([136, 328, 376, 374], fill=(238, 232, 214, 255), outline=OUTLINE, width=8)
+        obelisk = [(188, 328), (218, 134), (256, 98), (294, 134), (324, 328)]
+        d.polygon(obelisk, fill=(216, 208, 190, 255))
+        d.polygon([(188, 328), (218, 134), (256, 98), (256, 328)], fill=(248, 244, 232, 255))
+        d.line(obelisk + [obelisk[0]], fill=OUTLINE, width=9)
+        gem = [(256, 24), (308, 80), (256, 136), (204, 80)]
+        d.polygon(gem, fill=(48, 168, 255, 255))
+        d.polygon([(256, 24), (256, 136), (204, 80)], fill=(156, 230, 255, 255))
+        d.line(gem + [gem[0]], fill=OUTLINE, width=8)
+        _draw_sparkle(d, 146, 78, 24, fill=(182, 242, 255, 255))
+        _draw_sparkle(d, 368, 82, 24, fill=(182, 242, 255, 255))
+
+    return _compose_pop((76, 410, 436, 468), (256, 224, 218, 166, (96, 214, 255)), paint)
+
+
+def draw_struct_building() -> Image.Image:
+    def paint(_, d):
+        _draw_stone_plinth(d, 84, 428, 372, 426, (240, 128, 32, 255))
+        # Tall warm Amber-Orange construction timber frame & crane boom
+        d.rectangle([108, 194, 384, 396], fill=(224, 184, 124, 255), outline=OUTLINE, width=9)
+        for x in (132, 250, 360):
+            d.rectangle([x - 14, 144, x + 14, 396], fill=(240, 128, 32, 255), outline=OUTLINE, width=7)
+        d.rectangle([94, 188, 404, 220], fill=(255, 168, 64, 255), outline=OUTLINE, width=7)
+        d.rectangle([94, 288, 404, 318], fill=(255, 168, 64, 255), outline=OUTLINE, width=7)
+        d.line([(160, 144), (376, 52)], fill=OUTLINE, width=20)
+        d.line([(160, 144), (376, 52)], fill=(255, 168, 64, 255), width=11)
+        d.line([(364, 58), (364, 148)], fill=OUTLINE, width=7)
+        d.rectangle([340, 148, 388, 182], fill=(240, 128, 32, 255), outline=OUTLINE, width=6)
+
+    return _compose_pop((76, 410, 436, 468), (256, 244, 214, 164, (255, 174, 72)), paint)
+
+
+def draw_hud_food() -> Image.Image:
+    def paint(fg, _):
+        # Crusty golden baguette angled diagonally so it reads crisply at 20dp HUD size
+        loaf = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([68, 190, 444, 322], radius=66, fill=255)
+
+        body = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(body)
+        bd.rectangle([68, 190, 444, 322], fill=(232, 160, 48, 255))
+        bd.rectangle([68, 268, 444, 322], fill=(196, 116, 32, 255))
+        bd.rectangle([68, 190, 444, 232], fill=(248, 207, 102, 255))
+        bd.ellipse([120, 202, 392, 220], fill=(255, 234, 158, 255))
+        loaf.paste(body, (0, 0), mask)
+
+        ld = ImageDraw.Draw(loaf)
+        # Four tapered almond/crescent baker's score slashes across the sunlit upper slope
+        for sx in (132, 198, 264, 330):
+            slash_box = [
+                (sx - 12, 206),
+                (sx + 10, 202),
+                (sx + 34, 224),
+                (sx + 48, 256),
+                (sx + 34, 264),
+                (sx + 10, 242),
+            ]
+            crumb_box = [
+                (sx - 4, 210),
+                (sx + 12, 208),
+                (sx + 30, 228),
+                (sx + 40, 252),
+                (sx + 28, 256),
+                (sx + 8, 236),
+            ]
+            ld.polygon(slash_box, fill=(158, 84, 24, 255))
+            ld.polygon(crumb_box, fill=(255, 243, 200, 255))
+            ld.line([(sx - 10, 208), (sx + 10, 242), (sx + 34, 264)], fill=OUTLINE, width=5)
+
+        ld.rounded_rectangle([68, 190, 444, 322], radius=66, outline=OUTLINE, width=13)
+        rotated = loaf.rotate(38, resample=Image.Resampling.BICUBIC)
+        fg.alpha_composite(rotated)
+
+    return _compose(None, paint)
+
+
+def draw_hud_wood() -> Image.Image:
+    def draw_side_log(d: ImageDraw.ImageDraw, x0: int, x1: int, cy: int, r: int) -> None:
+        rx = int(r * 0.46)
+        # Rounded left back cap + shaded bark body
+        d.ellipse([x0 - rx, cy - r, x0 + rx, cy + r], fill=(150, 94, 50, 255), outline=OUTLINE, width=10)
+        d.rectangle([x0, cy - r, x1, cy + r], fill=(150, 94, 50, 255))
+        d.rectangle([x0 - 2, cy - r + 7, x1, cy - int(r * 0.30)], fill=(184, 120, 66, 255))
+        d.rectangle([x0 - 2, cy + int(r * 0.34), x1, cy + r - 7], fill=(110, 66, 32, 255))
+        for gx0, gx1, gy in (
+            (x0 + 18, x0 + 96, cy - int(r * 0.14)),
+            (x0 + 116, x1 - rx - 18, cy + int(r * 0.12)),
+            (x0 + 36, x0 + 144, cy + int(r * 0.44)),
+        ):
+            d.line([(gx0, gy), (gx1, gy)], fill=(92, 52, 24, 255), width=6)
+        d.line([(x0, cy - r), (x1, cy - r)], fill=OUTLINE, width=10)
+        d.line([(x0, cy + r), (x1, cy + r)], fill=OUTLINE, width=10)
+
+        # Oval cut end-grain face on the right end with heartwood rings
+        d.ellipse([x1 - rx, cy - r, x1 + rx, cy + r], fill=(232, 190, 130, 255), outline=OUTLINE, width=10)
+        d.ellipse(
+            [x1 - int(rx * 0.72), cy - int(r * 0.72), x1 + int(rx * 0.72), cy + int(r * 0.72)],
+            fill=(246, 216, 164, 255),
+            outline=(168, 109, 59, 255),
+            width=5,
+        )
+        d.ellipse(
+            [x1 - int(rx * 0.36), cy - int(r * 0.36), x1 + int(rx * 0.36), cy + int(r * 0.36)],
+            outline=(168, 109, 59, 255),
+            width=4,
+        )
+
+    def paint(_, d):
+        # 3 stacked side/3-4 view timber logs staggered so all 3 barrels & cut ends read clearly
+        draw_side_log(d, 128, 434, 306, 50)
+        draw_side_log(d, 76, 374, 358, 52)
+        draw_side_log(d, 102, 400, 240, 50)
+
+        # Hemp rope binding band wrapping tightly around the bundle
+        d.rounded_rectangle([212, 188, 240, 412], radius=10, fill=(228, 200, 136, 255))
+        d.rectangle([228, 192, 238, 408], fill=(184, 150, 86, 255))
+        for ry in range(214, 398, 34):
+            d.line([(214, ry), (238, ry + 16)], fill=(160, 126, 68, 255), width=5)
+        d.rounded_rectangle([212, 188, 240, 412], radius=10, outline=OUTLINE, width=8)
+
+        # Curved Minish green leaf sprout peeking off the top-left log
+        leaf = [
+            (164, 190),
+            (132, 174),
+            (114, 146),
+            (112, 122),
+            (142, 120),
+            (172, 136),
+            (184, 164),
+            (178, 188),
+        ]
+        d.polygon(leaf, fill=(88, 200, 72, 255))
+        d.line(leaf + [leaf[0]], fill=OUTLINE, width=8)
+        d.line([(170, 184), (126, 136)], fill=(52, 138, 42, 255), width=5)
+
+    return _compose(None, paint)
+
+
+def draw_hud_stone() -> Image.Image:
+    def paint(_, d):
+        blk = [(94, 366), (118, 174), (242, 108), (398, 146), (420, 326), (286, 406)]
+        d.polygon(blk, fill=(86, 100, 116, 255))
+        d.polygon([(118, 174), (242, 108), (398, 146), (284, 224)], fill=(210, 222, 232, 255))
+        d.polygon([(94, 366), (118, 174), (284, 224), (286, 406)], fill=(138, 156, 174, 255))
+        d.line([(118, 174), (284, 224), (398, 146)], fill=(44, 52, 64, 255), width=9)
+        d.line([(284, 224), (286, 406)], fill=(44, 52, 64, 255), width=9)
+        d.line(blk + [blk[0]], fill=(44, 52, 64, 255), width=11)
+
+    return _compose(None, paint)
+
+
+def draw_hud_science() -> Image.Image:
+    def paint(_, d):
+        # Glowing Cyan-Cobalt Erlenmeyer Flask / Kinstone
+        d.rectangle([216, 86, 296, 186], fill=(220, 246, 255, 255), outline=OUTLINE, width=10)
+        body = [(216, 186), (104, 386), (124, 424), (388, 424), (408, 386), (296, 186)]
+        d.polygon(body, fill=(36, 136, 240, 255))
+        d.polygon([(224, 266), (144, 396), (368, 396), (288, 266)], fill=(92, 228, 255, 255))
+        d.line(body + [body[0]], fill=OUTLINE, width=11)
+        d.ellipse([236, 306, 272, 342], fill=(255, 255, 255, 255))
+
+    return _compose(None, paint)
+
+
+def draw_hud_era() -> Image.Image:
+    def paint(_, d):
+        pts = []
+        for i in range(10):
+            ang = math.radians(i * 36 - 90)
+            r = 184 if i % 2 == 0 else 86
+            pts.append((256 + math.cos(ang) * r, 262 + math.sin(ang) * r))
+        d.polygon(pts, fill=(224, 154, 30, 255))
+        inner = []
+        for i in range(10):
+            ang = math.radians(i * 36 - 90)
+            r = 152 if i % 2 == 0 else 68
+            inner.append((256 + math.cos(ang) * r, 262 + math.sin(ang) * r))
+        d.polygon(inner, fill=(255, 212, 72, 255))
+        d.line(pts + [pts[0]], fill=OUTLINE, width=11)
+
+    return _compose(None, paint)
+
+
+def draw_player_self() -> Image.Image:
+    def paint(fg, d):
+        # Vision cone (soft sky-cobalt wedge composited cleanly)
+        cone = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cone)
+        cd.polygon([(256, 304), (108, 66), (404, 66)], fill=(30, 136, 229, 110))
+        fg.alpha_composite(cone)
+        # Golden forward compass chevron
+        arrow = [(256, 76), (344, 240), (256, 200), (168, 240)]
+        d.polygon(arrow, fill=(255, 179, 0, 255))
+        d.line(arrow + [arrow[0]], fill=(255, 255, 255, 255), width=12)
+        # Cobalt position orb
+        d.ellipse([198, 262, 314, 378], fill=(30, 136, 229, 255), outline=(255, 255, 255, 255), width=14)
+
+    return _compose(None, paint)
+
+
+def draw_player_ally() -> Image.Image:
+    def paint(_, d):
+        # Mint-teal adventurer Minish-style hooded pawn
+        d.polygon([(148, 396), (364, 396), (314, 248), (198, 248)], fill=(0, 184, 148, 255), outline=OUTLINE)
+        d.line([(148, 396), (364, 396), (314, 248), (198, 248), (148, 396)], fill=OUTLINE, width=10)
+        d.ellipse([184, 152, 328, 286], fill=(255, 230, 168, 255), outline=OUTLINE, width=9)
+        cap = [(164, 198), (336, 174), (392, 114), (242, 108)]
+        d.polygon(cap, fill=(76, 224, 184, 255))
+        d.line(cap + [cap[0]], fill=OUTLINE, width=9)
+
+    return _compose((124, 376, 388, 438), paint)
+
+
+def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = (
+        ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]
+        if bold
+        else ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"]
+    )
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size=size)
+    return ImageFont.load_default(size=size)
+
+
+def _make_grass_patch(w: int, h: int, seed: int) -> Image.Image:
+    rng = random.Random(seed)
+    patch = Image.new("RGB", (w, h), GRASS_BG)
+    d = ImageDraw.Draw(patch, "RGBA")
+    for _ in range(18):
+        cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+        rx, ry = rng.uniform(12, 26), rng.uniform(8, 16)
+        col = (132, 217, 88, 120) if rng.random() < 0.7 else (91, 178, 61, 100)
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=col)
+    for _ in range(8):
+        gx, gy = int(rng.uniform(8, w - 8)), int(rng.uniform(12, h - 6))
+        d.line([(gx, gy), (gx - 2, gy - 4)], fill=(75, 155, 50, 220), width=1)
+        d.line([(gx + 1, gy), (gx + 1, gy - 5)], fill=(168, 234, 112, 220), width=1)
+        d.line([(gx + 2, gy), (gx + 4, gy - 4)], fill=(75, 155, 50, 220), width=1)
+    return patch
+
+
+def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -> None:
+    cols = 4
+    card_w, card_h = 330, 266
+    gap = 20
+    pad_x = 36
+    header_h = 128
+    section_h = 48
+
+    sections: list[tuple[str, list[SpriteSpec]]] = []
+    for spec in SPECS:
+        if not sections or sections[-1][0] != spec.category:
+            sections.append((spec.category, []))
+        sections[-1][1].append(spec)
+
+    total_h = header_h + 24
+    for _, items in sections:
+        rows = math.ceil(len(items) / cols)
+        total_h += section_h + rows * (card_h + gap) + 18
+
+    total_w = pad_x * 2 + cols * card_w + (cols - 1) * gap
+    sheet = Image.new("RGB", (total_w, total_h), (247, 239, 218))  # Warm Minish parchment #F7EFDA
+    d = ImageDraw.Draw(sheet)
+
+    f_title = _load_font(34, bold=True)
+    f_sub = _load_font(18, bold=False)
+    f_sec = _load_font(22, bold=True)
+    f_card = _load_font(18, bold=True)
+    f_mono = _load_font(15, bold=False)
+    f_badge = _load_font(13, bold=True)
+
+    # Header bar
+    d.rectangle([0, 0, total_w, header_h], fill=(62, 42, 26))
+    d.rectangle([0, header_h - 6, total_w, header_h], fill=(224, 174, 58))
+    d.text((pad_x, 22), "CivGeo - Minish Cap Visual Palette & Sprite Catalog", fill=(255, 248, 224), font=f_title)
+    d.text(
+        (pad_x, 70),
+        "Every sprite uses warm #3E2A1A outlines, top-left cel sunlight, and strict category colors (previewed on real #6EC64A Minish grass).",
+        fill=(234, 218, 178),
+        font=f_sub,
+    )
+
+    role_colors = {
+        "TILE": (76, 152, 64),
+        "OVERLAY": (44, 134, 198),
+        "FINDING": (212, 46, 122),
+        "STRUCTURE": (198, 114, 34),
+        "HUD": (110, 94, 78),
+        "PLAYER": (30, 136, 229),
+    }
+
+    y = header_h + 24
+    for sec_idx, (sec_name, items) in enumerate(sections):
+        # Section banner
+        d.rounded_rectangle([pad_x, y, total_w - pad_x, y + 38], radius=10, fill=(228, 214, 180), outline=(141, 123, 101), width=2)
+        d.text((pad_x + 14, y + 7), sec_name, fill=(46, 32, 20), font=f_sec)
+        y += section_h
+
+        for idx, spec in enumerate(items):
+            r = idx // cols
+            c = idx % cols
+            cx = pad_x + c * (card_w + gap)
+            cy = y + r * (card_h + gap)
+
+            # Card container
+            d.rounded_rectangle([cx, cy, cx + card_w, cy + card_h], radius=14, fill=(255, 251, 242), outline=(141, 123, 101), width=2)
+
+            # Preview area on real Minish grass (or parchment inset for HUD icons)
+            pw, ph = card_w - 20, 170
+            px, py = cx + 10, cy + 10
+            if spec.role == "HUD":
+                preview = Image.new("RGB", (pw, ph), (236, 226, 204))
+            else:
+                preview = _make_grass_patch(pw, ph, seed=sec_idx * 100 + idx)
+
+            sprite = sprites_by_id[spec.id].resize((148, 148), Image.Resampling.LANCZOS)
+            preview.paste(sprite, ((pw - 148) // 2, (ph - 148) // 2), sprite)
+            sheet.paste(preview, (px, py))
+            d.rectangle([px, py, px + pw, py + ph], outline=(182, 166, 138), width=2)
+
+            # Palette swatch dots top-left of preview
+            for s_i, hex_col in enumerate(spec.palette_hex):
+                sx = px + 8 + s_i * 20
+                sy = py + 8
+                d.ellipse([sx, sy, sx + 16, sy + 16], fill=hex_col, outline=(62, 42, 26), width=2)
+
+            # Role pill top-right
+            rcol = role_colors.get(spec.role, (90, 90, 90))
+            pill_w = max(56, len(spec.role) * 9 + 16)
+            d.rounded_rectangle([px + pw - pill_w - 6, py + 6, px + pw - 6, py + 28], radius=8, fill=rcol)
+            d.text((px + pw - pill_w + 4, py + 9), spec.role, fill=(255, 255, 255), font=f_badge)
+
+            # Name, sprite ID, and palette hex list
+            d.text((cx + 14, py + ph + 10), spec.name, fill=(36, 30, 24), font=f_card)
+            d.text((cx + 14, py + ph + 36), spec.id, fill=(94, 84, 72), font=f_mono)
+            d.text((cx + 14, py + ph + 56), "  ".join(spec.palette_hex), fill=(120, 108, 92), font=f_mono)
+
+        rows = math.ceil(len(items) / cols)
+        y += rows * (card_h + gap) + 18
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, format="PNG", optimize=True)
+    print(f"Saved catalog {out_path} ({sheet.size[0]}x{sheet.size[1]})")
+
+
+def main(out_root: Path) -> None:
+    sprites_dir = out_root / "sprites"
+    sprites_dir.mkdir(parents=True, exist_ok=True)
+    fn_map = globals()
+    sprites_by_id: dict[str, Image.Image] = {}
+
+    for spec in SPECS:
+        img = fn_map[spec.draw_fn_name]()
+        img.save(sprites_dir / f"{spec.id}.png", format="PNG")
+        sprites_by_id[spec.id] = img
+
+    build_contact_sheet(sprites_by_id, out_root / "minish_sprite_catalog.png")
+    print(f"Generated {len(SPECS)} sprites in {sprites_dir}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

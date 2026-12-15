@@ -1,0 +1,78 @@
+# CivGeo — Minish Cap Visual Palette & Sprite Catalog
+
+Master reference sheet: **[minish_sprite_catalog.png](art/minish_sprite_catalog.png)**  
+Individual `256×256` RGBA sprites: [docs/art/sprites/](art/sprites/)  
+Generator script: [tools/generate_sprite_catalog.py](../../tools/generate_sprite_catalog.py)
+
+All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, interactive resource nodes, rare findings, structures, and HUD icons look painted from the same world while remaining impossible to confuse visually:
+* **Outlines**: Warm dark-brown `#3E2A1A` (shifted to cool charcoal `#2C3440` on grey stone).
+* **Shading**: 3-stop top-left cel sunlight with crisp highlights.
+* **Ground Integration**: Soft `#38862E` Minish emerald turf shadow so ground sprites sit naturally on `#6EC64A` overworld tiles.
+
+---
+
+## Category Color Separation Matrix
+
+| Category | Role in Game | Dominant Color Family | Silhouette Cue |
+| :--- | :--- | :--- | :--- |
+| **Tile-Baked Environment** | Non-interactive world richness baked onto PNG map tiles | Lush Greens (`#2C863E` / `#52BE54`), Terracotta/Cobalt/Ochre/Slate/Crimson/Thatch roofs, Daisies & Tulips | Front-up cottages, academy, church, town hall, market, barn & silo, hedge bushes, flower tufts |
+| **Wood Overlays** *(Interactive)* | Chop to harvest **Wood** | Deep Emerald & Spruce-Teal (`#1E6B34` / `#3CA84C` / `#1C5E4E`) | Tall round oak crown or layered pine cluster |
+| **Stone Overlays** *(Interactive)* | Mine to harvest **Stone** | Cool Slate-Blue & Limestone (`#566474` / `#8A9CAE` / `#D2DEE8` / `#E4E6DE`) | Angular faceted boulders & mineral crystal vein |
+| **Food Overlays** *(Interactive)* | Reap / forage / tend / fish to harvest **Food** | Harvest Gold (`#E6A622`), Ruby Berry (`#E83A52`), B&W Cow, or Aqua/Red Bobber Fish (`#2CA8E0`) | Sunlit wheat rows, ruby berry bush, Friesian cow, or leaping fish + bobber |
+| **Civic Study Spots** *(Interactive)* | Study real civic archives to earn **Science** | Oak Lectern & Cyan-Cobalt Orb (`#2488F0` / `#5CE4FF`) | Open parchment codex on oak lectern under floating blue science orb |
+| **Rare Findings** *(3–5× sparser)* | Claim **Rare Relics**, **Ruins**, & **Treasure Chests** | Jewel **Magenta** (`#E01E68`), **Royal Violet** (`#7C38C8`), **Gold + Turquoise Chest** (`#FFD448` / `#2AD8E8`) | 3D RPG teardrop pin with `#FFFDF4` sticker rim, soft Gaussian aura, dark drop shadow, or cracked-open chest with golden sunbeams |
+| **Co-op Structures** | Build & anchor territory landmarks | **Straw Gold** (`#E6A832`), **Royal Cobalt** (`#246CE0`), **Crimson/Gold** (`#D83838`), **Ivory/Sapphire** (`#F6F2E4`/`#30A8FF`), **Amber** (`#F08020`) | Tall fortress or thatched Home Hut silhouette seated on a bright-rimmed stone plinth with ground halo & blurred drop shadow |
+| **HUD Resource Icons** | Top HUD & action sheets | Color-locked directly to map overlays | Baguette (`hud_food`), side-stacked logs (`hud_wood`), stone block (`hud_stone`), cyan flask (`hud_science`), gold star (`hud_era`) |
+
+---
+
+## Complete Sprite Inventory (37 Sprites)
+
+| Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `tile_house_red` | Hyrule Cottage (Crimson) | Tile Environment | Baked on map tiles | `#D94E3E`, `#F27B58`, `#FAF0D2` | Approved & Integrated |
+| `tile_house_blue` | Canal House (Cobalt) | Tile Environment | Baked on map tiles | `#3886D8`, `#6CB4F4`, `#FAF0D2` | Approved & Integrated |
+| `tile_house_ochre` | Baker's Cottage (Ochre) | Tile Environment | Baked on map tiles | `#E29D34`, `#F8C458`, `#FAF0D2` | Approved & Integrated |
+| `tile_bush_round` | Hyrule Hedge Bush | Tile Environment | Baked on map tiles | `#2C863E`, `#52BE54`, `#8CE266` | Approved & Integrated |
+| `tile_tulips_mix` | Dutch Tulip Patch | Tile Environment | Baked on map tiles | `#E63B56`, `#FFD638`, `#D44EC8` | Approved & Integrated |
+| `tile_wildflowers` | Meadow Daisies & Tufts | Tile Environment | Baked on map tiles | `#4B9B32`, `#FFF9D6`, `#FFE45E` | Approved & Integrated |
+| `tile_bldg_academy` | Academy / Library | Civic Building (`library`, `school`, `university`) | Baked on map tiles | `#366C9C`, `#5A98CA`, `#F6ECD4` | Approved & Integrated |
+| `tile_bldg_church` | Church / Cathedral | Civic Building (`place_of_worship`) | Baked on map tiles | `#5C5278`, `#8478A4`, `#FFD448` | Approved & Integrated |
+| `tile_bldg_townhall` | Town Hall / Municipality | Civic Building (`townhall`, `public_building`) | Baked on map tiles | `#A83238`, `#D85458`, `#FFD448` | Approved & Integrated |
+| `tile_bldg_market` | Market / Store | Civic Building (`shop=supermarket`, `bakery`, `mall`) | Baked on map tiles | `#DF782C`, `#E03C3C`, `#FFF6E0` | Approved & Integrated |
+| `tile_bldg_farm` | Farm / Barn & Silo | Farm Building (`landuse=farmyard`, `building=farm/barn`) | Baked on map tiles | `#D89A3E`, `#C44A3C`, `#3C9E64` | Approved & Integrated |
+| `res_tree_oak` | Choppable Oak Tree | Wood Resource | Interactive overlay | `#1E6B34`, `#3CA84C`, `#78DC62` | Approved & Integrated |
+| `res_tree_pine` | Choppable Pine Cluster | Wood Resource | Interactive overlay | `#1C5E4E`, `#2E8C6E`, `#62C492` | Approved & Integrated |
+| `res_rock_boulder` | Stone Boulder Outcrop | Stone Resource | Interactive overlay | `#566474`, `#8A9CAE`, `#D2DEE8` | Approved & Integrated |
+| `res_rock_quarry` | Limestone Mineral Vein | Stone Resource | Interactive overlay | `#8E948C`, `#E4E6DE`, `#FFB830` | Approved & Integrated |
+| `res_food_wheat` | Golden Wheat Patch | Food Resource | Interactive overlay | `#B87A14`, `#E6A622`, `#FCD856` | Approved & Integrated |
+| `res_food_berries` | Berry Bush (Food) | Food Resource | Interactive overlay | `#2C863E`, `#52BE54`, `#E83A52` | Approved & Integrated |
+| `res_food_cow` | Grazing Dutch Cow | Food Resource | Interactive overlay | `#FFFFFF`, `#2C2826`, `#F4A2B0` | Approved & Integrated |
+| `res_food_fish` | Canal Fishing Spot | Food & Random Luck | Interactive overlay | `#2CA8E0`, `#88EAFF`, `#E43B3B` | Approved & Integrated |
+| `res_science_study` | Civic Study Spot | Science (`library`/`school`/`church`) | Interactive overlay | `#2488F0`, `#5CE4FF`, `#F6ECD4` | Approved & Integrated |
+| `res_harvest_ready` | Harvest Ready Pip | Resource Status | Hex corner badge | `#FFE248`, `#78DC62`, `#3E2A1A` | Approved & Integrated |
+| `find_rare_relic` | Rare Relic (Exclusive) | Rare Finding | Interactive overlay | `#E01E68`, `#FF629C`, `#FFD84A` | Approved & Integrated |
+| `find_ancient_ruin` | Ancient Ruin (Co-op) | Rare Finding | Interactive overlay | `#7C38C8`, `#B878F8`, `#D6CEDC` | Approved & Integrated |
+| `find_resource_cache` | Treasure Chest (Co-op) | Rare Finding | Interactive overlay | `#D88A1E`, `#FFD448`, `#2AD8E8` | Approved & Integrated |
+| `struct_hut` | Home Hut (Active) | Structure | Interactive overlay | `#E6A832`, `#C47E1E`, `#52BE54` | Approved & Integrated |
+| `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
+| `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
+| `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
+| `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
+| `struct_building` | Under Construction | Structure | Interactive overlay | `#F08020`, `#FFA840`, `#C48A48` | Approved & Integrated |
+| `hud_food` | Food - Baguette (HUD) | HUD Micro-Icon (golden scored baguette) | Top bar & sheets | `#D98A2B`, `#F2B642`, `#FFF3C8` | Approved & Integrated |
+| `hud_wood` | Wood - Logs (HUD) | HUD Micro-Icon (3 stacked side/3-4 logs + leaf) | Top bar & sheets | `#965E32`, `#E8BE82`, `#58C848` | Approved & Integrated |
+| `hud_stone` | Stone (HUD) | HUD Micro-Icon | Top bar & sheets | `#566474`, `#8A9CAE`, `#D2DEE8` | Approved & Integrated |
+| `hud_science` | Science (HUD) | HUD Micro-Icon | Top bar & sheets | `#2488F0`, `#5CE4FF`, `#FFFFFF` | Approved & Integrated |
+| `hud_era` | Era Score (HUD) | HUD Micro-Icon | Top bar & sheets | `#FFD448`, `#E09A1E`, `#FFF8D8` | Approved & Integrated |
+| `player_self` | Player Beacon & Compass | Player Marker | Top-most map overlay | `#1E88E5`, `#FFB300`, `#FFFFFF` | Approved & Integrated |
+| `player_ally` | Teammate Pawn | Player Marker | Map overlay | `#00B894`, `#4CE0B8`, `#FFE6A8` | Approved & Integrated |
+
+---
+
+## Integration Summary
+
+All 37 sprites above are integrated into production:
+1. **Tile-Baked Environment (`importer/tiles.py`)**: Front-up 3/4 houses (`tile_house_*` with open ~`4.6e-6` urban spacing at `32px`), ~2× larger real-POI civic/market/farm landmarks (`tile_bldg_*` at `62px` / `124px` max anchored on warm stone/golden courtyards), and greenery (`tile_bush_round`, `tile_tulips_mix`, `tile_wildflowers`) are baked directly into `z=15..17` map PNG tiles (`MARGIN = 64`), respecting road and water clearances (`?v=minish4`).
+2. **Fixed ~1-in-8–9 Neighborhood Harvest Overlays (`hexgen.py`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`)**: Render server-assigned `res_tree_*`, `res_rock_*`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` strictly on the `340` DB-backed resource node hexes (spaced `>= 2` hexes apart, with boosted choppable trees in woods/parks and 3D sticker-rimmed `res_rock_quarry`, `res_rock_boulder`, and braided `res_food_wheat`), and automatically hide them while the hex is on its 6-hour harvest cooldown.
+3. **Elevated 3D Findings & Fortified Co-op Structures (`WorldMapScreen.kt`, `generate_sprite_catalog.py`)**: Findings render as luminous 3D RPG pin medallions (`find_rare_relic`, `find_ancient_ruin`) and sunbeam-lit open treasure chests (`find_resource_cache`) over blurred ground halos & bright rings; Co-op Structures render on fortified `#FFFDF4`-rimmed stone plinths at larger bottom-anchored zoom scales (`?v=minish4`).
