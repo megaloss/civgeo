@@ -1,6 +1,8 @@
 # CivGeo — Next Update TODO
 
-No open roadmap items are currently queued. See `docs/GAME_DESIGN.md` for future feature proposals.
+## Open Items
+
+* [ ] **Validate Granary Stock on Account Reset** (`server/internal/service/world_service.go`, `POST /api/v1/account/reset`): Verify whether/how shared Faction Granary food stock (`factions.granary_food`) should reset or deduct the resetting player's deposited Food share when a user resets the game (including solo-faction vs. multi-player co-op behavior and cap clamping after structure regression/removal).
 
 ---
 
