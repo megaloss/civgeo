@@ -47,13 +47,16 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	var resRaw []byte
 	err := q.QueryRow(ctx, `
 		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.era_score,
-		       p.walked_meters, p.home_structure_id::text, p.last_h3, p.last_lat, p.last_lon
+		       p.walked_meters, p.home_structure_id::text, COALESCE(h.level, 0), p.beacon_buff_expires_at,
+		       p.last_h3, p.last_lat, p.last_lon
 		FROM players p
 		JOIN factions f ON f.id = p.faction_id
+		LEFT JOIN structures h ON h.id = p.home_structure_id
 		WHERE p.id = $1
 	`, playerID).Scan(
 		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.EraScore,
-		&p.WalkedMeters, &p.HomeStructureID, &p.LastH3, &p.LastLat, &p.LastLon,
+		&p.WalkedMeters, &p.HomeStructureID, &p.HomeLevel, &p.BeaconBuffExpiresAt,
+		&p.LastH3, &p.LastLat, &p.LastLon,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -128,7 +131,7 @@ func scanStructureRows(rows pgx.Rows) ([]domain.StructureDTO, error) {
 		var costRaw, progressRaw []byte
 		if err := rows.Scan(
 			&s.ID, &s.H3Index, &s.FactionID, &s.BuilderID, &s.Kind, &s.Status,
-			&costRaw, &progressRaw, &s.VisionRadius, &s.BuildRadius,
+			&costRaw, &progressRaw, &s.VisionRadius, &s.BuildRadius, &s.Level,
 			&s.StoredFood, &s.LastProducedAt, &s.CreatedAt, &s.CompletedAt,
 		); err != nil {
 			return nil, err

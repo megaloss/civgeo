@@ -341,7 +341,7 @@ func (s *EconomyService) processFactionTicks(ctx context.Context, factionID stri
 
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-		       cost, progress, vision_radius, build_radius, stored_food, last_produced_at,
+		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
 		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1

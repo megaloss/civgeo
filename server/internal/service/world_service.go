@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"time"
 
 	"civ-server/internal/config"
@@ -40,6 +41,9 @@ type BootstrapResponse struct {
 	Structures      []domain.StructureDTO    `json:"structures"`
 	Territory       domain.TerritoryDTO      `json:"territory"`
 	FactionEconomy  domain.FactionEconomyDTO `json:"faction_economy"`
+	AvailableRelics []domain.RelicItemDTO    `json:"available_relics"`
+	SlottedRelics   []domain.SlottedRelicDTO `json:"slotted_relics"`
+	HomeTier        *domain.HomeTierInfoDTO  `json:"home_tier,omitempty"`
 	LatestSeq       int64                    `json:"latest_seq"`
 }
 
@@ -56,9 +60,11 @@ type LocationRequest struct {
 type LocationResponse struct {
 	Player             domain.PlayerProfile     `json:"player"`
 	CurrentH3          string                   `json:"current_h3"`
+	InRangeH3          []string                 `json:"in_range_h3"`
 	NewlyDiscoveredH3  []string                 `json:"newly_discovered_h3"`
 	DistanceGainedM    float64                  `json:"distance_gained_m"`
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
+	BeaconActivated    bool                     `json:"beacon_activated"`
 	Hexes              []domain.HexDTO          `json:"hexes"`
 	Findings           []domain.FindingDTO      `json:"findings"`
 	Structures         []domain.StructureDTO    `json:"structures"`
@@ -82,6 +88,7 @@ type HarvestHexResponse struct {
 	Yields              domain.Resources     `json:"yields"`
 	EraScoreGained      int                  `json:"era_score_gained"`
 	StewardBonusApplied bool                 `json:"steward_bonus_applied"`
+	RelicBonusApplied   bool                 `json:"relic_bonus_applied"`
 	OutcomeTitle        string               `json:"outcome_title,omitempty"`
 	OutcomeMessage      string               `json:"outcome_message,omitempty"`
 	NextHarvestAt       time.Time            `json:"next_harvest_at"`
@@ -90,17 +97,25 @@ type HarvestHexResponse struct {
 
 // CreditedWalkDistance computes server-verified walking/cycling distance credit in meters.
 func CreditedWalkDistance(distM, elapsedSec, accuracyM float64, simulated bool) float64 {
+	return CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM, simulated, 7.0)
+}
+
+// CreditedWalkDistanceWithCap applies distance credit using a configurable max cycling speed cap.
+func CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM float64, simulated bool, cyclingCapMPS float64) float64 {
 	if simulated || accuracyM > 50.0 || distM < 15.0 || distM > 500.0 {
 		return 0
 	}
 	if elapsedSec < 1.0 {
 		elapsedSec = 1.0
 	}
+	if cyclingCapMPS < 4.5 {
+		cyclingCapMPS = 7.0
+	}
 	speed := distM / elapsedSec
 	switch {
 	case speed <= 4.5:
 		return distM
-	case speed <= 7.0:
+	case speed <= cyclingCapMPS:
 		return distM * 0.5
 	default:
 		return 0
@@ -109,6 +124,11 @@ func CreditedWalkDistance(distM, elapsedSec, accuracyM float64, simulated bool) 
 
 // EvaluateDistanceMilestones computes newly unlocked 500m Supply Cart and 2km Expedition rewards.
 func EvaluateDistanceMilestones(newWalkedM float64, prev500Count, prev2kmCount int) (int, int, domain.Resources, int, []string) {
+	return EvaluateDistanceMilestonesWithBonus(newWalkedM, prev500Count, prev2kmCount, 0)
+}
+
+// EvaluateDistanceMilestonesWithBonus computes 500m and 2km milestones plus bonus Science per 2km Expedition.
+func EvaluateDistanceMilestonesWithBonus(newWalkedM float64, prev500Count, prev2kmCount, bonusSciencePer2Km int) (int, int, domain.Resources, int, []string) {
 	new500 := int(newWalkedM / 500.0)
 	new2km := int(newWalkedM / 2000.0)
 	var reward domain.Resources
@@ -132,7 +152,8 @@ func EvaluateDistanceMilestones(newWalkedM float64, prev500Count, prev2kmCount i
 
 	if new2km > prev2kmCount {
 		delta := new2km - prev2kmCount
-		reward = reward.Add(domain.Resources{Science: 10 * delta})
+		sciPer2km := 10 + max(0, bonusSciencePer2Km)
+		reward = reward.Add(domain.Resources{Science: sciPer2km * delta})
 		eraBonus += 20 * delta
 		for i := 0; i < delta; i++ {
 			labels = append(labels, "expedition_2km")
@@ -146,10 +167,15 @@ func EvaluateDistanceMilestones(newWalkedM float64, prev500Count, prev2kmCount i
 
 // HexVisibility returns "active" if covered by faction vision or visited within 72h, else "shrouded".
 func HexVisibility(lastVisitedAt *time.Time, inFactionVision bool, now time.Time) string {
+	return HexVisibilityWithMemory(lastVisitedAt, inFactionVision, now, 72*time.Hour)
+}
+
+// HexVisibilityWithMemory returns "active" if covered by faction vision or visited within shroudDuration, else "shrouded".
+func HexVisibilityWithMemory(lastVisitedAt *time.Time, inFactionVision bool, now time.Time, shroudDuration time.Duration) string {
 	if inFactionVision {
 		return "active"
 	}
-	if lastVisitedAt != nil && now.Sub(*lastVisitedAt) < 72*time.Hour {
+	if lastVisitedAt != nil && now.Sub(*lastVisitedAt) < shroudDuration {
 		return "active"
 	}
 	return "shrouded"
@@ -214,11 +240,22 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		}
 	}
 
+	now := time.Now().UTC()
+	buffs, slottedRelics, err := loadPlayerActiveBuffs(ctx, s.pool, playerID, player.BeaconBuffExpiresAt, now)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	availRelics, err := loadPlayerAvailableRelics(ctx, s.pool, playerID)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	shroudHours := 72 + buffs.ShroudMemoryHours
+
 	hexRows, err := s.pool.Query(ctx, `
 		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
 		       h.owner_faction_id::text, h.first_discovered_by::text, h.center_lat, h.center_lon,
 		       CASE
-		           WHEN h.h3_index = ANY($2) OR d.last_visited_at >= now() - interval '3 days' THEN 'active'
+		           WHEN h.h3_index = ANY($2) OR d.last_visited_at >= now() - make_interval(hours => $3) THEN 'active'
 		           ELSE 'shrouded'
 		       END AS visibility,
 		       CASE
@@ -231,7 +268,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
 		WHERE h.h3_index = ANY($2)
 		   OR d.player_id IS NOT NULL
-	`, playerID, factionVisionCells)
+	`, playerID, factionVisionCells, shroudHours)
 	if err != nil {
 		return BootstrapResponse{}, fmt.Errorf("query discovered hexes: %w", err)
 	}
@@ -269,6 +306,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
 		return BootstrapResponse{}, err
 	}
+	annotateStructuresInHomeRange(playerID, structures)
 
 	return BootstrapResponse{
 		Regions:         regions,
@@ -279,6 +317,9 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		Structures:      structures,
 		Territory:       terrDTO,
 		FactionEconomy:  factionEconomy,
+		AvailableRelics: availRelics,
+		SlottedRelics:   slottedRelics,
+		HomeTier:        BuildHomeTierInfo(player.HomeLevel),
 		LatestSeq:       latestSeq,
 	}, nil
 }
@@ -307,7 +348,7 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-		       cost, progress, vision_radius, build_radius, stored_food, last_produced_at,
+		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
 		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
@@ -336,6 +377,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM hex_harvests WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete harvests: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM player_relic_slots WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete player relic slots: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM finding_claims WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete finding claims: %w", err)
@@ -482,6 +526,7 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		    pending_science_frac = 0,
 		    pending_era_frac = 0,
 		    home_structure_id = NULL,
+		    beacon_buff_expires_at = NULL,
 		    last_h3 = NULL,
 		    last_lat = NULL,
 		    last_lon = NULL,
@@ -523,9 +568,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, newAppError(http.StatusBadRequest, "outside_playable_area", "coordinates are outside the loaded playable map")
 	}
 
-	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius)
+	inRangeCells, err := geo.GridDisk(currentH3, s.cfg.InteractionRadius)
 	if err != nil {
-		return LocationResponse{}, fmt.Errorf("grid disk: %w", err)
+		return LocationResponse{}, fmt.Errorf("interaction disk: %w", err)
 	}
 	structureCells, err := geo.GridDisk(currentH3, 3)
 	if err != nil {
@@ -547,7 +592,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var prevLat, prevLon *float64
-	var prevAt *time.Time
+	var prevAt, beaconExpiresAt *time.Time
 	var username, factionID string
 	var playerResRaw []byte
 	var walkedMeters float64
@@ -555,17 +600,84 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	err = tx.QueryRow(ctx, `
 		SELECT username, faction_id::text, resources, walked_meters,
 		       milestone_500m_count, milestone_2km_count,
-		       last_lat, last_lon, last_location_at
+		       last_lat, last_lon, last_location_at, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
 	`, playerID).Scan(
 		&username, &factionID, &playerResRaw, &walkedMeters,
 		&m500Count, &m2kmCount,
-		&prevLat, &prevLon, &prevAt,
+		&prevLat, &prevLon, &prevAt, &beaconExpiresAt,
 	)
 	if err != nil {
 		return LocationResponse{}, fmt.Errorf("lock player position: %w", err)
+	}
+
+	now := time.Now().UTC()
+	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+
+	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius+buffs.FogRadiusBonus)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("grid disk: %w", err)
+	}
+
+	// Inspect active faction Home Huts (MVCC read) for Lv.2 Neighborhood Stride & Lv.4 Wayfarer's Beacon.
+	hutRows, err := tx.Query(ctx, `
+		SELECT builder_id::text, h3_index, level
+		FROM structures
+		WHERE faction_id = $1 AND kind = 'hut' AND status = 'active'
+	`, factionID)
+	if err != nil {
+		return LocationResponse{}, fmt.Errorf("query faction home huts: %w", err)
+	}
+	var ownHomeH3 string
+	var ownHomeLevel int
+	beaconActivated := false
+	for hutRows.Next() {
+		var bID, hH3 string
+		var hLvl int
+		if err := hutRows.Scan(&bID, &hH3, &hLvl); err != nil {
+			hutRows.Close()
+			return LocationResponse{}, err
+		}
+		if bID == playerID {
+			ownHomeH3 = hH3
+			ownHomeLevel = hLvl
+			continue
+		}
+		if hLvl >= 4 {
+			if d, dErr := geo.GridDistance(currentH3, hH3); dErr == nil && d <= BeaconRangeHexes {
+				beaconActivated = true
+			}
+		}
+	}
+	hutRows.Close()
+	if err := hutRows.Err(); err != nil {
+		return LocationResponse{}, err
+	}
+
+	beaconActive := buffs.BeaconActive || beaconActivated
+	var newBeaconExpiresAt *time.Time
+	if beaconActivated {
+		targetExp := now.Add(BeaconBuffDuration)
+		if beaconExpiresAt != nil && beaconExpiresAt.After(targetExp) {
+			exp := *beaconExpiresAt
+			newBeaconExpiresAt = &exp
+		} else {
+			newBeaconExpiresAt = &targetExp
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE hex_discoveries
+			SET last_visited_at = now()
+			WHERE player_id = $1
+		`, playerID); err != nil {
+			return LocationResponse{}, fmt.Errorf("refresh shroud from wayfarer beacon: %w", err)
+		}
+	} else {
+		newBeaconExpiresAt = beaconExpiresAt
 	}
 
 	var playerRes domain.Resources
@@ -584,11 +696,17 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		if !s.cfg.DevMode && distM > 150 && speed > s.cfg.MaxSpeedMPS {
 			return LocationResponse{}, newAppError(http.StatusUnprocessableEntity, "impossible_movement", "movement speed exceeds allowed limit")
 		}
-		distanceGained = CreditedWalkDistance(distM, elapsed, req.AccuracyM, req.Simulated)
+		distanceGained = CreditedWalkDistanceWithCap(distM, elapsed, req.AccuracyM, req.Simulated, 7.0+buffs.CyclingCapBonus)
+		if distanceGained > 0 && ownHomeLevel >= 2 && ownHomeH3 != "" {
+			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= HomeStrideRangeHex {
+				distanceGained *= 1.25
+			}
+		}
 	}
 
 	newWalked := walkedMeters + distanceGained
-	new500, new2km, msReward, msEra, unlockedLabels := EvaluateDistanceMilestones(newWalked, m500Count, m2kmCount)
+	new500, new2km, msReward, msEra, unlockedLabels := EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
+	msEra = ApplyBeaconEraBonus(msEra, beaconActive)
 	updatedRes := playerRes.Add(msReward)
 	updatedResRaw, err := json.Marshal(updatedRes)
 	if err != nil {
@@ -599,9 +717,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		UPDATE players
 		SET last_h3 = $1, last_lat = $2, last_lon = $3, last_location_at = now(),
 		    walked_meters = $4, milestone_500m_count = $5, milestone_2km_count = $6,
-		    resources = $7, era_score = era_score + $8
-		WHERE id = $9
-	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, playerID); err != nil {
+		    resources = $7, era_score = era_score + $8, beacon_buff_expires_at = $9
+		WHERE id = $10
+	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, newBeaconExpiresAt, playerID); err != nil {
 		return LocationResponse{}, fmt.Errorf("update player location: %w", err)
 	}
 
@@ -678,7 +796,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		}
 
 		if len(firstList) > 0 {
-			eraBonus := len(firstList) * 5
+			eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
 			scienceBonus := len(firstList) * 2
 			if _, err := tx.Exec(ctx, `
 				UPDATE players
@@ -789,13 +907,16 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
 		return LocationResponse{}, err
 	}
+	annotateStructuresInHomeRange(playerID, structures)
 
 	return LocationResponse{
 		Player:             player,
 		CurrentH3:          currentH3,
+		InRangeH3:          inRangeCells,
 		NewlyDiscoveredH3:  newlyDiscovered,
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,
+		BeaconActivated:    beaconActivated,
 		Hexes:              hexes,
 		Findings:           findings,
 		Structures:         structures,
@@ -860,13 +981,14 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 
 	var factionID string
 	var homeStructureID, lastH3 *string
+	var beaconExpiresAt *time.Time
 	var playerResRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, home_structure_id::text, last_h3, resources
+		SELECT faction_id::text, home_structure_id::text, last_h3, beacon_buff_expires_at, resources
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&factionID, &homeStructureID, &lastH3, &playerResRaw)
+	`, playerID).Scan(&factionID, &homeStructureID, &lastH3, &beaconExpiresAt, &playerResRaw)
 	if err != nil {
 		return HarvestHexResponse{}, fmt.Errorf("lock player: %w", err)
 	}
@@ -948,6 +1070,30 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		}
 	}
 
+	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, time.Now().UTC())
+	if err != nil {
+		return HarvestHexResponse{}, err
+	}
+	eraBonus = ApplyBeaconEraBonus(eraBonus, buffs.BeaconActive)
+	relicBonus := false
+	if buffs.HarvestBonus > 0 {
+		switch {
+		case strings.HasPrefix(*resourceNode, "tree_"):
+			yields.Wood += buffs.HarvestBonus
+			relicBonus = true
+		case strings.HasPrefix(*resourceNode, "food_"):
+			yields.Food += buffs.HarvestBonus
+			relicBonus = true
+		}
+	}
+	if *resourceNode == "civic_study" && buffs.CivicStudyScienceBonus > 0 {
+		yields.Science += buffs.CivicStudyScienceBonus
+		relicBonus = true
+	}
+	if relicBonus {
+		outcomeMessage += " (+Relic Buff!)"
+	}
+
 	var harvestedAt time.Time
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO hex_harvests (player_id, h3_index, last_harvested_at)
@@ -987,6 +1133,7 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		Yields:              yields,
 		EraScoreGained:      eraBonus,
 		StewardBonusApplied: stewardBonus,
+		RelicBonusApplied:   relicBonus,
 		OutcomeTitle:        outcomeTitle,
 		OutcomeMessage:      outcomeMessage,
 		NextHarvestAt:       harvestedAt.Add(harvestCooldown),

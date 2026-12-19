@@ -14,7 +14,9 @@ import nl.yurick.civ.data.HarvestHexResponse
 import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.ResetProgressRequest
 import nl.yurick.civ.data.Resources
+import nl.yurick.civ.data.SlotRelicResponse
 import nl.yurick.civ.data.StatusResponse
+import nl.yurick.civ.data.UpgradeHomeResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,7 +46,8 @@ class ApiModelsTest {
                 "faction_name": "Pijnacker-Delft Settlers",
                 "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
                 "era_score": 0,
-                "home_structure_id": "s-home"
+                "home_structure_id": "s-home",
+                "home_level": 3
               },
               "in_range_h3": ["8a1968b654c7fff"],
               "discovered_hexes": [{
@@ -122,6 +125,40 @@ class ApiModelsTest {
                 "hours_until_empty": 69.16,
                 "in_famine": false
               },
+              "available_relics": [{
+                "claim_id": "claim-1",
+                "finding_id": "f-9",
+                "kind": "rare_relic",
+                "title": "De Toren van Duikersloot",
+                "buff_type": "cycling_cap",
+                "buff_name": "Canal Compass",
+                "buff_description": "Raises cycling speed ceiling",
+                "buff_value": 2.25,
+                "claimed_at": "2026-12-18T12:00:00Z"
+              }],
+              "slotted_relics": [{
+                "slot_index": 1,
+                "claim_id": "claim-0",
+                "relic_kind": "ancient_ruin",
+                "relic_title": "Christ the King",
+                "buff_type": "science_bonus",
+                "buff_name": "Scholar's Astrolabe",
+                "buff_description": "+1 Science",
+                "buff_value": 1.0,
+                "slotted_at": "2026-12-18T12:00:00Z",
+                "can_swap_at": "2026-12-19T12:00:00Z"
+              }],
+              "home_tier": {
+                "level": 3,
+                "title": "Lodge",
+                "build_radius": 12,
+                "relic_slots": 1,
+                "next_level": 4,
+                "next_title": "Citadel",
+                "next_science_cost": 150,
+                "next_relic_count": 3,
+                "next_min_rare_relics": 1
+              },
               "latest_seq": 7
             }
         """.trimIndent()
@@ -137,6 +174,11 @@ class ApiModelsTest {
         assertEquals(true, boot.discoveredHexes.first().isHarvestOnCooldown(1_797_100_000_000L))
         assertEquals(8, boot.structures.first().buildRadius)
         assertTrue(boot.structures.first().connected)
+        assertEquals(3, boot.player.homeLevel)
+        assertEquals(1, boot.availableRelics.size)
+        assertEquals("Canal Compass", boot.availableRelics.first().buffName)
+        assertEquals(1, boot.slottedRelics.size)
+        assertEquals("Lodge", boot.homeTier?.title)
         assertEquals("yurick", boot.structures.first().stewardUsername)
         assertEquals(100.0, boot.structures.first().mySharePercent, 0.01)
         assertEquals(1, boot.structures.first().contributors.size)
@@ -317,5 +359,17 @@ class ApiModelsTest {
         assertEquals("https://civ.example.com/download/civgeo.apk", ver.resolveDownloadUrl("https://civ.example.com/"))
         val absVer = ver.copy(downloadUrl = "https://cdn.example.com/civgeo.apk")
         assertEquals("https://cdn.example.com/civgeo.apk", absVer.resolveDownloadUrl("https://civ.example.com"))
+
+        val upg = json.decodeFromString<UpgradeHomeResponse>(
+            """{"home_structure":{"id":"s-home","h3_index":"8a1968b654c7fff","faction_id":"f-1","builder_id":"p-1","kind":"hut","status":"active","cost":{"food":0,"wood":15,"stone":5,"science":0},"progress":{"food":0,"wood":15,"stone":5,"science":0},"vision_radius":5,"build_radius":12,"level":3,"created_at":"2026-12-12T17:00:00Z"},"home_tier":{"level":3,"title":"Lodge","build_radius":12,"relic_slots":1},"era_score_gained":25,"available_relics":[],"player":{"id":"p-1","username":"yurick","faction_id":"f-1","faction_name":"Settlers","resources":{"food":20,"wood":5,"stone":5,"science":10},"era_score":50,"home_level":3}}""",
+        )
+        assertEquals(3, upg.homeTier.level)
+        assertEquals(25, upg.eraScoreGained)
+
+        val slotted = json.decodeFromString<SlotRelicResponse>(
+            """{"slotted_relics":[{"slot_index":1,"claim_id":"c-1","relic_kind":"rare_relic","relic_title":"Toren","buff_type":"fog_radius","buff_name":"Cartographer's Lens","buff_description":"k=2 fog","buff_value":1.0,"slotted_at":"2026-12-19T09:00:00Z","can_swap_at":"2026-12-20T09:00:00Z"}],"available_relics":[],"player":{"id":"p-1","username":"yurick","faction_id":"f-1","faction_name":"Settlers","resources":{"food":20,"wood":5,"stone":5,"science":10},"era_score":50,"home_level":3}}""",
+        )
+        assertEquals(1, slotted.slottedRelics.size)
+        assertEquals(1, slotted.slottedRelics.first().slotIndex)
     }
 }

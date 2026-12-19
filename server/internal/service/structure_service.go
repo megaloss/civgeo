@@ -44,6 +44,7 @@ type HarvestFarmResponse struct {
 	Structure           domain.StructureDTO  `json:"structure"`
 	FoodHarvested       int                  `json:"food_harvested"`
 	StewardBonusApplied bool                 `json:"steward_bonus_applied"`
+	RelicBonusApplied   bool                 `json:"relic_bonus_applied"`
 	Player              domain.PlayerProfile `json:"player"`
 }
 
@@ -142,14 +143,14 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		err = tx.QueryRow(ctx, `
 			INSERT INTO structures (
 				h3_index, faction_id, builder_id, kind, status,
-				cost, progress, vision_radius, build_radius, completed_at
+				cost, progress, vision_radius, build_radius, level, completed_at
 			)
-			VALUES ($1, $2, $3, 'hut', 'active', $4, $4, $5, $6, now())
+			VALUES ($1, $2, $3, 'hut', 'active', $4, $4, $5, $6, 1, now())
 			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-			          cost, progress, vision_radius, build_radius, created_at, completed_at
+			          cost, progress, vision_radius, build_radius, level, created_at, completed_at
 		`, h3Index, player.FactionID, playerID, costRaw, blueprint.VisionRadius, buildRadius).Scan(
 			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
-			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.CreatedAt, &st.CompletedAt,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.Level, &st.CreatedAt, &st.CompletedAt,
 		)
 		if err != nil {
 			var pgErr *pgconn.PgError
@@ -182,6 +183,7 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 
 		st.Connected = true
 		st.InTerritory = true
+		st.InHomeRange = true
 
 		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureCompleted", map[string]any{
 			"structure_id": st.ID,
@@ -209,13 +211,13 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		}
 
 		err = tx.QueryRow(ctx, `
-			INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius)
-			VALUES ($1, $2, $3, $4, 'under_construction', $5, $6, $7, $8)
+			INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level)
+			VALUES ($1, $2, $3, $4, 'under_construction', $5, $6, $7, $8, 1)
 			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-			          cost, progress, vision_radius, build_radius, created_at, completed_at
+			          cost, progress, vision_radius, build_radius, level, created_at, completed_at
 		`, h3Index, player.FactionID, playerID, kind, costRaw, progressRaw, blueprint.VisionRadius, buildRadius).Scan(
 			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
-			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.CreatedAt, &st.CompletedAt,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.Level, &st.CreatedAt, &st.CompletedAt,
 		)
 		if err != nil {
 			if isUniqueViolation(err) {
@@ -279,7 +281,7 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	var parentH3 string
 	err = tx.QueryRow(ctx, `
 		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
-		       st.cost, st.progress, st.vision_radius, st.build_radius,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
 		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
 		FROM structures st
 		JOIN hexes h ON h.h3_index = st.h3_index
@@ -287,7 +289,7 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		FOR UPDATE OF st
 	`, structureID).Scan(
 		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
-		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius,
+		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
 		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
 	)
 	if err != nil {
@@ -305,13 +307,14 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 
 	var playerFactionID, username string
 	var playerResRaw []byte
-	var homeStructureID *string
+	var homeStructureID, lastH3 *string
+	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, home_structure_id::text
+		SELECT faction_id::text, username, resources, home_structure_id::text, last_h3, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &homeStructureID)
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &homeStructureID, &lastH3, &beaconExpiresAt)
 	if err != nil {
 		return ContributeResponse{}, fmt.Errorf("lock player: %w", err)
 	}
@@ -331,12 +334,31 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		return ContributeResponse{}, newAppError(http.StatusForbidden, "home_required", "build your Home Hut first before contributing to structures")
 	}
 
-	terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, playerFactionID, homeStructureID, false)
+	terr, factionStructs, _, err := loadPlayerTerritory(ctx, tx, playerID, playerFactionID, homeStructureID, false)
 	if err != nil {
 		return ContributeResponse{}, err
 	}
 	if !terr.ContainsHex(st.H3Index) {
 		return ContributeResponse{}, newAppError(http.StatusForbidden, "outside_territory", "this structure is outside your connected territory")
+	}
+
+	// Enforce physical interaction proximity (k <= 1) unless Level 2+ Home Remote Logistics covers the site.
+	remoteCovered := false
+	for _, fs := range factionStructs {
+		if fs.ID == *homeStructureID && fs.Kind == "hut" && fs.Status == "active" && fs.Level >= 2 {
+			if d, dErr := geo.GridDistance(fs.H3Index, st.H3Index); dErr == nil && d <= fs.BuildRadius {
+				remoteCovered = true
+			}
+			break
+		}
+	}
+	if !remoteCovered {
+		if lastH3 == nil || *lastH3 == "" {
+			return ContributeResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before contributing to structures")
+		}
+		if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
+			return ContributeResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) or upgrade Home to Lv.2 for Remote Logistics")
+		}
 	}
 
 	applied := offer.ClampToRemaining(st.Cost, st.Progress)
@@ -362,7 +384,8 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	completed := newProgress.Meets(st.Cost)
 	eraGain := 0
 	if completed {
-		eraGain = 25
+		beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
+		eraGain = ApplyBeaconEraBonus(25, beaconActive)
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -498,7 +521,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	var parentH3 string
 	err = tx.QueryRow(ctx, `
 		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
-		       st.cost, st.progress, st.vision_radius, st.build_radius,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
 		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
 		FROM structures st
 		JOIN hexes h ON h.h3_index = st.h3_index
@@ -506,7 +529,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 		FOR UPDATE OF st
 	`, structureID).Scan(
 		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
-		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius,
+		&costRaw, &progressRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
 		&rawStoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
 	)
 	if err != nil {
@@ -525,12 +548,13 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	var playerFactionID, username string
 	var playerResRaw []byte
 	var lastH3, homeStructureID *string
+	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, last_h3, home_structure_id::text
+		SELECT faction_id::text, username, resources, last_h3, home_structure_id::text, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &homeStructureID)
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &homeStructureID, &beaconExpiresAt)
 	if err != nil {
 		return HarvestFarmResponse{}, fmt.Errorf("lock player for farm harvest: %w", err)
 	}
@@ -568,6 +592,15 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	stewardBonus := false
 	if stewardCovered {
 		harvested, stewardBonus = ApplyStewardFoodBonus(baseHarvested)
+	}
+	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
+	if err != nil {
+		return HarvestFarmResponse{}, err
+	}
+	relicBonus := false
+	if buffs.HarvestBonus > 0 {
+		harvested += buffs.HarvestBonus
+		relicBonus = true
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -632,6 +665,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 		Structure:           st,
 		FoodHarvested:       harvested,
 		StewardBonusApplied: stewardBonus,
+		RelicBonusApplied:   relicBonus,
 		Player:              profile,
 	}, nil
 }
@@ -673,7 +707,7 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-		       cost, progress, vision_radius, build_radius, stored_food, last_produced_at,
+		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
 		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
@@ -703,12 +737,13 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	var playerFactionID, username string
 	var playerResRaw []byte
 	var lastH3 *string
+	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, last_h3
+		SELECT faction_id::text, username, resources, last_h3, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3)
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &beaconExpiresAt)
 	if err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("lock player for deposit: %w", err)
 	}
@@ -746,7 +781,8 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough Food to deposit")
 	}
 
-	eraGain := GranaryDepositEraReward(deposited)
+	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
+	eraGain := ApplyBeaconEraBonus(GranaryDepositEraReward(deposited), beaconActive)
 	newGranary := math.Min(float64(granaryCap), granaryFood+float64(deposited))
 	newPlayerResRaw, err := json.Marshal(playerRes.Sub(domain.Resources{Food: deposited}))
 	if err != nil {

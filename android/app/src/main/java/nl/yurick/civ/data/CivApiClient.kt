@@ -77,6 +77,20 @@ class CivApiClient(
     ): DepositFoodResponse =
         post(baseUrl, "/api/v1/structures/$structureId/deposit", DepositFoodRequest(amount), token)
 
+    suspend fun upgradeHome(
+        baseUrl: String,
+        token: String,
+    ): UpgradeHomeResponse =
+        postEmpty(baseUrl, "/api/v1/home/upgrade", token)
+
+    suspend fun slotRelic(
+        baseUrl: String,
+        token: String,
+        slotIndex: Int,
+        findingClaimId: String,
+    ): SlotRelicResponse =
+        post(baseUrl, "/api/v1/home/relics/slot", SlotRelicRequest(slotIndex, findingClaimId), token)
+
     suspend fun changePassword(
         baseUrl: String,
         token: String,

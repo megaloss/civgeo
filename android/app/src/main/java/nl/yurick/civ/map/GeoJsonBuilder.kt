@@ -64,9 +64,14 @@ object GeoJsonBuilder {
         }
     }
 
-    fun structureLabel(kind: String, status: String, storedFood: Double = 0.0): String {
+    fun structureLabel(kind: String, status: String, storedFood: Double = 0.0, level: Int = 1): String {
         val name = when (kind) {
-            "hut" -> "Home Hut"
+            "hut" -> when {
+                level >= 4 -> "Citadel (Lv.4)"
+                level == 3 -> "Lodge (Lv.3)"
+                level == 2 -> "Homestead (Lv.2)"
+                else -> "Home Hut"
+            }
             "farm" -> "Polder Farm"
             else -> kind.replaceFirstChar { it.uppercase() }
         }
@@ -305,10 +310,12 @@ object GeoJsonBuilder {
                             put("h3_index", s.h3Index)
                             put("kind", s.kind)
                             put("status", s.status)
+                            put("level", s.level)
+                            put("is_beacon", s.kind == "hut" && s.status == "active" && s.level >= 4)
                             put("connected", s.connected)
                             put("build_radius", s.buildRadius)
                             put("in_territory", s.inTerritory)
-                            put("label", structureLabel(s.kind, s.status, s.storedFood))
+                            put("label", structureLabel(s.kind, s.status, s.storedFood, s.level))
                             put("color", structureColor(s.status, s.kind, s.connected))
                             put("icon", structureIcon(s.kind, s.status))
                         },

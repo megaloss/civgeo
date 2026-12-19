@@ -53,12 +53,13 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 	var lastH3 *string
 	var username string
 	var playerResRaw []byte
+	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT last_h3, username, resources
+		SELECT last_h3, username, resources, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&lastH3, &username, &playerResRaw)
+	`, playerID).Scan(&lastH3, &username, &playerResRaw, &beaconExpiresAt)
 	if err != nil {
 		return ClaimFindingResponse{}, fmt.Errorf("lock player: %w", err)
 	}
@@ -121,6 +122,13 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		if err != nil {
 			return ClaimFindingResponse{}, fmt.Errorf("atomic exclusive claim: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO finding_claims (finding_id, player_id)
+			VALUES ($1, $2)
+			ON CONFLICT (finding_id, player_id) DO NOTHING
+		`, findingID, playerID); err != nil {
+			return ClaimFindingResponse{}, fmt.Errorf("record exclusive claim row: %w", err)
+		}
 	case "per_player":
 		var insertedID string
 		err = tx.QueryRow(ctx, `
@@ -139,7 +147,8 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		return ClaimFindingResponse{}, fmt.Errorf("unknown claim_mode %q", claimMode)
 	}
 
-	const eraBonus = 10
+	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
+	eraBonus := ApplyBeaconEraBonus(10, beaconActive)
 	newRes := playerRes.Add(reward)
 	newResRaw, err := json.Marshal(newRes)
 	if err != nil {

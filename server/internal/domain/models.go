@@ -137,17 +137,19 @@ type RegionDTO struct {
 
 // PlayerProfile is returned on auth, bootstrap, and location updates.
 type PlayerProfile struct {
-	ID              string    `json:"id"`
-	Username        string    `json:"username"`
-	FactionID       string    `json:"faction_id"`
-	Faction         string    `json:"faction_name"`
-	Resources       Resources `json:"resources"`
-	EraScore        int       `json:"era_score"`
-	WalkedMeters    float64   `json:"walked_meters"`
-	HomeStructureID *string   `json:"home_structure_id,omitempty"`
-	LastH3          *string   `json:"last_h3,omitempty"`
-	LastLat         *float64  `json:"last_lat,omitempty"`
-	LastLon         *float64  `json:"last_lon,omitempty"`
+	ID                  string     `json:"id"`
+	Username            string     `json:"username"`
+	FactionID           string     `json:"faction_id"`
+	Faction             string     `json:"faction_name"`
+	Resources           Resources  `json:"resources"`
+	EraScore            int        `json:"era_score"`
+	WalkedMeters        float64    `json:"walked_meters"`
+	HomeStructureID     *string    `json:"home_structure_id,omitempty"`
+	HomeLevel           int        `json:"home_level"`
+	BeaconBuffExpiresAt *time.Time `json:"beacon_buff_expires_at,omitempty"`
+	LastH3              *string    `json:"last_h3,omitempty"`
+	LastLat             *float64   `json:"last_lat,omitempty"`
+	LastLon             *float64   `json:"last_lon,omitempty"`
 }
 
 // HexDTO represents a playable H3 hex tile and its boundary for rendering.
@@ -191,6 +193,46 @@ type StructureShareDTO struct {
 	SharePercent     float64 `json:"share_percent"`
 }
 
+// RelicItemDTO describes an unconsumed ancient_ruin or rare_relic available for upgrades or slotting.
+type RelicItemDTO struct {
+	ClaimID         string    `json:"claim_id"`
+	FindingID       string    `json:"finding_id"`
+	Kind            string    `json:"kind"`
+	Title           string    `json:"title"`
+	BuffType        string    `json:"buff_type"`
+	BuffName        string    `json:"buff_name"`
+	BuffDescription string    `json:"buff_description"`
+	BuffValue       float64   `json:"buff_value"`
+	ClaimedAt       time.Time `json:"claimed_at"`
+}
+
+// SlottedRelicDTO describes a Relic currently mounted in a Home Hut display slot.
+type SlottedRelicDTO struct {
+	SlotIndex       int       `json:"slot_index"`
+	ClaimID         string    `json:"claim_id"`
+	RelicKind       string    `json:"relic_kind"`
+	RelicTitle      string    `json:"relic_title"`
+	BuffType        string    `json:"buff_type"`
+	BuffName        string    `json:"buff_name"`
+	BuffDescription string    `json:"buff_description"`
+	BuffValue       float64   `json:"buff_value"`
+	SlottedAt       time.Time `json:"slotted_at"`
+	CanSwapAt       time.Time `json:"can_swap_at"`
+}
+
+// HomeTierInfoDTO describes the player's current Home Hut tier and next upgrade requirements.
+type HomeTierInfoDTO struct {
+	Level             int    `json:"level"`
+	Title             string `json:"title"`
+	BuildRadius       int    `json:"build_radius"`
+	RelicSlots        int    `json:"relic_slots"`
+	NextLevel         *int   `json:"next_level,omitempty"`
+	NextTitle         string `json:"next_title,omitempty"`
+	NextScienceCost   int    `json:"next_science_cost,omitempty"`
+	NextRelicCount    int    `json:"next_relic_count,omitempty"`
+	NextMinRareRelics int    `json:"next_min_rare_relics,omitempty"`
+}
+
 // StructureDTO represents a co-op building placed on a hex.
 type StructureDTO struct {
 	ID              string              `json:"id"`
@@ -203,8 +245,10 @@ type StructureDTO struct {
 	Progress        Resources           `json:"progress"`
 	VisionRadius    int                 `json:"vision_radius"`
 	BuildRadius     int                 `json:"build_radius"`
+	Level           int                 `json:"level"`
 	Connected       bool                `json:"connected"`
 	InTerritory     bool                `json:"in_territory"`
+	InHomeRange     bool                `json:"in_home_range,omitempty"`
 	StoredFood      float64             `json:"stored_food,omitempty"`
 	FoodCap         int                 `json:"food_cap,omitempty"`
 	FoodPerHour     float64             `json:"food_per_hour,omitempty"`

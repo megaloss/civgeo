@@ -53,6 +53,8 @@ data class PlayerProfile(
     @SerialName("era_score") val eraScore: Int,
     @SerialName("walked_meters") val walkedMeters: Double = 0.0,
     @SerialName("home_structure_id") val homeStructureId: String? = null,
+    @SerialName("home_level") val homeLevel: Int = 0,
+    @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
     @SerialName("last_h3") val lastH3: String? = null,
     @SerialName("last_lat") val lastLat: Double? = null,
     @SerialName("last_lon") val lastLon: Double? = null,
@@ -113,6 +115,46 @@ data class StructureShareDto(
 )
 
 @Serializable
+data class RelicItemDto(
+    @SerialName("claim_id") val claimId: String,
+    @SerialName("finding_id") val findingId: String,
+    val kind: String,
+    val title: String,
+    @SerialName("buff_type") val buffType: String,
+    @SerialName("buff_name") val buffName: String,
+    @SerialName("buff_description") val buffDescription: String,
+    @SerialName("buff_value") val buffValue: Double,
+    @SerialName("claimed_at") val claimedAt: String,
+)
+
+@Serializable
+data class SlottedRelicDto(
+    @SerialName("slot_index") val slotIndex: Int,
+    @SerialName("claim_id") val claimId: String,
+    @SerialName("relic_kind") val relicKind: String,
+    @SerialName("relic_title") val relicTitle: String,
+    @SerialName("buff_type") val buffType: String,
+    @SerialName("buff_name") val buffName: String,
+    @SerialName("buff_description") val buffDescription: String,
+    @SerialName("buff_value") val buffValue: Double,
+    @SerialName("slotted_at") val slottedAt: String,
+    @SerialName("can_swap_at") val canSwapAt: String,
+)
+
+@Serializable
+data class HomeTierInfoDto(
+    val level: Int,
+    val title: String,
+    @SerialName("build_radius") val buildRadius: Int,
+    @SerialName("relic_slots") val relicSlots: Int,
+    @SerialName("next_level") val nextLevel: Int? = null,
+    @SerialName("next_title") val nextTitle: String? = null,
+    @SerialName("next_science_cost") val nextScienceCost: Int = 0,
+    @SerialName("next_relic_count") val nextRelicCount: Int = 0,
+    @SerialName("next_min_rare_relics") val nextMinRareRelics: Int = 0,
+)
+
+@Serializable
 data class StructureDto(
     val id: String,
     @SerialName("h3_index") val h3Index: String,
@@ -124,8 +166,10 @@ data class StructureDto(
     val progress: Resources,
     @SerialName("vision_radius") val visionRadius: Int,
     @SerialName("build_radius") val buildRadius: Int = 0,
+    val level: Int = 1,
     val connected: Boolean = false,
     @SerialName("in_territory") val inTerritory: Boolean = false,
+    @SerialName("in_home_range") val inHomeRange: Boolean = false,
     @SerialName("stored_food") val storedFood: Double = 0.0,
     @SerialName("food_cap") val foodCap: Int = 0,
     @SerialName("food_per_hour") val foodPerHour: Double = 0.0,
@@ -227,6 +271,9 @@ data class BootstrapResponse(
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
     @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
+    @SerialName("available_relics") val availableRelics: List<RelicItemDto> = emptyList(),
+    @SerialName("slotted_relics") val slottedRelics: List<SlottedRelicDto> = emptyList(),
+    @SerialName("home_tier") val homeTier: HomeTierInfoDto? = null,
     @SerialName("latest_seq") val latestSeq: Long,
 )
 
@@ -243,9 +290,11 @@ data class LocationRequest(
 data class LocationResponse(
     val player: PlayerProfile,
     @SerialName("current_h3") val currentH3: String,
+    @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
     @SerialName("newly_discovered_h3") val newlyDiscoveredH3: List<String>,
     @SerialName("distance_gained_m") val distanceGainedM: Double = 0.0,
     @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
+    @SerialName("beacon_activated") val beaconActivated: Boolean = false,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
     val structures: List<StructureDto>,
@@ -264,6 +313,7 @@ data class HarvestHexResponse(
     val yields: Resources,
     @SerialName("era_score_gained") val eraScoreGained: Int,
     @SerialName("steward_bonus_applied") val stewardBonusApplied: Boolean = false,
+    @SerialName("relic_bonus_applied") val relicBonusApplied: Boolean = false,
     @SerialName("outcome_title") val outcomeTitle: String? = null,
     @SerialName("outcome_message") val outcomeMessage: String? = null,
     @SerialName("next_harvest_at") val nextHarvestAt: String,
@@ -303,6 +353,29 @@ data class HarvestFarmResponse(
     val structure: StructureDto,
     @SerialName("food_harvested") val foodHarvested: Int,
     @SerialName("steward_bonus_applied") val stewardBonusApplied: Boolean = false,
+    @SerialName("relic_bonus_applied") val relicBonusApplied: Boolean = false,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class UpgradeHomeResponse(
+    @SerialName("home_structure") val homeStructure: StructureDto,
+    @SerialName("home_tier") val homeTier: HomeTierInfoDto,
+    @SerialName("era_score_gained") val eraScoreGained: Int,
+    @SerialName("available_relics") val availableRelics: List<RelicItemDto> = emptyList(),
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class SlotRelicRequest(
+    @SerialName("slot_index") val slotIndex: Int,
+    @SerialName("finding_claim_id") val findingClaimId: String,
+)
+
+@Serializable
+data class SlotRelicResponse(
+    @SerialName("slotted_relics") val slottedRelics: List<SlottedRelicDto> = emptyList(),
+    @SerialName("available_relics") val availableRelics: List<RelicItemDto> = emptyList(),
     val player: PlayerProfile,
 )
 

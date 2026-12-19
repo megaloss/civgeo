@@ -107,7 +107,7 @@ Resets the authenticated player's personal discoveries, harvests, finding claims
 ---
 
 ### `GET /api/v1/world/bootstrap` *(Auth)*
-Returns playable regions, player profile (including `home_structure_id`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, and `next_harvest_at`, claimable findings within `"active"` hexes, faction structures (annotated with `build_radius`, `connected`, `in_territory`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory` (`has_home`, `zones`, and PostGIS `ST_Union` `boundary_geojson`), `faction_economy` (`population`, `granary_food`, `granary_cap`, `upkeep_per_hour`, `science_per_hour`, `era_per_hour`, `in_famine`, `famine_grace_ends_at`, `next_decay_at`), and `latest_seq`.
+Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, and `next_harvest_at`, claimable findings within `"active"` hexes, faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `home_tier`, and `latest_seq`.
 * **200 OK**:
   ```json
   {
@@ -119,6 +119,9 @@ Returns playable regions, player profile (including `home_structure_id`), `in_ra
     "structures": [StructureDTO],
     "territory": TerritoryDTO,
     "faction_economy": FactionEconomyDTO,
+    "available_relics": [RelicItemDTO],
+    "slotted_relics": [SlottedRelicDTO],
+    "home_tier": HomeTierInfoDTO,
     "latest_seq": 42
   }
   ```
@@ -126,7 +129,7 @@ Returns playable regions, player profile (including `home_structure_id`), `in_ra
 ---
 
 ### `POST /api/v1/location` *(Auth)*
-Reports player GPS coordinates, reveals the `k=1` H3 Res 10 ring (7 hexes), awards `+5 era_score` and `+2 science` per first-ever world discovery, credits server-verified walking/cycling distance (when `simulated: false` and `accuracy_m <= 50`), unlocks **500m Supply Cart** and **2 km Expedition** milestones, and returns visible tiles, findings, structures, hex-snapped nearby players (active within 10 minutes), and regional delta events where `seq > since_seq`.
+Reports player GPS coordinates, reveals `k = 1 + fog_radius_bonus` H3 Res 10 ring (adjusted by slotted *Cartographer's Lens* rare relic), awards `+5 era_score` and `+2 science` per first-ever world discovery, credits server-verified walking/cycling distance (applying slotted *Canal Compass* cycling cap and Lv.2+ Home *Neighborhood Stride* `1.25×` within `k <= 5`), triggers Lv.4 teammate *Wayfarer's Beacon* shroud refresh + 30m `+10%` Era buff, unlocks **500m Supply Cart** and **2 km Expedition** milestones, and returns `in_range_h3`, visible tiles, findings, structures, nearby players, and regional delta events where `seq > since_seq`.
 * **Request**:
   ```json
   {"lat": 52.0185, "lon": 4.4325, "accuracy_m": 12.0, "since_seq": 0, "simulated": false}
@@ -136,9 +139,11 @@ Reports player GPS coordinates, reveals the `k=1` H3 Res 10 ring (7 hexes), awar
   {
     "player": PlayerProfile,
     "current_h3": "8a1968b654c7fff",
+    "in_range_h3": ["8a1968b654c7fff"],
     "newly_discovered_h3": ["..."],
     "distance_gained_m": 42.5,
     "milestones_unlocked": ["supply_cart_500m"],
+    "beacon_activated": false,
     "hexes": [HexDTO],
     "findings": [FindingDTO],
     "structures": [StructureDTO],
@@ -223,7 +228,8 @@ Contributes player resources toward an `under_construction` faction structure in
     "player": PlayerProfile
   }
   ```
-* **Errors**: `400 invalid_structure_id | invalid_contribution | insufficient_resources`, `403 wrong_faction | home_required | outside_territory`, `404 structure_not_found`, `409 already_completed`
+* **Errors**: `400 invalid_structure_id | invalid_contribution | insufficient_resources`, `403 wrong_faction | home_required | outside_territory | too_far`, `404 structure_not_found`, `409 already_completed`
+*(Requires physical proximity `k <= 1` unless covered by Level 2+ Home Hut **Remote Logistics**.)*
 
 ---
 
@@ -235,6 +241,7 @@ Harvests stockpiled Food from an active Polder Farm (`kind == "farm"`) within `I
     "structure": StructureDTO,
     "food_harvested": 58,
     "steward_bonus_applied": true,
+    "relic_bonus_applied": false,
     "player": PlayerProfile
   }
   ```
@@ -262,6 +269,40 @@ Deposits player Food into the faction's shared Granary at any active faction str
 
 ---
 
+### `POST /api/v1/home/upgrade` *(Auth)*
+Upgrades the authenticated player's active Home Hut (`kind == "hut"`, `level` `1 -> 4`) when standing within `INTERACTION_RADIUS` (`k <= 1`). Deducts `Science` and consumes required unspent `finding_claims` (`consumed_for = 'home_upgrade'`), sets `build_radius = 12` at Level 3, and awards `+25 Era Score`.
+* **200 OK**:
+  ```json
+  {
+    "home_structure": StructureDTO,
+    "home_tier": HomeTierInfoDTO,
+    "era_score_gained": 25,
+    "available_relics": [RelicItemDTO],
+    "player": PlayerProfile
+  }
+  ```
+* **Errors**: `400 location_required | insufficient_resources | insufficient_relics`, `403 home_required | too_far`, `409 structure_not_active | max_home_level`
+
+---
+
+### `POST /api/v1/home/relics/slot` *(Auth)*
+Mounts an unconsumed `ancient_ruin` or `rare_relic` claim into Home Hut Relic Display Slot `1` (`Lv.3+`) or `2` (`Lv.4`) within `k <= 1` (swapping an occupied slot enforces a `24h` cooldown and releases the old claim back to `consumed_for = NULL`).
+* **Request**:
+  ```json
+  {"slot_index": 1, "finding_claim_id": "uuid"}
+  ```
+* **200 OK**:
+  ```json
+  {
+    "slotted_relics": [SlottedRelicDTO],
+    "available_relics": [RelicItemDTO],
+    "player": PlayerProfile
+  }
+  ```
+* **Errors**: `400 invalid_json | invalid_slot_index | invalid_claim_id | location_required | not_a_relic`, `403 home_required | slot_locked | too_far`, `404 relic_not_found`, `409 structure_not_active | relic_already_slotted | relic_unavailable`, `429 slot_swap_cooldown`
+
+---
+
 ## Stewardship & Share Fields (`StructureDTO`)
 Every `StructureDTO` returned by bootstrap, location updates, builds, contributions, and farm harvests includes:
 * `steward_id`, `steward_username`, `steward_score`: Highest `maintenance_score` (`wood + stone + food + (granary_food_fed * 1.5)`) on the structure (ties broken by earlier `updated_at`, then ascending `player_id`).
@@ -278,6 +319,8 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * `StructureContributed`
 * `StructureCompleted`
 * `StructureRegressed`
+* `HomeUpgraded`
+* `RelicSlotted`
 * `FarmHarvested`
 * `GranaryDeposited`
 * `FamineStarted`

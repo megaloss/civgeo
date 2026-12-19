@@ -87,6 +87,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Post("/structures/{id}/contribute", handleContributeStructure(deps.StructureService, deps.Logger))
 				r.Post("/structures/{id}/harvest", handleHarvestFarm(deps.StructureService, deps.Logger))
 				r.Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
+				r.Post("/home/upgrade", handleUpgradeHome(deps.StructureService, deps.Logger))
+				r.Post("/home/relics/slot", handleSlotRelic(deps.StructureService, deps.Logger))
 				r.Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))
 				r.Post("/account/reset", handleResetProgress(deps.WorldService, deps.Logger))
 			})

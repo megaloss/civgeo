@@ -16,12 +16,15 @@ import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.GameSettings
 import nl.yurick.civ.data.HexDto
+import nl.yurick.civ.data.HomeTierInfoDto
 import nl.yurick.civ.data.LocationRequest
 import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.RegionDto
+import nl.yurick.civ.data.RelicItemDto
 import nl.yurick.civ.data.SessionStore
+import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.location.AlertNotifier
@@ -48,6 +51,9 @@ data class GameUiState(
     val structuresById: Map<String, StructureDto> = emptyMap(),
     val territory: TerritoryDto = TerritoryDto(),
     val factionEconomy: FactionEconomyDto? = null,
+    val availableRelics: List<RelicItemDto> = emptyList(),
+    val slottedRelics: List<SlottedRelicDto> = emptyList(),
+    val homeTier: HomeTierInfoDto? = null,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     val currentH3: String? = null,
     val currentLat: Double? = null,
@@ -220,6 +226,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         structuresById = updatedStructs,
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
+                        availableRelics = boot.availableRelics,
+                        slottedRelics = boot.slottedRelics,
+                        homeTier = boot.homeTier,
                         selectedSheet = refreshedSheet,
                         currentH3 = boot.player.lastH3 ?: prev.currentH3,
                         currentLat = boot.player.lastLat ?: prev.currentLat,
@@ -333,6 +342,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 "Expedition 2 km milestone! (+10 Science, +20 Era Score)"
             res.milestonesUnlocked.contains("supply_cart_500m") ->
                 "Supply Cart arrived! (+5 Food, +5 Wood, +3 Stone)"
+            res.beaconActivated ->
+                "Wayfarer's Beacon! Shroud refreshed & +10% Era Score for 30m"
             res.newlyDiscoveredH3.isNotEmpty() ->
                 "Explored ${res.newlyDiscoveredH3.size} new hex(es)!"
             res.events.isNotEmpty() ->
@@ -345,7 +356,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             currentH3 = res.currentH3,
             currentLat = lat,
             currentLon = lon,
-            inRangeH3 = visibleHexIds,
+            inRangeH3 = res.inRangeH3.ifEmpty { visibleHexIds }.toSet(),
             hexesById = mergedHexes,
             findingsById = mergedFindings,
             structuresById = mergedStructures,
@@ -402,6 +413,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         bannerMessage = "Claimed ${res.title}! (+${res.eraScoreGained} Era Score)",
                     )
                 }
+                refreshBootstrap()
             } catch (err: ApiException) {
                 _state.update { prev ->
                     val cleanedFindings = if (err.code == "already_claimed") {
@@ -497,7 +509,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.harvestFarm(url, token, structureId)
-                val bonusTag = if (res.stewardBonusApplied) " (+20% Steward Bonus!)" else ""
+                val bonusTag = buildString {
+                    if (res.stewardBonusApplied) append(" (+20% Steward Bonus!)")
+                    if (res.relicBonusApplied) append(" (+Relic Buff!)")
+                }
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
@@ -526,6 +541,54 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         player = res.player,
                         factionEconomy = res.factionEconomy,
                         bannerMessage = "Deposited ${res.foodDeposited} Food to Granary! (+${res.eraScoreGained} Era Score)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun upgradeHome() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.upgradeHome(url, token)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.homeStructure.id to res.homeStructure),
+                        availableRelics = res.availableRelics,
+                        homeTier = res.homeTier,
+                        selectedSheet = SelectedSheet.Structure(res.homeStructure),
+                        bannerMessage = "Upgraded Home to Lv.${res.homeTier.level} ${res.homeTier.title}! (+${res.eraScoreGained} Era Score)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun slotRelic(slotIndex: Int, findingClaimId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.slotRelic(url, token, slotIndex, findingClaimId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        slottedRelics = res.slottedRelics,
+                        availableRelics = res.availableRelics,
+                        bannerMessage = "Mounted Relic into Display Slot #$slotIndex!",
                     )
                 }
                 refreshBootstrap()
@@ -633,6 +696,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         structuresById = boot.structures.associateBy { it.id },
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
+                        availableRelics = boot.availableRelics,
+                        slottedRelics = boot.slottedRelics,
+                        homeTier = boot.homeTier,
                         previewBuildKind = null,
                         selectedSheet = null,
                         nearbyPlayers = emptyList(),

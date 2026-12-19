@@ -476,6 +476,9 @@ fun WorldMapScreen(
             structuresOnHex = state.structuresById,
             territory = state.territory,
             factionEconomy = state.factionEconomy,
+            availableRelics = state.availableRelics,
+            slottedRelics = state.slottedRelics,
+            homeTier = state.homeTier,
             previewBuildKind = state.previewBuildKind,
             isBusy = state.isSyncing,
             onDismiss = viewModel::dismissSheet,
@@ -486,6 +489,8 @@ fun WorldMapScreen(
             onContributeStructure = viewModel::contributeToStructure,
             onHarvestFarm = viewModel::harvestFarm,
             onDepositFood = viewModel::depositFood,
+            onUpgradeHome = viewModel::upgradeHome,
+            onSlotRelic = viewModel::slotRelic,
         )
     }
 }
@@ -960,6 +965,25 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
         ),
+    )
+    style.addLayer(
+        CircleLayer("structures-beacon-ring-layer", SRC_STRUCTURES)
+            .withFilter(Expression.eq(Expression.get("is_beacon"), Expression.literal(true)))
+            .withProperties(
+                circleColor("#FFB300"),
+                circleOpacity(0.14f),
+                circleStrokeColor("#FFD54F"),
+                circleStrokeWidth(2.6f),
+                circleRadius(
+                    Expression.interpolate(
+                        Expression.exponential(1.5f),
+                        Expression.zoom(),
+                        Expression.stop(13.0, 14.0f),
+                        Expression.stop(16.0, 32.0f),
+                        Expression.stop(18.0, 52.0f),
+                    ),
+                ),
+            ),
     )
     style.addLayer(
         CircleLayer("structures-halo-layer", SRC_STRUCTURES).withProperties(

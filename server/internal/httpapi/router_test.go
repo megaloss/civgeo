@@ -84,6 +84,8 @@ func TestProtectedAccountRoutesRequireAuth(t *testing.T) {
 		"/api/v1/account/reset",
 		"/api/v1/structures/00000000-0000-0000-0000-000000000001/harvest",
 		"/api/v1/structures/00000000-0000-0000-0000-000000000001/deposit",
+		"/api/v1/home/upgrade",
+		"/api/v1/home/relics/slot",
 	} {
 		req := httptest.NewRequest(http.MethodPost, path, nil)
 		rec := httptest.NewRecorder()

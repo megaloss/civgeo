@@ -227,7 +227,8 @@ class GeoJsonBuilderTest {
             cost = Resources(wood = 15, stone = 5),
             progress = Resources(wood = 15, stone = 5),
             visionRadius = 5,
-            buildRadius = 8,
+            buildRadius = 12,
+            level = 4,
             connected = true,
             inTerritory = true,
             createdAt = "2026-12-13T10:00:00Z",
@@ -235,7 +236,8 @@ class GeoJsonBuilderTest {
         val hutJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(hut), mapOf(sampleHex.h3Index to sampleHex))
         val hutProps = Json.parseToJsonElement(hutJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
         assertEquals("struct_hut", hutProps["icon"]!!.jsonPrimitive.content)
-        assertEquals("Home Hut", hutProps["label"]!!.jsonPrimitive.content)
+        assertEquals("Citadel (Lv.4)", hutProps["label"]!!.jsonPrimitive.content)
+        assertTrue(hutProps["is_beacon"]!!.jsonPrimitive.boolean)
 
         val farm = StructureDto(
             id = "s-farm",

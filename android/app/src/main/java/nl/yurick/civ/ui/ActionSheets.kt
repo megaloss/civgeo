@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -19,14 +21,21 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
+import nl.yurick.civ.data.HomeTierInfoDto
 import nl.yurick.civ.data.PlayerProfile
+import nl.yurick.civ.data.RelicItemDto
 import nl.yurick.civ.data.Resources
+import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
@@ -41,6 +50,9 @@ fun ActionSheetHost(
     structuresOnHex: Map<String, StructureDto>,
     territory: TerritoryDto,
     factionEconomy: FactionEconomyDto?,
+    availableRelics: List<RelicItemDto>,
+    slottedRelics: List<SlottedRelicDto>,
+    homeTier: HomeTierInfoDto?,
     previewBuildKind: String?,
     isBusy: Boolean,
     onDismiss: () -> Unit,
@@ -51,6 +63,8 @@ fun ActionSheetHost(
     onContributeStructure: (String) -> Unit,
     onHarvestFarm: (String) -> Unit,
     onDepositFood: (String, Int) -> Unit,
+    onUpgradeHome: () -> Unit,
+    onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
 ) {
     if (sheet == null) return
 
@@ -58,6 +72,7 @@ fun ActionSheetHost(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -73,11 +88,16 @@ fun ActionSheetHost(
                     player = player,
                     territory = territory,
                     factionEconomy = factionEconomy,
+                    availableRelics = availableRelics,
+                    slottedRelics = slottedRelics,
+                    homeTier = homeTier,
                     isInRange = sheet.structure.h3Index in inRangeH3,
                     isBusy = isBusy,
                     onContribute = { onContributeStructure(sheet.structure.id) },
                     onHarvestFarm = { onHarvestFarm(sheet.structure.id) },
                     onDepositFood = { amt -> onDepositFood(sheet.structure.id, amt) },
+                    onUpgradeHome = onUpgradeHome,
+                    onSlotRelic = onSlotRelic,
                 )
                 is SelectedSheet.Hex -> HexSheetContent(
                     hex = sheet.hex,
@@ -132,14 +152,25 @@ private fun StructureSheetContent(
     player: PlayerProfile?,
     territory: TerritoryDto,
     factionEconomy: FactionEconomyDto?,
+    availableRelics: List<RelicItemDto>,
+    slottedRelics: List<SlottedRelicDto>,
+    homeTier: HomeTierInfoDto?,
     isInRange: Boolean,
     isBusy: Boolean,
     onContribute: () -> Unit,
     onHarvestFarm: () -> Unit,
     onDepositFood: (Int) -> Unit,
+    onUpgradeHome: () -> Unit,
+    onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
 ) {
+    val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
     val displayName = when (structure.kind) {
-        "hut" -> "Home Hut"
+        "hut" -> when {
+            structure.level >= 4 -> "Citadel (Lv.4)"
+            structure.level == 3 -> "Lodge (Lv.3)"
+            structure.level == 2 -> "Homestead (Lv.2)"
+            else -> "Home Hut (Lv.1)"
+        }
         "farm" -> "Polder Farm"
         else -> structure.kind.replaceFirstChar { it.uppercase() }
     }
@@ -154,7 +185,14 @@ private fun StructureSheetContent(
     )
     if (structure.status == "active") {
         val connectionLabel = when {
-            structure.kind == "hut" -> "Home anchor • Grants 5-hex vision & 8-hex territory"
+            structure.kind == "hut" && structure.level >= 4 ->
+                "Citadel • 5-hex vision, ${structure.buildRadius}-hex build reach & Wayfarer's Beacon"
+            structure.kind == "hut" && structure.level == 3 ->
+                "Lodge • 5-hex vision, ${structure.buildRadius}-hex build reach & Relic Slot #1"
+            structure.kind == "hut" && structure.level == 2 ->
+                "Homestead • +25% Neighborhood Stride & Remote Logistics (${structure.buildRadius}-hex)"
+            structure.kind == "hut" ->
+                "Home anchor • Grants 5-hex vision & ${structure.buildRadius}-hex territory"
             structure.connected -> "Connected to Home • Territory & vision perks active"
             else -> "Orphaned • Reconnect to Home to restore perks"
         }
@@ -250,6 +288,127 @@ private fun StructureSheetContent(
         }
     }
 
+    if (isOwnHome && structure.status == "active" && player != null) {
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        Text(
+            text = "Upgrade HQ",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        val tier = homeTier
+        val rareOwned = availableRelics.count { it.kind == "rare_relic" }
+        val totalRelicsOwned = availableRelics.size
+        Text(
+            text = "Available Relics: $totalRelicsOwned ($rareOwned rare)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+        )
+        val nextLevel = tier?.nextLevel
+        if (nextLevel == null) {
+            Text(
+                text = "Citadel (Lv.4) max tier reached — both Relic Display Slots and Wayfarer's Beacon unlocked.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else {
+            val hasSci = player.resources.science >= tier.nextScienceCost
+            val hasRelics = totalRelicsOwned >= tier.nextRelicCount && rareOwned >= tier.nextMinRareRelics
+            val rareNote = if (tier.nextMinRareRelics > 0) " (min ${tier.nextMinRareRelics} rare)" else ""
+            Text(
+                text = "Next: Lv.$nextLevel ${tier.nextTitle} • Cost: ${tier.nextScienceCost} Science + ${tier.nextRelicCount} Relic(s)$rareNote",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val upgradeLabel = when {
+                !isInRange -> "Walk closer (k <= 1) to Upgrade HQ"
+                !hasSci -> "Need ${tier.nextScienceCost} Science"
+                !hasRelics -> "Need ${tier.nextRelicCount} Relic(s)$rareNote"
+                else -> "Upgrade to ${tier.nextTitle} (+25 Era)"
+            }
+            Button(
+                onClick = onUpgradeHome,
+                enabled = !isBusy && isInRange && hasSci && hasRelics,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(upgradeLabel)
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        Text(
+            text = "Relic Display Slots",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        var pickingSlot by remember(structure.id, slottedRelics) { mutableStateOf<Int?>(null) }
+        for (slotIdx in listOf(1, 2)) {
+            val unlockLevel = if (slotIdx == 1) 3 else 4
+            val unlocked = structure.level >= unlockLevel
+            val mounted = slottedRelics.firstOrNull { it.slotIndex == slotIdx }
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (mounted != null) {
+                            "Slot #$slotIdx: ${mounted.relicTitle} (${mounted.buffName})"
+                        } else if (unlocked) {
+                            "Slot #$slotIdx: Empty"
+                        } else {
+                            "Slot #$slotIdx: Locked (Unlocks at Lv.$unlockLevel)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (mounted != null) {
+                        Text(
+                            text = mounted.buffDescription,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    if (unlocked) {
+                        OutlinedButton(
+                            onClick = { pickingSlot = if (pickingSlot == slotIdx) null else slotIdx },
+                            enabled = !isBusy && isInRange && availableRelics.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                when {
+                                    !isInRange -> "Walk to Home (k <= 1) to manage slot"
+                                    availableRelics.isEmpty() -> "No unconsumed Relics available"
+                                    pickingSlot == slotIdx -> "Hide Relic Picker"
+                                    mounted != null -> "Swap Relic (24h cooldown)"
+                                    else -> "Choose Relic to Mount"
+                                },
+                            )
+                        }
+                        if (pickingSlot == slotIdx && isInRange) {
+                            for (relic in availableRelics) {
+                                Button(
+                                    onClick = {
+                                        pickingSlot = null
+                                        onSlotRelic(slotIdx, relic.claimId)
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    val tag = if (relic.kind == "rare_relic") "RARE" else "Ruin"
+                                    Text("[$tag] ${relic.title} — ${relic.buffName}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (structure.status == "active" && factionEconomy != null && player != null) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
@@ -313,15 +472,20 @@ private fun StructureSheetContent(
     if (structure.status == "under_construction" && player != null) {
         val offer = player.resources.clampToRemaining(structure.cost, structure.progress)
         val inTerritory = territory.hasHome && structure.inTerritory
+        val remoteLogistics = player.homeLevel >= 2 && structure.inHomeRange
+        val canReach = isInRange || remoteLogistics
         val buttonLabel = when {
             !territory.hasHome -> "Build your Home Hut first"
             !structure.inTerritory -> "Outside your territory"
-            offer.hasPositive() -> "Contribute (${formatResources(offer)})"
+            !canReach -> "Walk closer (k <= 1) or upgrade Home to Lv.2"
+            offer.hasPositive() ->
+                if (!isInRange && remoteLogistics) "Remote Contribute (${formatResources(offer)})"
+                else "Contribute (${formatResources(offer)})"
             else -> "Need more Wood / Stone / Food"
         }
         Button(
             onClick = onContribute,
-            enabled = !isBusy && inTerritory && offer.hasPositive(),
+            enabled = !isBusy && inTerritory && canReach && offer.hasPositive(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(buttonLabel)

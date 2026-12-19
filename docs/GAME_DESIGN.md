@@ -171,7 +171,7 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 | **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to a **`120 Food` silo cap** (~60h); walk to `k <= 1` to harvest |
 
 ### Co-Op Contributions & Completion
-* Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources.
+* Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**).
 * The server locks the `structures` row and `players` row (`FOR UPDATE`), **clamps** the player's offered resources to only what remains needed (`cost - progress`), deducts from the player, and records an entry in `structure_contributions`.
 * When `progress >= cost`, status transitions to **`active`**, awarding **`+25 Era Score`** and unlocking the structure's connected vision and build-extension radius (and initializing production on Polder Farms).
 
@@ -190,7 +190,25 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
   * **+20% Harvest Bonus** (rounded up, min `+1`, non-stacking): Earned when harvesting fixed resource nodes or Polder Farms inside any active Home-connected structure's `vision_radius` where you are Steward.
   * **50% Steward Science Cut**: Earned hourly from Citizens residing inside connected structures where you are Steward (suspended on orphaned structures).
 * **30-Day Inactivity Regression**: A daily sweep deducts **`50%` (rounded up)** of lapsed players' (`last_location_at < now - 30 days`) shares on non-`hut` structures. If remaining `progress < cost`, the structure regresses to `under_construction` (clearing `completed_at` and pausing Farm production) and disconnected downstream structures become orphaned.
-* **Account Reset Share Withdrawal**: `POST /api/v1/account/reset` withdraws `100%` of the resetting player's non-`hut` shares from shared structures (regressing any structure that falls below `cost`, deleting a solo-owned structure only when `reset_structures = true` and no other player holds shares) while always clearing their personal Home Hut.
+* **Account Reset Share Withdrawal**: `POST /api/v1/account/reset` withdraws `100%` of the resetting player's non-`hut` shares from shared structures (regressing any structure that falls below `cost`, deleting a solo-owned structure only when `reset_structures = true` and no other player holds shares) while always clearing their personal Home Hut and slotted Relics.
+
+### Home Hut Upgrades & Relic Slotting
+Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers powered by **Science** and collected **Relics** (`ancient_ruin` and `rare_relic`):
+
+| Home Tier | Upgrade Cost (`k <= 1`) | Vision / Build Reach | Unlocked Perks & Relic Slots |
+| :--- | :--- | :---: | :--- |
+| **Level 1: Settler's Hut** | Base (`Wood 15, Stone 5`) | `k = 5` / `k = 8` | Starting personal anchor (`0` Relic slots) |
+| **Level 2: Homestead** | **`30 Science + 1 Relic`** (`+25 Era`) | `k = 5` / `k = 8` | **Neighborhood Stride** (`+25%` Supply Cart distance credit while walking inside Home `k = 5`) & **Remote Logistics** (contribute inside Home's `build_radius` without walking to `k <= 1`) |
+| **Level 3: Lodge** | **`75 Science + 2 Relics`** (`+25 Era`) | `k = 5` / **`k = 12`** | **Relic Display Slot #1** & **Extended Anchor** (`build_radius` rises from `8` to `12`) |
+| **Level 4: Citadel** | **`150 Science + 3 Relics`** *(min `1 rare_relic`, `+25 Era`)* | `k = 5` / `k = 12` | **Relic Display Slot #2** & **Wayfarer's Beacon** (teammates passing inside `k <= 5` refresh their 72h Shroud timer and gain **`+10%` Era Score** for `30 min`) |
+
+#### Relic Display Slots & Passive Buff Pool
+* Claimed `ancient_ruin` (`per_player`) and `rare_relic` (`exclusive`) findings stay available in `finding_claims` (`consumed_for IS NULL`) until spent on a Home upgrade or slotted at an unlocked Relic Display (`24h` swap cooldown releases the old claim back to available).
+* Buff assignment is deterministic from the relic's category/title (`rare_relic` grants stronger values):
+  * **Cartographer's Lens** *(historic/monument relics)*: Expands fog-clearing disk from `k = 1` to `k = 2` on `rare_relic`, or extends personal Shroud memory from `72h` to `120h` on `ancient_ruin`.
+  * **Polder Plowshare** *(park/nature/agricultural relics)*: Grants `+1` (`ancient_ruin`) or `+2` (`rare_relic`) bonus Food/Wood on fixed node and Farm harvests.
+  * **Canal Compass** *(water/bridge/infrastructure relics)*: Raises the cycling 50%-credit speed cap from `7.0 m/s` to `8.5 m/s` (`ancient_ruin`) or `9.25 m/s` (`rare_relic`).
+  * **Scholar's Astrolabe** *(civic/church/library relics)*: Grants `+1`/`+2` bonus Science on `civic_study` harvests and `+5`/`+8` bonus Science on `2 km Expedition` milestones.
 
 ---
 
