@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import nl.yurick.civ.BuildConfig
 import nl.yurick.civ.data.ApiException
 import nl.yurick.civ.data.AppVersionDto
@@ -67,6 +69,7 @@ data class GameUiState(
     val hasCenteredOnLiveGps: Boolean = false,
     val headingDeg: Float = 0f,
     val latestSeq: Long = 0L,
+    val tileRefreshNonce: Int = 0,
     val debugWalkMode: Boolean = false,
     val settings: GameSettings = GameSettings(),
     val showSettings: Boolean = false,
@@ -94,6 +97,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ExplorationBus.events.collect { sync ->
                 _state.update { prev ->
                     applyLocationSync(prev, sync.lat, sync.lon, sync.response)
+                }
+                if (sync.response.events.any { it.eventType == "FrontierExpanded" }) {
+                    refreshBootstrap()
                 }
             }
         }
@@ -314,6 +320,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { prev ->
                     applyLocationSync(prev, lat, lon, res)
                 }
+                if (res.events.any { it.eventType == "FrontierExpanded" }) {
+                    refreshBootstrap()
+                }
             } catch (err: Exception) {
                 _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
             }
@@ -337,13 +346,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mergedStructures = prev.structuresById.toMutableMap().apply {
             for (s in res.structures) put(s.id, s)
         }
+        val expandedEv = res.events.lastOrNull { it.eventType == "FrontierExpanded" }
+        val chartingEv = res.events.lastOrNull { it.eventType == "FrontierChartingStarted" }
+        val expandedDir = expandedEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val chartingDir = chartingEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val banner = when {
+            expandedEv != null ->
+                if (expandedDir != null) "New lands charted to the $expandedDir! (+50 Era Score)"
+                else "New lands charted beyond the frontier! (+50 Era Score)"
             res.milestonesUnlocked.contains("expedition_2km") ->
                 "Expedition 2 km milestone! (+10 Science, +20 Era Score)"
             res.milestonesUnlocked.contains("supply_cart_500m") ->
                 "Supply Cart arrived! (+5 Food, +5 Wood, +3 Stone)"
             res.beaconActivated ->
                 "Wayfarer's Beacon! Shroud refreshed & +10% Era Score for 30m"
+            chartingEv != null ->
+                if (chartingDir != null) "Charting new lands to the $chartingDir..."
+                else "Charting new lands beyond the frontier..."
             res.newlyDiscoveredH3.isNotEmpty() ->
                 "Explored ${res.newlyDiscoveredH3.size} new hex(es)!"
             res.events.isNotEmpty() ->
@@ -364,6 +383,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             factionEconomy = res.factionEconomy ?: prev.factionEconomy,
             nearbyPlayers = res.nearbyPlayers,
             latestSeq = maxOf(prev.latestSeq, res.latestSeq),
+            tileRefreshNonce = if (expandedEv != null) prev.tileRefreshNonce + 1 else prev.tileRefreshNonce,
             bannerMessage = banner,
         )
     }

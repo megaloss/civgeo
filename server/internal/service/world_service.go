@@ -262,7 +262,8 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
 		           THEN hh.last_harvested_at + interval '6 hours'
 		           ELSE NULL
-		       END AS next_harvest_at
+		       END AS next_harvest_at,
+		       h.is_frontier
 		FROM hexes h
 		LEFT JOIN hex_discoveries d ON d.h3_index = h.h3_index AND d.player_id = $1
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
@@ -846,7 +847,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
 		           THEN hh.last_harvested_at + interval '6 hours'
 		           ELSE NULL
-		       END AS next_harvest_at
+		       END AS next_harvest_at,
+		       h.is_frontier
 		FROM hexes h
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $2
 		WHERE h.h3_index = ANY($1)

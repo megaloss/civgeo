@@ -483,11 +483,23 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	}
 	st = updatedSlice[0]
 
+	var frontierEv *eventbus.Event
+	if completed {
+		var fErr error
+		frontierEv, fErr = maybeEnqueueFrontierExpansion(ctx, tx, st, parentH3, playerID, username)
+		if fErr != nil {
+			return ContributeResponse{}, fErr
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return ContributeResponse{}, fmt.Errorf("commit contribute tx: %w", err)
 	}
 
 	s.bus.Publish(ctx, ev)
+	if frontierEv != nil {
+		s.bus.Publish(ctx, *frontierEv)
+	}
 
 	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {

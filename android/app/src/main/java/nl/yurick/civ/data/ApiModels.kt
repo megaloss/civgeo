@@ -72,6 +72,7 @@ data class HexDto(
     @SerialName("first_discovered_by") val firstDiscoveredBy: String? = null,
     val visibility: String = "active",
     @SerialName("in_territory") val inTerritory: Boolean = false,
+    @SerialName("is_frontier") val isFrontier: Boolean = false,
     @SerialName("next_harvest_at") val nextHarvestAt: String? = null,
     val center: LatLngDto,
     val boundary: List<LatLngDto> = emptyList(),

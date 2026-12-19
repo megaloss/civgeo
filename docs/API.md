@@ -107,7 +107,7 @@ Resets the authenticated player's personal discoveries, harvests, finding claims
 ---
 
 ### `GET /api/v1/world/bootstrap` *(Auth)*
-Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, and `next_harvest_at`, claimable findings within `"active"` hexes, faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `home_tier`, and `latest_seq`.
+Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, `is_frontier`, and `next_harvest_at`, claimable findings within `"active"` hexes, faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `home_tier`, and `latest_seq`.
 * **200 OK**:
   ```json
   {
@@ -318,6 +318,8 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * `StructureStarted`
 * `StructureContributed`
 * `StructureCompleted`
+* `FrontierChartingStarted`
+* `FrontierExpanded`
 * `StructureRegressed`
 * `HomeUpgraded`
 * `RelicSlotted`

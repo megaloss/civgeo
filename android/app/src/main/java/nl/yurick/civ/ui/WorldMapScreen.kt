@@ -297,6 +297,19 @@ fun WorldMapScreen(
         }
     }
 
+    LaunchedEffect(mapRef, state.tileRefreshNonce) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (state.tileRefreshNonce <= 0) return@LaunchedEffect
+        val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
+        val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
+            .replace("?v=minish4", "?v=minish4&r=${state.tileRefreshNonce}")
+            .replace("__TILE_BASE_URL__", tileBase)
+        map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
+            initLayers(context, style, latestState, tileBase)
+            mapStyleReady = style
+        }
+    }
+
     LaunchedEffect(
         mapStyleReady,
         state.regions,
@@ -312,6 +325,19 @@ fun WorldMapScreen(
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
         syncWorldSources(style, state)
+    }
+
+    LaunchedEffect(mapRef, state.tileRefreshNonce) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (state.tileRefreshNonce <= 0) return@LaunchedEffect
+        val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
+        val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
+            .replace("?v=minish4", "?v=minish4&r=${state.tileRefreshNonce}")
+            .replace("__TILE_BASE_URL__", tileBase)
+        map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
+            initLayers(context, style, latestState, tileBase)
+            mapStyleReady = style
+        }
     }
 
     LaunchedEffect(
@@ -883,6 +909,16 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineWidth(1.0f),
             lineOpacity(0.24f),
         ),
+    )
+    style.addLayer(
+        LineLayer("hex-frontier-outline", SRC_HEXES)
+            .withFilter(Expression.eq(Expression.get("is_frontier"), Expression.literal(true)))
+            .withProperties(
+                lineColor("#26A69A"),
+                lineWidth(2.4f),
+                lineDasharray(arrayOf(3.0f, 2.0f)),
+                lineOpacity(0.88f),
+            ),
     )
     style.addLayer(
         LineLayer("hex-inrange-outline", SRC_HEXES)

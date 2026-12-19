@@ -4,9 +4,9 @@ Stateless HTTP/JSON game server built with Go 1.23, `chi/v5`, `pgx/v5`, and `ube
 
 ## Package Layout
 
-* `cmd/api/main.go` — Configuration loading, PostgreSQL connection & automatic migration execution, `InMemoryBus` wiring, 5-minute background `EconomyService.RunTicker`, and graceful HTTP shutdown.
+* `cmd/api/main.go` — Configuration loading, PostgreSQL connection, automatic migrations, `EnsureFrontierFlagsPopulated` rim backfill, `InMemoryBus` wiring, 5-minute background `EconomyService.RunTicker`, and graceful HTTP shutdown.
 * `internal/config/` — Reads `DATABASE_URL`, `JWT_SECRET`, `PORT`, `DEV_MODE`, `VISION_RADIUS`, `INTERACTION_RADIUS`, `MAX_ACCURACY_M`, `MAX_SPEED_MPS`, `APK_FILE_PATH`, `TILES_DIR`, and `BUILD_RADIUS_{HUT,FARM,WATCHTOWER,OUTPOST,MONUMENT}`.
-* `internal/db/` — `pgxpool` setup and `//go:embed migrations/*.sql` startup migration runner tracked in `schema_migrations` (`001`–`009`).
+* `internal/db/` — `pgxpool` setup and `//go:embed migrations/*.sql` startup migration runner tracked in `schema_migrations` (`001`–`010`).
 * `internal/domain/` — Shared DTOs (`FactionEconomyDTO`, `TerritoryDTO`, `TerritoryZoneDTO`, `StructureDTO`, `StructureShareDTO`, `RelicItemDTO`, `SlottedRelicDTO`, `HomeTierInfoDTO`, `PlayerProfile`), `Resources` inventory arithmetic/clamping, and `StructureBlueprints`.
 * `internal/geo/` — H3 Resolution 10 / 7 wrappers (`LatLngToCell`, `ParentCell`, `GridDisk`, `GridDistance`, `CellBoundary`, `HaversineMeters`).
 * `internal/eventbus/` — `Bus` interface and thread-safe `InMemoryBus` with per-subscriber error isolation.
@@ -15,6 +15,7 @@ Stateless HTTP/JSON game server built with Go 1.23, `chi/v5`, `pgx/v5`, and `ube
   * `auth_service.go` — Registration (auto-joining `'settlers'`), login, and `ChangePassword`.
   * `shares.go` — `structure_shares` maintenance scoring (`wood + stone + food + (granary_food_fed * 1.5)`), Steward designation, `+20%` Steward harvest bonus helpers, `50%` Steward Citizen Science split across covering hexes, inactive-first Famine share deduction, and 30-day `50%` share regression math.
   * `home.go` — 4-tier Home Hut upgrades (`UpgradeHome`), Relic Display Slotting (`SlotRelic` with 24h swap cooldown), deterministic Relic buff derivation (`DeriveRelicBuff`), and active buff / Wayfarer's Beacon Era multiplier helpers.
+  * `frontier.go` — Frontier edge (`GridDisk(cell, 3)`) directional bbox calculation (`ComputeFrontierExpansion`), startup `EnsureFrontierFlagsPopulated`, overlap deduplication, and `map_expansion_jobs` enqueueing on completed Watchtowers/Outposts.
   * `territory.go` — Pure BFS connected-territory evaluator (`EvaluatePlayerTerritory`) + PostGIS `ST_Union` polygon loader (`loadPlayerTerritory`, driven by positive `structure_shares` stakes).
   * `economy_service.go` — Territory Population calculation (`max(1, floor(unique_active_vision_hexes / 12))`), Granary capacity/upkeep (`0.15 Food/Citizen/hr`), hourly Citizen Science/Era output distribution (with `50%` Steward cuts), 48h Famine grace + inactive-first frontier decay, and daily 30-day inactivity regression (`StructureRegressed`).
   * `world_service.go` — `Bootstrap` & `UpdateLocation` returning `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `home_tier`, and Steward/share metadata, custom Shroud memory + Level 2 Neighborhood Stride + Level 4 Wayfarer's Beacon, `HarvestHex` (with Steward & Relic bonuses), and share/relic-safe `ResetPlayerProgress`.

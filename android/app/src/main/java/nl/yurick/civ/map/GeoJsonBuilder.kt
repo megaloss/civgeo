@@ -186,6 +186,7 @@ object GeoJsonBuilder {
                             put("has_owner", hex.ownerFactionId != null)
                             put("in_territory", hex.inTerritory)
                             put("outside_territory", hasHome && !hex.inTerritory)
+                            put("is_frontier", hex.isFrontier)
                         },
                     ),
                 )

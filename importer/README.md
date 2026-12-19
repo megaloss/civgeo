@@ -46,7 +46,14 @@ docker compose --profile tools run --rm --entrypoint python osm-importer -m impo
   --out-dir /app/tiles \
   --min-zoom 11 \
   --max-zoom 17
+
+# Run continuous frontier map expansion worker (polled every 30s in docker-compose.yml)
+docker compose up -d --build expansion-worker
 ```
+
+## Dynamic Frontier Worker (`importer/worker.py`)
+
+Polls `map_expansion_jobs` under PostgreSQL advisory lock (`pg_try_advisory_lock`), extracts the adjacent ~2×2 km sector from cached `zuid-holland-latest.osm.pbf`, appends new hexes/findings (`expand_region_bounds=True` via `LEAST`/`GREATEST`), renders Minish Cap XYZ tiles (`merge_places=True`), recomputes `hexes.is_frontier`, awards `+50 Era Score` to triggering structure contributors, and emits `FrontierExpanded` into `region_events`.
 
 ## Custom Minish Cap Tile Renderer (`importer/tiles.py`)
 

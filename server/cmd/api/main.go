@@ -40,6 +40,10 @@ func main() {
 		logger.Error("database migration failed", "err", err)
 		os.Exit(1)
 	}
+	if err := service.EnsureFrontierFlagsPopulated(ctx, pool); err != nil {
+		logger.Error("frontier flag backfill failed", "err", err)
+		os.Exit(1)
+	}
 	logger.Info("database ready and migrations applied")
 
 	bus := eventbus.NewInMemoryBus(logger)

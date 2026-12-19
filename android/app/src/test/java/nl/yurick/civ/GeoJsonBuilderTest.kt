@@ -206,8 +206,8 @@ class GeoJsonBuilderTest {
 
     @Test
     fun territoryGeoJsonOrphanRingsAndHomeHutIconsWork() {
-        val inTerrHex = sampleHex.copy(inTerritory = true)
-        val outTerrHex = sampleHex.copy(h3Index = "8a1968b654d7fff", inTerritory = false)
+        val inTerrHex = sampleHex.copy(inTerritory = true, isFrontier = true)
+        val outTerrHex = sampleHex.copy(h3Index = "8a1968b654d7fff", inTerritory = false, isFrontier = false)
         val hexJson = GeoJsonBuilder.buildHexesGeoJson(
             listOf(inTerrHex, outTerrHex),
             currentH3 = inTerrHex.h3Index,
@@ -215,7 +215,9 @@ class GeoJsonBuilderTest {
         )
         val hexFeatures = Json.parseToJsonElement(hexJson).jsonObject["features"]!!.jsonArray
         assertFalse(hexFeatures[0].jsonObject["properties"]!!.jsonObject["outside_territory"]!!.jsonPrimitive.boolean)
+        assertTrue(hexFeatures[0].jsonObject["properties"]!!.jsonObject["is_frontier"]!!.jsonPrimitive.boolean)
         assertTrue(hexFeatures[1].jsonObject["properties"]!!.jsonObject["outside_territory"]!!.jsonPrimitive.boolean)
+        assertFalse(hexFeatures[1].jsonObject["properties"]!!.jsonObject["is_frontier"]!!.jsonPrimitive.boolean)
 
         val hut = StructureDto(
             id = "s-home",

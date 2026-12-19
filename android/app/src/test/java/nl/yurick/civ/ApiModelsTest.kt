@@ -59,6 +59,7 @@ class ApiModelsTest {
                 "resource_node": "tree_oak",
                 "visibility": "shrouded",
                 "in_territory": true,
+                "is_frontier": true,
                 "next_harvest_at": "2099-01-01T00:00:00Z",
                 "center": {"lat": 52.016, "lon": 4.383},
                 "boundary": []
@@ -169,6 +170,7 @@ class ApiModelsTest {
         assertEquals(listOf("8a1968b654c7fff"), boot.inRangeH3)
         assertEquals("shrouded", boot.discoveredHexes.first().visibility)
         assertTrue(boot.discoveredHexes.first().inTerritory)
+        assertTrue(boot.discoveredHexes.first().isFrontier)
         assertEquals("tree_oak", boot.discoveredHexes.first().resourceNode)
         assertEquals(true, boot.discoveredHexes.first().isHarvestable)
         assertEquals(true, boot.discoveredHexes.first().isHarvestOnCooldown(1_797_100_000_000L))

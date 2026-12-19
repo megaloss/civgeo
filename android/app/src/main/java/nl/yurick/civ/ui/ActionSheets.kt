@@ -513,9 +513,19 @@ private fun HexSheetContent(
         fontWeight = FontWeight.Bold,
     )
     Text(
-        text = "H3: ${hex.h3Index} • ${hex.visibility}" + if (territory.hasHome && hex.inTerritory) " • In territory" else "",
+        text = "H3: ${hex.h3Index} • ${hex.visibility}" +
+            (if (territory.hasHome && hex.inTerritory) " • In territory" else "") +
+            (if (hex.isFrontier) " • Frontier Edge" else ""),
         style = MaterialTheme.typography.bodySmall,
     )
+    if (hex.isFrontier) {
+        Text(
+            text = "Frontier Edge — Complete a Watchtower or Outpost here to chart new lands.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 
     val node = hex.resourceNode
     if (!node.isNullOrBlank()) {

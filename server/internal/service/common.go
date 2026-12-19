@@ -100,7 +100,7 @@ func scanHexRows(rows pgx.Rows) ([]domain.HexDTO, error) {
 		if err := rows.Scan(
 			&h.H3Index, &h.ParentH3, &h.RegionID, &h.TerrainType, &yieldsRaw,
 			&h.ResourceNode, &h.OwnerFactionID, &h.FirstDiscoveredBy, &h.Center.Lat, &h.Center.Lon,
-			&h.Visibility, &h.NextHarvestAt,
+			&h.Visibility, &h.NextHarvestAt, &h.IsFrontier,
 		); err != nil {
 			return nil, err
 		}

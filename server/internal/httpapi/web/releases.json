@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.5.0",
+    "build": 7,
+    "date": "2026-12-19",
+    "title": "Frontier-Triggered Dynamic Map Expansion",
+    "highlights": [
+      "Outer-rim hexes within 3 hexes of unexplored bounds now show a dashed teal Frontier Edge outline.",
+      "Completing a Watchtower or Outpost on a Frontier Edge hex automatically queues an OSM + Minish Cap tile expansion for the adjacent ~2x2 km sector.",
+      "Background importer worker expands playable hexes and Minish tiles live from Zuid-Holland OSM data, grants +50 Era Score to contributors, and broadcasts FrontierExpanded to refresh clients automatically."
+    ]
+  },
+  {
     "version": "0.4.0",
     "build": 6,
     "date": "2026-12-19",

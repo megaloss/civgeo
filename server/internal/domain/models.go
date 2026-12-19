@@ -164,6 +164,7 @@ type HexDTO struct {
 	FirstDiscoveredBy *string    `json:"first_discovered_by,omitempty"`
 	Visibility        string     `json:"visibility"`
 	InTerritory       bool       `json:"in_territory"`
+	IsFrontier        bool       `json:"is_frontier,omitempty"`
 	NextHarvestAt     *time.Time `json:"next_harvest_at,omitempty"`
 	Center            LatLng     `json:"center"`
 	Boundary          []LatLng   `json:"boundary"`

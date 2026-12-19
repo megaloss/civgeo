@@ -49,5 +49,22 @@ services:
       - ./importer/cache:/app/cache
       - ./tiles:/app/tiles
 
+  expansion-worker:
+    build:
+      context: ./importer
+    entrypoint: ["python", "-m", "importer.worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+      PBF_FILE: /app/cache/zuid-holland-latest.osm.pbf
+      TILES_DIR: /app/tiles
+      POLL_INTERVAL_SECONDS: "30"
+    volumes:
+      - ./importer/cache:/app/cache
+      - ./tiles:/app/tiles
+    restart: unless-stopped
+
 volumes:
   pgdata:

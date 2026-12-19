@@ -884,16 +884,36 @@ def render_tile(
     return cropped.quantize(colors=128, method=Image.Quantize.FASTOCTREE)
 
 
-def write_places_geojson(places: list[dict[str, Any]], out_path: Path) -> None:
-    features = [
-        {
-            "type": "Feature",
-            "geometry": {"type": "Point", "coordinates": [p["lon"], p["lat"]]},
-            "properties": {"name": p["name"], "class": p["class"]},
-        }
-        for p in places
-    ]
-    payload = {"type": "FeatureCollection", "features": features}
+def write_places_geojson(places: list[dict[str, Any]], out_path: Path, merge_existing: bool = False) -> None:
+    merged: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    if merge_existing and out_path.exists():
+        try:
+            existing = json.loads(out_path.read_text(encoding="utf-8"))
+            for feat in existing.get("features", []):
+                props = feat.get("properties") or {}
+                name = str(props.get("name", ""))
+                cls = str(props.get("class", ""))
+                key = (name, cls)
+                if name and key not in seen:
+                    seen.add(key)
+                    merged.append(feat)
+        except Exception:
+            pass
+
+    for p in places:
+        key = (str(p["name"]), str(p["class"]))
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [p["lon"], p["lat"]]},
+                "properties": {"name": p["name"], "class": p["class"]},
+            }
+        )
+    payload = {"type": "FeatureCollection", "features": merged}
     out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
 
 
@@ -927,6 +947,7 @@ def generate_tiles_for_region(
     min_zoom: int = 11,
     max_zoom: int = 17,
     workers: int | None = None,
+    merge_places: bool = False,
 ) -> dict[str, int]:
     """Extract padded region OSM layers and render all Minish Cap XYZ tiles."""
     t0 = time.monotonic()
@@ -952,7 +973,7 @@ def generate_tiles_for_region(
     layers = load_map_layers(clipped_pbf)
     clipped_pbf.unlink(missing_ok=True)
 
-    write_places_geojson(layers.places, out_dir / "places.geojson")
+    write_places_geojson(layers.places, out_dir / "places.geojson", merge_existing=merge_places)
 
     tasks: list[tuple[int, int, int]] = []
     for z in range(min_zoom, max_zoom + 1):
@@ -975,6 +996,11 @@ def generate_tiles_for_region(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render custom Minish Cap XYZ PNG tiles from OSM PBF.")
     parser.add_argument("--region", default="pijnacker-delft", help="Preset region ID")
+    parser.add_argument("--min-lat", type=float, help="Override bounding box min latitude")
+    parser.add_argument("--max-lat", type=float, help="Override bounding box max latitude")
+    parser.add_argument("--min-lon", type=float, help="Override bounding box min longitude")
+    parser.add_argument("--max-lon", type=float, help="Override bounding box max longitude")
+    parser.add_argument("--merge-places", action="store_true", help="Merge into existing places.geojson")
     parser.add_argument("--pbf-file", required=True, help="Path to source .osm.pbf file")
     parser.add_argument("--out-dir", required=True, help="Output directory for XYZ PNG tiles")
     parser.add_argument("--min-zoom", type=int, default=11)
@@ -982,7 +1008,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args(argv)
 
-    region = REGIONS[args.region]
+    base = REGIONS[args.region]
+    region = RegionConfig(
+        id=base.id,
+        name=base.name,
+        min_lat=args.min_lat if args.min_lat is not None else base.min_lat,
+        max_lat=args.max_lat if args.max_lat is not None else base.max_lat,
+        min_lon=args.min_lon if args.min_lon is not None else base.min_lon,
+        max_lon=args.max_lon if args.max_lon is not None else base.max_lon,
+        h3_resolution=base.h3_resolution,
+        pbf_url=base.pbf_url,
+    )
     generate_tiles_for_region(
         pbf_file=Path(args.pbf_file),
         region=region,
@@ -990,6 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
         min_zoom=args.min_zoom,
         max_zoom=args.max_zoom,
         workers=args.workers,
+        merge_places=args.merge_places,
     )
     return 0
 

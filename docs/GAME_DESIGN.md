@@ -210,6 +210,11 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
   * **Canal Compass** *(water/bridge/infrastructure relics)*: Raises the cycling 50%-credit speed cap from `7.0 m/s` to `8.5 m/s` (`ancient_ruin`) or `9.25 m/s` (`rare_relic`).
   * **Scholar's Astrolabe** *(civic/church/library relics)*: Grants `+1`/`+2` bonus Science on `civic_study` harvests and `+5`/`+8` bonus Science on `2 km Expedition` milestones.
 
+### Frontier-Triggered Dynamic Map Expansion
+* **Frontier Rim (`hexes.is_frontier`)**: Any loaded H3 Res 10 hex whose `GridDisk(cell, 3)` (~350–400 m rim) contains at least one missing neighbor outside the loaded grid is flagged `is_frontier = TRUE`.
+* **Expansion Trigger**: Completing (`under_construction` → `active`) a **Watchtower** or **Outpost** on an `is_frontier` hex computes the average `(dLat, dLon)` vector pointing toward missing neighbors and queues a ~2×2 km sector import (`±0.009°` lat, `±0.0145°` lon) in `map_expansion_jobs` while emitting `FrontierChartingStarted` (skipping if an overlapping pending/running job already exists).
+* **Background Worker (`expansion-worker`)**: Polls under PostgreSQL advisory lock (`pg_try_advisory_lock`), clips the new sector from cached `zuid-holland-latest.osm.pbf`, appends non-existing H3 hexes and findings, widens `regions` bounds with `LEAST`/`GREATEST`, renders Minish Cap XYZ tiles (`z=11..17`) + merges `places.geojson`, recomputes `is_frontier` flags, awards **`+50 Era Score`** to the triggering structure's contributors, and emits `FrontierExpanded`.
+
 ---
 
 ## 9. Progression & Scoring Reference
@@ -227,6 +232,7 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | Place a structure blueprint | `0` (blueprint only) | `0` |
 | Contribute resources to structure | Deducts clamped `(Food / Wood / Stone)` | `0` |
 | Complete a co-op structure (or Home Hut) | — | **`+25`** |
+| Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + Minish tiles | **`+50`** |
 
 ---
 
@@ -241,6 +247,7 @@ The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?
 | **Minish Overworld Tiles (`minish-base`)** | `z=11..17` self-hosted PNGs + baked `tile_house_*` (`32px`), `tile_bldg_*` (`62px` + courtyard), greenery | Grasslands, polders, 4-pass sparkling canals, sandy roads, open town lawns & grand landmarks |
 | **Harvest Overlays (`resource-nodes-symbol`)** | `res_tree_{oak,pine}`, `res_rock_{boulder,quarry}`, `res_food_{wheat,berries,cow,fish}`, `res_science_study` | Fixed ~1-in-9 neighborhood nodes (hidden while hex is on 6h cooldown) |
 | **In-Range / Current Hex Outline** | `#E6B83A` (2.2px) / `#FFB300` (3.8px gold) | Reachable `k=1` interaction ring & occupied hex |
+| **Frontier Edge Outline (`hex-frontier-outline`)** | `#26A69A` dashed (`2.4px`) | Outer region boundary where Watchtower/Outpost completion expands the map |
 | **Corner Harvest Pip (`harvest-pip-symbol`)** | Zoom-scaled `res_harvest_ready` pip | In-range hex ready to harvest |
 | **Findings (`findings-halo-layer`, `findings-ring-layer`, `findings-symbol`)** | 3D elevated `find_rare_relic`, `find_ancient_ruin` pins & sunbeam-lit `find_resource_cache` over glowing halos + labels (`zoom >= 15.2`) | 3–5× sparser exclusive relics, ruins, and chests |
 | **Player Territory (`territory-*`, `hex-outside-territory-tint`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring | Controlled buildable territory vs. outer area, disconnected structures, and blueprint reach preview |
