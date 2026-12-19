@@ -1,0 +1,63 @@
+[
+  {
+    "version": "0.4.0",
+    "build": 6,
+    "date": "2026-12-19",
+    "title": "Home Hut Upgrades & Relic Slotting",
+    "highlights": [
+      "4-tier Home Hut upgrades (Settler's Hut, Homestead, Lodge, Citadel) powered by Science and claimed Ancient Ruins / Rare Relics (+25 Era Score per upgrade).",
+      "Level 2 Homestead unlocks Neighborhood Stride (+25% Supply Cart credit within k <= 5) and Remote Logistics (contribute anywhere inside Home build radius).",
+      "Level 3 Lodge extends Home build radius from k=8 to k=12 and opens Relic Display Slot #1; Level 4 Citadel opens Slot #2 and projects Wayfarer's Beacon (teammates within k <= 5 refresh their 72h shroud and gain +10% Era Score for 30 minutes).",
+      "Deterministic passive Relic buffs from claimed ruins and rare relics (Cartographer's Lens, Polder Plowshare, Canal Compass, Scholar's Astrolabe) with a 24h swap cooldown."
+    ]
+  },
+  {
+    "version": "0.3.2",
+    "build": 5,
+    "date": "2026-12-15",
+    "title": "Build Radius Rebalance & Web Landing Page",
+    "highlights": [
+      "Rebalanced co-op expansion radii to k=8 for Watchtowers and k=12 for Outposts (with live map placement preview alignment).",
+      "Launched the hand-painted Minish Cap web landing page with direct APK download and live version metadata."
+    ]
+  },
+  {
+    "version": "0.3.1",
+    "build": 4,
+    "date": "2026-12-15",
+    "title": "Persistent Signing Key for In-Place Updates",
+    "highlights": [
+      "Fixed in-place Android APK upgrades by persisting a consistent debug signing certificate across container builds (install cleanly over previous builds from 0.3.1 onward)."
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "build": 3,
+    "date": "2026-12-15",
+    "title": "Contribution Shares, Stewardship & Lapsed Decay",
+    "highlights": [
+      "Per-player maintenance equity tracking across wood, stone, food, and Granary Food feeding (1.5x weight) with Stewardship plaques on structures.",
+      "Active, connected Stewards earn +20% Harvest Yield inside structure vision and a 50% share of local Citizen Science.",
+      "Inactive-first Famine decay (>7 days) and daily 50% share regression after 30 days offline, plus share-safe account resets."
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "build": 2,
+    "date": "2026-12-15",
+    "title": "Faction Granary, Polder Farms & Update Checker",
+    "highlights": [
+      "Shared Faction Granary, Citizen upkeep, Polder Farms (+2.0 Food/hr, 120 Food cap), and 48-hour Famine grace buffer.",
+      "Custom Minish Cap adaptive launcher icon and automatic in-app update prompt."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "build": 1,
+    "date": "2026-12-13",
+    "title": "Initial Pijnacker-Delft Overworld Release",
+    "highlights": [
+      "Self-hosted Minish Cap raster overworld, 100% opaque painted Fog of War with 3-day shroud, fixed resource nodes, canal fishing luck, Home Hut connected territory, background GPS exploration mode, and Settings screen."
+    ]
+  }
+]

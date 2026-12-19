@@ -16,17 +16,40 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-//go:embed web/index.html web/assets/*.png
+//go:embed web/index.html web/releases.json web/assets/*.png
 var webFS embed.FS
 
 var landingTmpl = template.Must(template.ParseFS(webFS, "web/index.html"))
+var embeddedReleases = mustLoadReleases()
+
+type releaseNote struct {
+	Version    string   `json:"version"`
+	Build      int      `json:"build"`
+	Date       string   `json:"date"`
+	Title      string   `json:"title"`
+	Highlights []string `json:"highlights"`
+}
+
+func mustLoadReleases() []releaseNote {
+	raw, err := webFS.ReadFile("web/releases.json")
+	if err != nil {
+		panic(fmt.Errorf("read embedded releases.json: %w", err))
+	}
+	var notes []releaseNote
+	if err := json.Unmarshal(raw, &notes); err != nil {
+		panic(fmt.Errorf("parse embedded releases.json: %w", err))
+	}
+	return notes
+}
 
 type landingPageData struct {
-	HasAPK       bool
-	VersionCode  int
-	VersionName  string
-	APKSizeHuman string
-	UpdatedDate  string
+	HasAPK        bool
+	VersionCode   int
+	VersionName   string
+	APKSizeHuman  string
+	UpdatedDate   string
+	LatestRelease *releaseNote
+	OlderReleases []releaseNote
 }
 
 var (
@@ -93,6 +116,14 @@ func handleLandingPage(apkPath string) http.HandlerFunc {
 				VersionName:  ver.VersionName,
 				APKSizeHuman: formatBytes(ver.APKSizeBytes),
 				UpdatedDate:  updatedDate,
+			}
+		}
+
+		if len(embeddedReleases) > 0 {
+			latest := embeddedReleases[0]
+			data.LatestRelease = &latest
+			if len(embeddedReleases) > 1 {
+				data.OlderReleases = embeddedReleases[1:]
 			}
 		}
 

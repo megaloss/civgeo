@@ -160,7 +160,7 @@ func TestLandingPageAndAssets(t *testing.T) {
 		t.Fatalf("expected text/html content-type, got %q", ct)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"CivGeo", "/download/civgeo.apk", "v0.3.2", "Build 5"} {
+	for _, want := range []string{"CivGeo", "/download/civgeo.apk", "v0.3.2", "Build 5", "Release Notes", "v0.4.0", "Home Hut Upgrades"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected landing page HTML to contain %q", want)
 		}

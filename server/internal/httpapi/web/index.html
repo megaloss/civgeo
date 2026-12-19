@@ -363,6 +363,112 @@
       flex: 1 1 260px;
     }
 
+    .release-card {
+      padding: 20px;
+    }
+
+    .release-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      margin-bottom: 10px;
+    }
+
+    .release-version {
+      display: inline-block;
+      background: #FFF3D1;
+      color: #6B4C0E;
+      border: 1.5px solid var(--antique-gold);
+      border-radius: 999px;
+      padding: 3px 12px;
+      font-size: 0.85rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .release-latest-tag {
+      display: inline-block;
+      background: var(--forest-green);
+      color: #FFFFFF;
+      border: 1.5px solid var(--umber-outline);
+      border-radius: 999px;
+      padding: 2px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .release-date {
+      font-size: 0.86rem;
+      color: var(--umber-muted);
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .release-title {
+      margin: 0 0 8px;
+      font-size: 1.12rem;
+      color: var(--umber-ink);
+    }
+
+    .release-list {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--umber-muted);
+      font-size: 0.94rem;
+    }
+
+    .release-list li + li {
+      margin-top: 6px;
+    }
+
+    .release-history {
+      margin-top: 12px;
+      background: var(--canvas-card);
+      border: 2px solid var(--umber-border);
+      border-radius: 16px;
+      padding: 12px 18px;
+    }
+
+    .release-history summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--umber-ink);
+      list-style: none;
+    }
+
+    .release-history summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .release-history summary::before {
+      content: "+ ";
+      color: var(--forest-green);
+      font-weight: 800;
+    }
+
+    .release-history[open] summary::before {
+      content: "- ";
+    }
+
+    .older-release {
+      padding-top: 14px;
+      margin-top: 14px;
+      border-top: 1px dashed var(--umber-border);
+    }
+
+    .older-release h4 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+      color: var(--umber-ink);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
     footer {
       margin: 38px 0 28px;
       text-align: center;
@@ -410,7 +516,7 @@
           Download Android APK
         </a>
         <p class="version-meta">
-          v{{.VersionName}} &middot; Build {{.VersionCode}} &middot; {{.APKSizeHuman}} &middot; Updated {{.UpdatedDate}}
+          v{{.VersionName}} &middot; Build {{.VersionCode}} &middot; {{.APKSizeHuman}} &middot; Updated {{.UpdatedDate}} &middot; <a href="#release-notes" style="color: var(--umber-ink); font-weight: 700; text-decoration: none; border-bottom: 1px dashed var(--umber-border);">Release Notes</a>
         </p>
         {{else}}
         <span class="download-btn download-btn-disabled">Android APK Coming Soon</span>
@@ -479,7 +585,7 @@
           <img src="/assets/struct_farm.png" alt="Polder Farm">
         </div>
         <p class="showcase-note">
-          Home Hut (<strong>k=8</strong>), Watchtower (<strong>k=8</strong>), Outpost (<strong>k=12</strong>), Polder Farm (<strong>k=4</strong>), and Monument (<strong>k=25</strong>) chain together to form your faction's living frontier.
+          Home Hut (<strong>k=8</strong> to <strong>k=12</strong> at Lv.3), Watchtower (<strong>k=8</strong>), Outpost (<strong>k=12</strong>), Polder Farm (<strong>k=4</strong>), and Monument (<strong>k=25</strong>) chain together to form your faction's living frontier.
         </p>
       </div>
     </section>
@@ -507,8 +613,48 @@
       </div>
     </section>
 
+    {{if .LatestRelease}}
+    <section class="section" id="release-notes">
+      <h2 class="section-title">Release Notes</h2>
+      <article class="card release-card">
+        <div class="release-header">
+          <span class="release-version">v{{.LatestRelease.Version}} &middot; Build {{.LatestRelease.Build}}</span>
+          <span class="release-latest-tag">Latest</span>
+          <span class="release-date">{{.LatestRelease.Date}}</span>
+        </div>
+        <h3 class="release-title">{{.LatestRelease.Title}}</h3>
+        <ul class="release-list">
+          {{range .LatestRelease.Highlights}}
+          <li>{{.}}</li>
+          {{end}}
+        </ul>
+      </article>
+
+      {{if .OlderReleases}}
+      <details class="release-history">
+        <summary>Previous Releases ({{len .OlderReleases}})</summary>
+        {{range .OlderReleases}}
+        <article class="older-release">
+          <h4>
+            <span class="release-version">v{{.Version}} &middot; Build {{.Build}}</span>
+            <span>{{.Title}}</span>
+            <span class="release-date">{{.Date}}</span>
+          </h4>
+          <ul class="release-list">
+            {{range .Highlights}}
+            <li>{{.}}</li>
+            {{end}}
+          </ul>
+        </article>
+        {{end}}
+      </details>
+      {{end}}
+    </section>
+    {{end}}
+
     <footer>
       CivGeo &middot; Pijnacker–Delft Settlers &middot;
+      <a href="#release-notes">Release Notes</a> &middot;
       <a href="/api/v1/app/version">Version JSON</a> &middot;
       <a href="/healthz">Server Status</a>
     </footer>

@@ -20,7 +20,7 @@ Errors return a uniform JSON envelope:
 ## Endpoints
 
 ### `GET /` & `GET /assets/{file}`
-Public Minish Cap / "Acrylic on Primed Canvas" web landing page served by `civ-api` with a direct `/download/civgeo.apk` button, dynamic version metadata from `output-metadata.json`, and Android install guide.
+Public Minish Cap / "Acrylic on Primed Canvas" web landing page served by `civ-api` with a direct `/download/civgeo.apk` button, dynamic version metadata from `output-metadata.json`, embedded release notes (`web/releases.json`), and Android install guide.
 * **`GET /`**: Returns `text/html; charset=utf-8` (`Cache-Control: no-cache`).
 * **`GET /assets/{file}`**: Serves embedded PNG game sprites from `internal/httpapi/web/assets/` (`image/png`, `Cache-Control: public, max-age=86400`).
 
