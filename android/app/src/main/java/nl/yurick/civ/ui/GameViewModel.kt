@@ -70,7 +70,6 @@ data class GameUiState(
     val headingDeg: Float = 0f,
     val latestSeq: Long = 0L,
     val tileRefreshNonce: Int = 0,
-    val debugWalkMode: Boolean = false,
     val settings: GameSettings = GameSettings(),
     val showSettings: Boolean = false,
     val isSettingsBusy: Boolean = false,
@@ -218,6 +217,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val boot = api.bootstrap(url, token)
                 _state.update { prev ->
+                    val hexMap = boot.discoveredHexes.associateBy { it.h3Index }
+                    val activeFindings = boot.findings
+                        .filter { hexMap[it.h3Index]?.visibility == "active" }
+                        .associateBy { it.id }
                     val updatedStructs = boot.structures.associateBy { it.id }
                     val refreshedSheet = (prev.selectedSheet as? SelectedSheet.Structure)?.let { s ->
                         updatedStructs[s.structure.id]?.let { SelectedSheet.Structure(it) }
@@ -227,8 +230,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         player = boot.player,
                         regions = boot.regions,
                         inRangeH3 = boot.inRangeH3.toSet(),
-                        hexesById = boot.discoveredHexes.associateBy { it.h3Index },
-                        findingsById = boot.findings.associateBy { it.id },
+                        hexesById = hexMap,
+                        findingsById = activeFindings,
                         structuresById = updatedStructs,
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
@@ -340,8 +343,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
         val mergedFindings = prev.findingsById.toMutableMap().apply {
-            entries.removeAll { (_, f) -> f.h3Index in visibleHexIds }
-            for (f in res.findings) put(f.id, f)
+            entries.removeAll { (_, f) ->
+                f.h3Index in visibleHexIds || mergedHexes[f.h3Index]?.visibility != "active"
+            }
+            for (f in res.findings) {
+                if (mergedHexes[f.h3Index]?.visibility == "active") {
+                    put(f.id, f)
+                }
+            }
         }
         val mergedStructures = prev.structuresById.toMutableMap().apply {
             for (s in res.structures) put(s.id, s)
@@ -618,20 +627,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleDebugWalkMode() {
-        val next = !_state.value.debugWalkMode
-        val bgEnabled = _state.value.settings.backgroundTrackingEnabled
-        if (next) {
-            ExplorationForegroundService.stop(getApplication())
-        } else if (bgEnabled) {
-            ExplorationForegroundService.start(getApplication())
-        }
-        _state.update { prev ->
-            prev.copy(
-                debugWalkMode = next,
-                bannerMessage = if (next) "Walk Sim ON: tap map to walk" else "Walk Sim OFF: using GPS",
-            )
-        }
+    fun toggleHeadingUpCamera() {
+        val cur = _state.value.settings
+        updateSettings(cur.copy(headingUpCamera = !cur.headingUpCamera))
     }
 
     fun openSettings() {
@@ -645,7 +643,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(newSettings: GameSettings) {
         sessionStore.saveSettings(newSettings)
         _state.update { it.copy(settings = newSettings) }
-        if (newSettings.backgroundTrackingEnabled && !_state.value.debugWalkMode) {
+        if (newSettings.backgroundTrackingEnabled) {
             ExplorationForegroundService.start(getApplication())
         } else {
             ExplorationForegroundService.stop(getApplication())

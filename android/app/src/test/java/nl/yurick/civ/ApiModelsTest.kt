@@ -373,5 +373,14 @@ class ApiModelsTest {
         )
         assertEquals(1, slotted.slottedRelics.size)
         assertEquals(1, slotted.slottedRelics.first().slotIndex)
+        val nowMs = java.time.Instant.parse("2026-12-20T08:30:00Z").toEpochMilli()
+        assertEquals(30L, slotted.slottedRelics.first().remainingSwapCooldownMinutes(nowMs))
+        val afterMs = java.time.Instant.parse("2026-12-20T09:30:00Z").toEpochMilli()
+        assertEquals(0L, slotted.slottedRelics.first().remainingSwapCooldownMinutes(afterMs))
+
+        val beaconPlayer = slotted.player.copy(beaconBuffExpiresAt = "2026-12-20T08:50:00Z")
+        assertEquals(20L, beaconPlayer.remainingBeaconMinutes(nowMs))
+        assertEquals(0L, beaconPlayer.remainingBeaconMinutes(afterMs))
+        assertEquals(0L, slotted.player.remainingBeaconMinutes(nowMs))
     }
 }

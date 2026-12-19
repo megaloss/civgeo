@@ -178,8 +178,17 @@ class GeoJsonBuilderTest {
             lat = 52.012,
             lon = 4.360,
         )
-        val fJson = GeoJsonBuilder.buildFindingsGeoJson(listOf(finding))
-        val fProps = Json.parseToJsonElement(fJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
+        val hiddenShroudedFinding = finding.copy(
+            id = "f-shrouded",
+            h3Index = shroudedHex.h3Index,
+            title = "Hidden Shrouded Ruin",
+        )
+        val hexesMap = mapOf(sampleHex.h3Index to sampleHex, shroudedHex.h3Index to shroudedHex)
+        val fJson = GeoJsonBuilder.buildFindingsGeoJson(listOf(finding, hiddenShroudedFinding), hexesMap)
+        val fFeatures = Json.parseToJsonElement(fJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, fFeatures.size)
+        val fProps = fFeatures[0].jsonObject["properties"]!!.jsonObject
+        assertEquals("f-1", fProps["id"]!!.jsonPrimitive.content)
         assertEquals("find_rare_relic", fProps["icon"]!!.jsonPrimitive.content)
 
         val structure = StructureDto(
@@ -237,9 +246,14 @@ class GeoJsonBuilderTest {
         )
         val hutJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(hut), mapOf(sampleHex.h3Index to sampleHex))
         val hutProps = Json.parseToJsonElement(hutJson).jsonObject["features"]!!.jsonArray[0].jsonObject["properties"]!!.jsonObject
-        assertEquals("struct_hut", hutProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("struct_hut_lv4", hutProps["icon"]!!.jsonPrimitive.content)
         assertEquals("Citadel (Lv.4)", hutProps["label"]!!.jsonPrimitive.content)
         assertTrue(hutProps["is_beacon"]!!.jsonPrimitive.boolean)
+        assertEquals("struct_hut", GeoJsonBuilder.structureIcon("hut", "active", 1))
+        assertEquals("struct_hut_lv2", GeoJsonBuilder.structureIcon("hut", "active", 2))
+        assertEquals("struct_hut_lv3", GeoJsonBuilder.structureIcon("hut", "active", 3))
+        assertEquals("struct_hut_lv4", GeoJsonBuilder.structureIcon("hut", "active", 4))
+        assertEquals("struct_building", GeoJsonBuilder.structureIcon("hut", "under_construction", 4))
 
         val farm = StructureDto(
             id = "s-farm",

@@ -57,7 +57,7 @@ Each hex is assigned one terrain type based on the dominant intersecting OpenStr
 The Android client renders a **100% opaque** painted acrylic cloud/canvas Fog-of-War layer over unexplored regions, cutting out polygonal holes only where the player or their faction has vision:
 * **Unexplored (`100%` opaque)**: Completely hidden under the painted `fog_canvas` veil (`fillOpacity = 1.0`). No streets, terrain, findings, or structures are revealed until explored.
 * **Active Vision (`active`)**: Clear, vibrant map for hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by any **active** (completed) faction structure (`Watchtower`, `Outpost`, or `Monument` within its `vision_radius`). Every movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
-* **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit (and outside active faction structures), explored hexes fade into a warm sepia misty shroud (`~54%` opacity). Static roads and terrain remain remembered, while live findings and players are hidden again until you revisit or cover the area with a Watchtower.
+* **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit (and outside active Home-connected faction structures), explored hexes become covered by the same painted `fog_canvas` Fog of War texture at barely transparent **`0.84` opacity** (`fillOpacity = 0.84`). All findings and live players inside shrouded hexes are completely hidden until you physically revisit or keep an active connected structure nearby whose `vision_radius` covers the hex (`active`).
 
 ### First-Discoverer Bonuses
 The very first player in the world to uncover a hex (`first_discovered_by IS NULL`) receives:
@@ -197,10 +197,10 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 
 | Home Tier | Upgrade Cost (`k <= 1`) | Vision / Build Reach | Unlocked Perks & Relic Slots |
 | :--- | :--- | :---: | :--- |
-| **Level 1: Settler's Hut** | Base (`Wood 15, Stone 5`) | `k = 5` / `k = 8` | Starting personal anchor (`0` Relic slots) |
-| **Level 2: Homestead** | **`30 Science + 1 Relic`** (`+25 Era`) | `k = 5` / `k = 8` | **Neighborhood Stride** (`+25%` Supply Cart distance credit while walking inside Home `k = 5`) & **Remote Logistics** (contribute inside Home's `build_radius` without walking to `k <= 1`) |
-| **Level 3: Lodge** | **`75 Science + 2 Relics`** (`+25 Era`) | `k = 5` / **`k = 12`** | **Relic Display Slot #1** & **Extended Anchor** (`build_radius` rises from `8` to `12`) |
-| **Level 4: Citadel** | **`150 Science + 3 Relics`** *(min `1 rare_relic`, `+25 Era`)* | `k = 5` / `k = 12` | **Relic Display Slot #2** & **Wayfarer's Beacon** (teammates passing inside `k <= 5` refresh their 72h Shroud timer and gain **`+10%` Era Score** for `30 min`) |
+| **Level 1: Settler's Hut** (`struct_hut`) | Base (`Wood 15, Stone 5`) | `k = 5` / `k = 8` | Cozy cream thatched anchor (`0` Relic slots) |
+| **Level 2: Homestead** (`struct_hut_lv2`) | **`30 Science + 1 Relic`** (`+25 Era`) | `k = 5` / `k = 8` | Terracotta half-timber farmhouse + supply porch: **Neighborhood Stride** (`+25%` Supply Cart distance credit while walking inside Home `k = 5`) & **Remote Logistics** (contribute inside Home's `build_radius` without walking to `k <= 1`) |
+| **Level 3: Lodge** (`struct_hut_lv3`) | **`75 Science + 2 Relics`** (`+25 Era`) | `k = 5` / **`k = 12`** | Cut-stone & emerald guild lodge: **Relic Display Slot #1** & **Extended Anchor** (`build_radius` rises from `8` to `12`) |
+| **Level 4: Citadel** (`struct_hut_lv4`) | **`150 Science + 3 Relics`** *(min `1 rare_relic`, `+25 Era`)* | `k = 5` / `k = 12` | Ivory-gold twin-turret keep: **Relic Display Slot #2** & **Wayfarer's Beacon** (teammates passing inside `k <= 5` refresh their 72h Shroud timer and gain **`+10%` Era Score** for `30 min`) |
 
 #### Relic Display Slots & Passive Buff Pool
 * Claimed `ancient_ruin` (`per_player`) and `rare_relic` (`exclusive`) findings stay available in `finding_claims` (`consumed_for IS NULL`) until spent on a Home upgrade or slotted at an unlocked Relic Display (`24h` swap cooldown releases the old claim back to available).
@@ -243,7 +243,7 @@ The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?
 | Map Layer | Visual Color / Style | Meaning |
 | :--- | :--- | :--- |
 | **Fog of War (`fog-fill`)** | `fog_canvas` painted acrylic texture (**100% opaque**, continental mask) | Unexplored territory at any zoom level |
-| **Shroud (`shroud-fill`)** | `#4A3E2D` sepia mist (56% opacity) | Explored > 3 days ago without Watchtower coverage |
+| **Shroud (`shroud-fill`)** | `fog_canvas` painted acrylic texture (**0.84 opacity** — barely transparent) | Explored > 3 days ago without nearby active structure coverage (all findings hidden) |
 | **Minish Overworld Tiles (`minish-base`)** | `z=11..17` self-hosted PNGs + baked `tile_house_*` (`32px`), `tile_bldg_*` (`62px` + courtyard), greenery | Grasslands, polders, 4-pass sparkling canals, sandy roads, open town lawns & grand landmarks |
 | **Harvest Overlays (`resource-nodes-symbol`)** | `res_tree_{oak,pine}`, `res_rock_{boulder,quarry}`, `res_food_{wheat,berries,cow,fish}`, `res_science_study` | Fixed ~1-in-9 neighborhood nodes (hidden while hex is on 6h cooldown) |
 | **In-Range / Current Hex Outline** | `#E6B83A` (2.2px) / `#FFB300` (3.8px gold) | Reachable `k=1` interaction ring & occupied hex |
@@ -251,10 +251,10 @@ The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?
 | **Corner Harvest Pip (`harvest-pip-symbol`)** | Zoom-scaled `res_harvest_ready` pip | In-range hex ready to harvest |
 | **Findings (`findings-halo-layer`, `findings-ring-layer`, `findings-symbol`)** | 3D elevated `find_rare_relic`, `find_ancient_ruin` pins & sunbeam-lit `find_resource_cache` over glowing halos + labels (`zoom >= 15.2`) | 3–5× sparser exclusive relics, ruins, and chests |
 | **Player Territory (`territory-*`, `hex-outside-territory-tint`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring | Controlled buildable territory vs. outer area, disconnected structures, and blueprint reach preview |
-| **Structures (`structures-halo-layer`, `structures-symbol`)** | Plinth-seated `struct_{hut,farm,watchtower,outpost,monument,building}` over `#FFFDF4`-rimmed faction halos + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active Home Hut, Polder Farms & active/under-construction faction structures |
-| **Nearby Teammate (`players-symbol`)** | `player_ally` hooded pawn | Active player snapped to hex center |
-| **You + Compass (`self-beacon-symbol`)** | `player_self` cobalt orb + golden heading arrow & vision cone | Your current GPS / Walk Sim position & heading |
-| **Map Controls & HUD** | Color-locked `hud_*` icons, Supply Cart progress bar, Territory Economy & Granary bar (with Famine countdown alert), compact HUD **Refresh** & **Settings** buttons, and bottom-right **Center on Me** FAB | Recenter camera, track Granary health & configure gameplay/alerts |
+| **Structures (`structures-halo-layer`, `structures-symbol`)** | Plinth-seated `struct_{hut,hut_lv2,hut_lv3,hut_lv4,farm,watchtower,outpost,monument,building}` over `#FFFDF4`-rimmed faction halos + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active 4-tier Home Hut, Polder Farms & active/under-construction faction structures |
+| **Nearby Teammate (`players-symbol`)** | `player_ally` hooded pawn sprite + username label | Active player snapped to hex center (hidden in shrouded hexes) |
+| **You + Compass (`self-beacon-symbol`)** | `player_self` cobalt orb + golden heading arrow & vision cone | Your live GPS position & compass heading |
+| **Map Controls & HUD** | Collapsible compact top HUD (`hud_*` resources, Era & Granary pill; expands to show Supply Cart, 2 km Expedition, full Economy, slotted Relics & live Wayfarer's Beacon countdown), bottom-right **Compass Pill**, **Home Quick-Jump FAB**, **Center on Me** FAB, **One-Tap Reachable Action Pill**, and illustrated action sheets with icon costs & swap cooldowns | Uncluttered field walking controls, one-handed actions & active buff visibility |
 | **App Identity & Update Check** | Minish Cap adaptive launcher icon (`mipmap-*`: golden-rimmed H3 hex crest with Home Hut, Watchtower, canal & compass star over sunlit polder/sky) + startup `GET /api/v1/app/version` comparison against `BuildConfig.VERSION_CODE` | Distinctive Android app identity & one-tap **Download Update** prompt (plus **Check for Updates** in Settings) |
 
 ---

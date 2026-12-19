@@ -45,18 +45,28 @@ object GeoJsonBuilder {
         else -> "find_resource_cache"
     }
 
-    fun structureColor(status: String, kind: String = "", connected: Boolean = true): String = when {
+    fun structureColor(status: String, kind: String = "", connected: Boolean = true, level: Int = 1): String = when {
         status != "active" -> "#EF6C00"
         !connected -> "#788696"
-        kind == "hut" -> "#E6A832"
+        kind == "hut" -> when {
+            level >= 4 -> "#E0A81E"
+            level == 3 -> "#2A8A68"
+            level == 2 -> "#E07A38"
+            else -> "#E6A832"
+        }
         kind == "farm" -> "#43A047"
         else -> "#1565C0"
     }
 
-    fun structureIcon(kind: String, status: String): String {
+    fun structureIcon(kind: String, status: String, level: Int = 1): String {
         if (status != "active") return "struct_building"
         return when (kind) {
-            "hut" -> "struct_hut"
+            "hut" -> when {
+                level >= 4 -> "struct_hut_lv4"
+                level == 3 -> "struct_hut_lv3"
+                level == 2 -> "struct_hut_lv2"
+                else -> "struct_hut"
+            }
             "farm" -> "struct_farm"
             "outpost" -> "struct_outpost"
             "monument" -> "struct_monument"
@@ -272,9 +282,13 @@ object GeoJsonBuilder {
         return featureCollection(features)
     }
 
-    fun buildFindingsGeoJson(findings: Collection<FindingDto>): String {
+    fun buildFindingsGeoJson(
+        findings: Collection<FindingDto>,
+        hexesById: Map<String, HexDto>? = null,
+    ): String {
         val features = buildJsonArray {
             for (f in findings) {
+                if (hexesById != null && hexesById[f.h3Index]?.visibility != "active") continue
                 add(
                     pointFeature(
                         lon = f.lon,
@@ -317,8 +331,8 @@ object GeoJsonBuilder {
                             put("build_radius", s.buildRadius)
                             put("in_territory", s.inTerritory)
                             put("label", structureLabel(s.kind, s.status, s.storedFood, s.level))
-                            put("color", structureColor(s.status, s.kind, s.connected))
-                            put("icon", structureIcon(s.kind, s.status))
+                            put("color", structureColor(s.status, s.kind, s.connected, s.level))
+                            put("icon", structureIcon(s.kind, s.status, s.level))
                         },
                     ),
                 )

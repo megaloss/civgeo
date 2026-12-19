@@ -1,13 +1,18 @@
 package nl.yurick.civ.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -19,15 +24,22 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import nl.yurick.civ.R
 import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
@@ -61,6 +73,7 @@ fun ActionSheetHost(
     onHarvestHex: (String) -> Unit,
     onCreateStructure: (h3Index: String, kind: String) -> Unit,
     onContributeStructure: (String) -> Unit,
+    onSelectStructure: (String) -> Unit,
     onHarvestFarm: (String) -> Unit,
     onDepositFood: (String, Int) -> Unit,
     onUpgradeHome: () -> Unit,
@@ -110,7 +123,7 @@ fun ActionSheetHost(
                     onHarvest = { onHarvestHex(sheet.hex.h3Index) },
                     onPreviewBuildKind = onPreviewBuildKind,
                     onBuild = { kind -> onCreateStructure(sheet.hex.h3Index, kind) },
-                    onOpenStructure = onContributeStructure,
+                    onOpenStructure = onSelectStructure,
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -125,24 +138,40 @@ private fun FindingSheetContent(
     isBusy: Boolean,
     onClaim: () -> Unit,
 ) {
-    Text(
-        text = finding.title,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-    )
-    val modeLabel = if (finding.claimMode == "exclusive") "Exclusive (First-Come)" else "Co-op (Per Player)"
-    Text(
-        text = "${finding.kind.replace('_', ' ').uppercase()} • $modeLabel",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.secondary,
-    )
-    Text("Reward: ${formatResources(finding.reward)}")
+    val haptic = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Image(
+            painter = painterResource(findingDrawableRes(finding.kind)),
+            contentDescription = finding.title,
+            modifier = Modifier.size(48.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = finding.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            val modeLabel = if (finding.claimMode == "exclusive") "Exclusive (First-Come)" else "Co-op (Per Player)"
+            Text(
+                text = "${finding.kind.replace('_', ' ').uppercase()} • $modeLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+    }
+    ResourceIconRow(label = "Reward:", resources = finding.reward)
     Button(
-        onClick = onClaim,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onClaim()
+        },
         enabled = !isBusy && isInRange,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(if (isInRange) "Claim Finding" else "Move closer to claim")
+        Text(if (isInRange) "Claim Finding (+10 Era)" else "Move closer (k <= 1) to claim")
     }
 }
 
@@ -163,6 +192,7 @@ private fun StructureSheetContent(
     onUpgradeHome: () -> Unit,
     onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
     val displayName = when (structure.kind) {
         "hut" -> when {
@@ -174,36 +204,68 @@ private fun StructureSheetContent(
         "farm" -> "Polder Farm"
         else -> structure.kind.replaceFirstChar { it.uppercase() }
     }
-    Text(
-        text = displayName,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-    )
-    Text(
-        text = "Status: ${structure.status.replace('_', ' ')} • Vision ${structure.visionRadius} • Build radius ${structure.buildRadius}",
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    if (structure.status == "active") {
-        val connectionLabel = when {
-            structure.kind == "hut" && structure.level >= 4 ->
-                "Citadel • 5-hex vision, ${structure.buildRadius}-hex build reach & Wayfarer's Beacon"
-            structure.kind == "hut" && structure.level == 3 ->
-                "Lodge • 5-hex vision, ${structure.buildRadius}-hex build reach & Relic Slot #1"
-            structure.kind == "hut" && structure.level == 2 ->
-                "Homestead • +25% Neighborhood Stride & Remote Logistics (${structure.buildRadius}-hex)"
-            structure.kind == "hut" ->
-                "Home anchor • Grants 5-hex vision & ${structure.buildRadius}-hex territory"
-            structure.connected -> "Connected to Home • Territory & vision perks active"
-            else -> "Orphaned • Reconnect to Home to restore perks"
-        }
-        Text(
-            text = connectionLabel,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (structure.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Image(
+            painter = painterResource(structureDrawableRes(structure.kind, structure.status, structure.level)),
+            contentDescription = displayName,
+            modifier = Modifier.size(56.dp),
         )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "${structure.status.replace('_', ' ').replaceFirstChar { it.uppercase() }} • Vision ${structure.visionRadius} • Build ${structure.buildRadius}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+            )
+            if (structure.status == "active") {
+                val connectionLabel = when {
+                    structure.kind == "hut" && structure.level >= 4 ->
+                        "5-hex vision, ${structure.buildRadius}-hex reach & Wayfarer's Beacon"
+                    structure.kind == "hut" && structure.level == 3 ->
+                        "5-hex vision, ${structure.buildRadius}-hex reach & Relic Slot #1"
+                    structure.kind == "hut" && structure.level == 2 ->
+                        "+25% Neighborhood Stride & Remote Logistics (${structure.buildRadius}-hex)"
+                    structure.kind == "hut" ->
+                        "Home anchor • Grants 5-hex vision & ${structure.buildRadius}-hex territory"
+                    structure.connected -> "Connected to Home • Territory & vision perks active"
+                    else -> "Orphaned • Reconnect to Home to restore perks"
+                }
+                Text(
+                    text = connectionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (structure.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
     }
-    Text("Cost: ${formatResources(structure.cost)}")
-    Text("Progress: ${formatResources(structure.progress)}")
+
+    ResourceIconRow(label = "Cost:", resources = structure.cost)
+    if (structure.status == "under_construction") {
+        val totalCost = (structure.cost.food + structure.cost.wood + structure.cost.stone + structure.cost.science).coerceAtLeast(1)
+        val totalProg = (structure.progress.food + structure.progress.wood + structure.progress.stone + structure.progress.science).coerceIn(0, totalCost)
+        val pct = (totalProg * 100) / totalCost
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Build Progress", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("$pct%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+            LinearProgressIndicator(
+                progress = { (totalProg.toFloat() / totalCost.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ResourceIconRow(label = "Built:", resources = structure.progress)
+        }
+    }
 
     // Stewardship Plaque & Contribution Shares Breakdown
     Card(
@@ -280,7 +342,10 @@ private fun StructureSheetContent(
             else -> "Harvest Silo (+$available Food)"
         }
         Button(
-            onClick = onHarvestFarm,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onHarvestFarm()
+            },
             enabled = !isBusy && isInRange && available >= 1,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -288,7 +353,7 @@ private fun StructureSheetContent(
         }
     }
 
-    if (isOwnHome && structure.status == "active" && player != null) {
+    if (structure.kind == "hut" && structure.status == "active" && player != null && structure.builderId == player.id) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
             text = "Upgrade HQ",
@@ -314,11 +379,76 @@ private fun StructureSheetContent(
         } else {
             val hasSci = player.resources.science >= tier.nextScienceCost
             val hasRelics = totalRelicsOwned >= tier.nextRelicCount && rareOwned >= tier.nextMinRareRelics
-            val rareNote = if (tier.nextMinRareRelics > 0) " (min ${tier.nextMinRareRelics} rare)" else ""
-            Text(
-                text = "Next: Lv.$nextLevel ${tier.nextTitle} • Cost: ${tier.nextScienceCost} Science + ${tier.nextRelicCount} Relic(s)$rareNote",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            val rareNote = if (tier.nextMinRareRelics > 0) " (${tier.nextMinRareRelics} rare)" else ""
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(structureDrawableRes("hut", "active", structure.level)),
+                            contentDescription = "Current Home Tier",
+                            modifier = Modifier.size(40.dp),
+                        )
+                        Text("→", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Image(
+                            painter = painterResource(structureDrawableRes("hut", "active", nextLevel)),
+                            contentDescription = tier.nextTitle ?: "Next Tier",
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Lv.$nextLevel ${tier.nextTitle}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = homeTierPerksSummary(nextLevel),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Image(painterResource(R.drawable.hud_science), "Science", Modifier.size(16.dp))
+                            Text(
+                                text = "${tier.nextScienceCost}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasSci) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Image(painterResource(R.drawable.find_rare_relic), "Relics", Modifier.size(16.dp))
+                            Text(
+                                text = "${tier.nextRelicCount} Relic(s)$rareNote",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasRelics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
             val upgradeLabel = when {
                 !isInRange -> "Walk closer (k <= 1) to Upgrade HQ"
                 !hasSci -> "Need ${tier.nextScienceCost} Science"
@@ -326,7 +456,10 @@ private fun StructureSheetContent(
                 else -> "Upgrade to ${tier.nextTitle} (+25 Era)"
             }
             Button(
-                onClick = onUpgradeHome,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onUpgradeHome()
+                },
                 enabled = !isBusy && isInRange && hasSci && hasRelics,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -345,6 +478,8 @@ private fun StructureSheetContent(
             val unlockLevel = if (slotIdx == 1) 3 else 4
             val unlocked = structure.level >= unlockLevel
             val mounted = slottedRelics.firstOrNull { it.slotIndex == slotIdx }
+            val swapCooldownMins = mounted?.remainingSwapCooldownMinutes() ?: 0L
+            val swapLocked = swapCooldownMins > 0L
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -371,35 +506,73 @@ private fun StructureSheetContent(
                             text = mounted.buffDescription,
                             style = MaterialTheme.typography.labelSmall,
                         )
+                        if (swapLocked) {
+                            val hrs = swapCooldownMins / 60L
+                            val mins = swapCooldownMins % 60L
+                            Text(
+                                text = if (hrs > 0) "Swap ready in ${hrs}h ${mins}m" else "Swap ready in ${mins}m",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                     if (unlocked) {
                         OutlinedButton(
                             onClick = { pickingSlot = if (pickingSlot == slotIdx) null else slotIdx },
-                            enabled = !isBusy && isInRange && availableRelics.isNotEmpty(),
+                            enabled = !isBusy && isInRange && availableRelics.isNotEmpty() && !swapLocked,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 when {
                                     !isInRange -> "Walk to Home (k <= 1) to manage slot"
+                                    swapLocked -> "Swap locked (24h cooldown)"
                                     availableRelics.isEmpty() -> "No unconsumed Relics available"
                                     pickingSlot == slotIdx -> "Hide Relic Picker"
-                                    mounted != null -> "Swap Relic (24h cooldown)"
+                                    mounted != null -> "Swap Relic"
                                     else -> "Choose Relic to Mount"
                                 },
                             )
                         }
-                        if (pickingSlot == slotIdx && isInRange) {
+                        if (pickingSlot == slotIdx && isInRange && !swapLocked) {
                             for (relic in availableRelics) {
-                                Button(
+                                Surface(
                                     onClick = {
-                                        pickingSlot = null
-                                        onSlotRelic(slotIdx, relic.claimId)
+                                        if (!isBusy) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            pickingSlot = null
+                                            onSlotRelic(slotIdx, relic.claimId)
+                                        }
                                     },
-                                    enabled = !isBusy,
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    color = MaterialTheme.colorScheme.surface,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    val tag = if (relic.kind == "rare_relic") "RARE" else "Ruin"
-                                    Text("[$tag] ${relic.title} — ${relic.buffName}")
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Image(
+                                            painter = painterResource(findingDrawableRes(relic.kind)),
+                                            contentDescription = relic.title,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            val tag = if (relic.kind == "rare_relic") "RARE" else "Ruin"
+                                            Text(
+                                                text = "[$tag] ${relic.title} — ${relic.buffName}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = relic.buffDescription,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -457,7 +630,10 @@ private fun StructureSheetContent(
                 ) {
                     for ((amt, label) in options) {
                         OutlinedButton(
-                            onClick = { onDepositFood(amt) },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDepositFood(amt)
+                            },
                             enabled = !isBusy,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -474,6 +650,14 @@ private fun StructureSheetContent(
         val inTerritory = territory.hasHome && structure.inTerritory
         val remoteLogistics = player.homeLevel >= 2 && structure.inHomeRange
         val canReach = isInRange || remoteLogistics
+        if (!isInRange && remoteLogistics) {
+            Text(
+                text = "Remote Logistics Active (Homestead Lv.${player.homeLevel})",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         val buttonLabel = when {
             !territory.hasHome -> "Build your Home Hut first"
             !structure.inTerritory -> "Outside your territory"
@@ -484,7 +668,10 @@ private fun StructureSheetContent(
             else -> "Need more Wood / Stone / Food"
         }
         Button(
-            onClick = onContribute,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onContribute()
+            },
             enabled = !isBusy && inTerritory && canReach && offer.hasPositive(),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -507,6 +694,7 @@ private fun HexSheetContent(
     onBuild: (String) -> Unit,
     onOpenStructure: (String) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     Text(
         text = "${hex.terrainType.replaceFirstChar { it.uppercase() }} Hex",
         style = MaterialTheme.typography.titleLarge,
@@ -529,27 +717,32 @@ private fun HexSheetContent(
 
     val node = hex.resourceNode
     if (!node.isNullOrBlank()) {
-        val (nodeTitle, verb) = when (node) {
-            "tree_oak" -> "Oak Grove" to "Chop Oak Timber"
-            "tree_pine" -> "Pine Thicket" to "Chop Pine Timber"
-            "rock_boulder" -> "Stone Outcrop" to "Mine Boulders"
-            "rock_quarry" -> "Limestone Quarry" to "Mine Quarry"
-            "food_wheat" -> "Golden Wheat Field" to "Reap Wheat"
-            "food_cow" -> "Dairy Pasture" to "Tend Herd"
-            "food_berries" -> "Berry Thicket" to "Forage Berries"
-            "food_fish" -> "Canal Fishing Spot" to "Cast Fishing Line"
-            "civic_study" -> "Civic Study Spot" to "Study Archives"
-            else -> "Resource Node" to "Harvest Node"
-        }
-        Text(
-            text = "Node: $nodeTitle",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (node == "food_fish") {
-            Text("Random luck catch: Fish, drifted loot, or a Golden Koi!")
-        } else {
-            Text("Yields: ${formatResources(hex.baseYields)}")
+        val nodeTitle = resourceNodeTitle(node)
+        val verb = resourceNodeVerb(node)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Image(
+                painter = painterResource(resourceNodeDrawableRes(node)),
+                contentDescription = nodeTitle,
+                modifier = Modifier.size(44.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = nodeTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (node == "food_fish") {
+                    Text(
+                        text = "Random luck catch: Fish, drifted loot, or Golden Koi!",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    ResourceIconRow(label = "Yields:", resources = hex.baseYields)
+                }
+            }
         }
 
         val cooldownMins = hex.remainingCooldownMinutes()
@@ -565,7 +758,10 @@ private fun HexSheetContent(
         }
 
         Button(
-            onClick = onHarvest,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onHarvest()
+            },
             enabled = !isBusy && isInRange && cooldownMins == 0L,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -617,12 +813,9 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
+        ResourceIconRow(label = "Cost:", resources = hutSpec.cost, available = player?.resources)
         Text(
-            text = "Cost: ${formatResources(hutSpec.cost)} • Vision ${hutSpec.visionRadius} • Build radius ${hutSpec.buildRadius}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Text(
-            text = "Your Home anchors your connected territory and unlocks Watchtowers, Outposts, Monuments, and Polder Farms.",
+            text = "Vision ${hutSpec.visionRadius} • Build radius ${hutSpec.buildRadius}. Anchors connected territory and unlocks co-op structures.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
         )
@@ -632,7 +825,10 @@ private fun HexSheetContent(
             else -> "Build Home Hut (W:15 S:5)"
         }
         Button(
-            onClick = { onBuild("hut") },
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onBuild("hut")
+            },
             enabled = !isBusy && isInRange && canAffordHut,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -696,8 +892,18 @@ private fun HexSheetContent(
                         ),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(spec.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(structureDrawableRes(spec.kind, "active", 1)),
+                                    contentDescription = spec.label,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(spec.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            }
                             Text(
                                 text = "W:${spec.cost.wood} S:${spec.cost.stone}" + if (spec.cost.food > 0) " F:${spec.cost.food}" else "",
                                 style = MaterialTheme.typography.labelSmall,
@@ -713,13 +919,132 @@ private fun HexSheetContent(
             }
         }
         Button(
-            onClick = { onBuild(selectedKind) },
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onBuild(selectedKind)
+            },
             enabled = !isBusy && isInRange && (selectedKind != "farm" || isFarmland),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(if (isInRange) "Start ${selectedSpec.label} (Radius ${selectedSpec.buildRadius})" else "Move closer to build")
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResourceIconRow(
+    label: String,
+    resources: Resources,
+    available: Resources? = null,
+) {
+    val entries = buildList {
+        if (resources.food > 0) add(Triple(R.drawable.hud_food, resources.food, available == null || available.food >= resources.food))
+        if (resources.wood > 0) add(Triple(R.drawable.hud_wood, resources.wood, available == null || available.wood >= resources.wood))
+        if (resources.stone > 0) add(Triple(R.drawable.hud_stone, resources.stone, available == null || available.stone >= resources.stone))
+        if (resources.science > 0) add(Triple(R.drawable.hud_science, resources.science, available == null || available.science >= resources.science))
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+        )
+        if (entries.isEmpty()) {
+            Text("None", style = MaterialTheme.typography.bodySmall)
+        } else {
+            for ((iconRes, amount, ok) in entries) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = amount.toString(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (ok) Color(0xFF1E221D) else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun structureDrawableRes(kind: String, status: String, level: Int = 1): Int {
+    if (status != "active") return R.drawable.struct_building
+    return when (kind) {
+        "hut" -> when {
+            level >= 4 -> R.drawable.struct_hut_lv4
+            level == 3 -> R.drawable.struct_hut_lv3
+            level == 2 -> R.drawable.struct_hut_lv2
+            else -> R.drawable.struct_hut
+        }
+        "farm" -> R.drawable.struct_farm
+        "outpost" -> R.drawable.struct_outpost
+        "monument" -> R.drawable.struct_monument
+        else -> R.drawable.struct_watchtower
+    }
+}
+
+internal fun findingDrawableRes(kind: String): Int = when (kind) {
+    "rare_relic" -> R.drawable.find_rare_relic
+    "ancient_ruin" -> R.drawable.find_ancient_ruin
+    else -> R.drawable.find_resource_cache
+}
+
+internal fun resourceNodeDrawableRes(resourceNode: String?): Int = when (resourceNode) {
+    "tree_oak" -> R.drawable.res_tree_oak
+    "tree_pine" -> R.drawable.res_tree_pine
+    "rock_boulder" -> R.drawable.res_rock_boulder
+    "rock_quarry" -> R.drawable.res_rock_quarry
+    "food_wheat" -> R.drawable.res_food_wheat
+    "food_berries" -> R.drawable.res_food_berries
+    "food_cow" -> R.drawable.res_food_cow
+    "food_fish" -> R.drawable.res_food_fish
+    "civic_study" -> R.drawable.res_science_study
+    else -> R.drawable.res_harvest_ready
+}
+
+internal fun resourceNodeTitle(resourceNode: String?): String = when (resourceNode) {
+    "tree_oak" -> "Oak Grove"
+    "tree_pine" -> "Pine Thicket"
+    "rock_boulder" -> "Stone Outcrop"
+    "rock_quarry" -> "Limestone Quarry"
+    "food_wheat" -> "Golden Wheat Field"
+    "food_cow" -> "Dairy Pasture"
+    "food_berries" -> "Berry Thicket"
+    "food_fish" -> "Canal Fishing Spot"
+    "civic_study" -> "Civic Study Spot"
+    else -> "Resource Node"
+}
+
+internal fun resourceNodeVerb(resourceNode: String?): String = when (resourceNode) {
+    "tree_oak" -> "Chop Oak Timber"
+    "tree_pine" -> "Chop Pine Timber"
+    "rock_boulder" -> "Mine Boulders"
+    "rock_quarry" -> "Mine Quarry"
+    "food_wheat" -> "Reap Wheat"
+    "food_cow" -> "Tend Herd"
+    "food_berries" -> "Forage Berries"
+    "food_fish" -> "Cast Fishing Line"
+    "civic_study" -> "Study Archives"
+    else -> "Harvest Node"
+}
+
+internal fun homeTierPerksSummary(level: Int): String = when (level) {
+    2 -> "+25% Supply Cart inside k=5 & Remote Logistics in build reach"
+    3 -> "Unlocks Relic Slot #1 & expands Home build reach to k=12"
+    4 -> "Unlocks Relic Slot #2 & Wayfarer's Beacon (+10% Era aura)"
+    else -> "5-hex vision & 8-hex personal territory anchor"
 }
 
 private fun formatResources(r: Resources): String {

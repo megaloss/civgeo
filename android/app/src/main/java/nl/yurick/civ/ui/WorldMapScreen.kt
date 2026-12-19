@@ -11,29 +11,38 @@ import android.graphics.Path
 import android.util.DisplayMetrics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -46,13 +55,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -186,11 +199,10 @@ fun WorldMapScreen(
     val tracker = remember { LocationTracker(context) }
     DisposableEffect(
         hasLocationPermission,
-        state.debugWalkMode,
         state.settings.backgroundTrackingEnabled,
         state.settings.gpsIntervalMode,
     ) {
-        if (hasLocationPermission && !state.debugWalkMode) {
+        if (hasLocationPermission) {
             if (state.settings.backgroundTrackingEnabled) {
                 tracker.stop()
                 ExplorationForegroundService.start(context)
@@ -327,19 +339,6 @@ fun WorldMapScreen(
         syncWorldSources(style, state)
     }
 
-    LaunchedEffect(mapRef, state.tileRefreshNonce) {
-        val map = mapRef ?: return@LaunchedEffect
-        if (state.tileRefreshNonce <= 0) return@LaunchedEffect
-        val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
-        val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
-            .replace("?v=minish4", "?v=minish4&r=${state.tileRefreshNonce}")
-            .replace("__TILE_BASE_URL__", tileBase)
-        map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
-            initLayers(context, style, latestState, tileBase)
-            mapStyleReady = style
-        }
-    }
-
     LaunchedEffect(
         mapStyleReady,
         state.currentLat,
@@ -422,11 +421,7 @@ fun WorldMapScreen(
                     }
 
                     map.addOnMapClickListener { latLng ->
-                        if (latestState.debugWalkMode) {
-                            viewModel.reportLocation(latLng.latitude, latLng.longitude, 5.0f, simulated = true)
-                        } else {
-                            handleMapFeatureTap(map, latLng, viewModel)
-                        }
+                        handleMapFeatureTap(map, latLng, viewModel)
                         true
                     }
                 }
@@ -434,6 +429,7 @@ fun WorldMapScreen(
             },
         )
 
+        val haptic = LocalHapticFeedback.current
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -444,7 +440,6 @@ fun WorldMapScreen(
         ) {
             HudCard(
                 state = state,
-                onToggleWalkSim = viewModel::toggleDebugWalkMode,
                 onRefresh = viewModel::refreshBootstrap,
                 onOpenSettings = viewModel::openSettings,
                 onBuildHome = {
@@ -458,42 +453,138 @@ fun WorldMapScreen(
             )
         }
 
-        FloatingActionButton(
-            onClick = {
-                val targetLat = latestState.currentLat ?: 52.016
-                val targetLon = latestState.currentLon ?: 4.395
-                val targetZoom = if (latestState.currentLat != null) 15.8 else 14.5
-                mapRef?.animateCamera(
-                    CameraUpdateFactory.newCameraPosition(
-                        CameraPosition.Builder()
-                            .target(LatLng(targetLat, targetLon))
-                            .zoom(targetZoom)
-                            .tilt(35.0)
-                            .build(),
-                    ),
-                    500,
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary,
+        val homeId = state.player?.homeStructureId ?: state.territory.homeStructureId
+        val homeStruct = homeId?.let { state.structuresById[it] }
+        val homeCenter = homeStruct?.let { state.hexesById[it.h3Index]?.center }
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.End,
         ) {
-            Icon(
-                imageVector = Icons.Default.MyLocation,
-                contentDescription = "Center on my location",
-            )
+            SmallFloatingActionButton(
+                onClick = {
+                    val map = mapRef
+                    if (!state.settings.headingUpCamera && map != null && abs(state.cameraBearing) > 2.0) {
+                        map.animateCamera(CameraUpdateFactory.bearingTo(0.0), 250)
+                    } else {
+                        viewModel.toggleHeadingUpCamera()
+                    }
+                },
+                containerColor = if (state.settings.headingUpCamera) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                contentColor = MaterialTheme.colorScheme.primary,
+            ) {
+                Text(
+                    text = compassShortLabel(state.headingDeg),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            if (homeStruct != null && homeCenter != null) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        mapRef?.animateCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                CameraPosition.Builder()
+                                    .target(LatLng(homeCenter.lat, homeCenter.lon))
+                                    .zoom(16.0)
+                                    .tilt(35.0)
+                                    .build(),
+                            ),
+                            500,
+                        )
+                        viewModel.selectStructure(homeStruct.id)
+                    },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    Image(
+                        painter = painterResource(structureDrawableRes("hut", homeStruct.status, homeStruct.level)),
+                        contentDescription = "Jump to Home Hut",
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+
+            FloatingActionButton(
+                onClick = {
+                    val targetLat = latestState.currentLat ?: 52.016
+                    val targetLon = latestState.currentLon ?: 4.395
+                    val targetZoom = if (latestState.currentLat != null) 15.8 else 14.5
+                    mapRef?.animateCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder()
+                                .target(LatLng(targetLat, targetLon))
+                                .zoom(targetZoom)
+                                .tilt(35.0)
+                                .build(),
+                        ),
+                        500,
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = "Center on my location",
+                )
+            }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
+        val quickAction = remember(
+            state.selectedSheet,
+            state.isSyncing,
+            state.inRangeH3,
+            state.findingsById,
+            state.structuresById,
+            state.hexesById,
+        ) {
+            resolveQuickFieldAction(state)
+        }
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(start = 16.dp, end = 88.dp, bottom = 20.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            SnackbarHost(hostState = snackbarHostState)
+            if (quickAction != null) {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        when (quickAction) {
+                            is QuickFieldAction.ClaimFinding -> viewModel.claimFinding(quickAction.findingId)
+                            is QuickFieldAction.HarvestFarm -> viewModel.harvestFarm(quickAction.structureId)
+                            is QuickFieldAction.HarvestHex -> viewModel.harvestHex(quickAction.h3Index)
+                        }
+                    },
+                    shape = MaterialTheme.shapes.extraLarge,
+                ) {
+                    Image(
+                        painter = painterResource(quickAction.iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = quickAction.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
 
         ActionSheetHost(
             sheet = state.selectedSheet,
@@ -513,6 +604,7 @@ fun WorldMapScreen(
             onHarvestHex = viewModel::harvestHex,
             onCreateStructure = viewModel::createStructure,
             onContributeStructure = viewModel::contributeToStructure,
+            onSelectStructure = viewModel::selectStructure,
             onHarvestFarm = viewModel::harvestFarm,
             onDepositFood = viewModel::depositFood,
             onUpgradeHome = viewModel::upgradeHome,
@@ -521,48 +613,149 @@ fun WorldMapScreen(
     }
 }
 
+private sealed interface QuickFieldAction {
+    val iconRes: Int
+    val label: String
+
+    data class ClaimFinding(val findingId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
+    data class HarvestFarm(val structureId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
+    data class HarvestHex(val h3Index: String, override val iconRes: Int, override val label: String) : QuickFieldAction
+}
+
+private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
+    if (state.selectedSheet != null || state.isSyncing || state.inRangeH3.isEmpty()) return null
+
+    val finding = state.findingsById.values.firstOrNull { f ->
+        f.h3Index in state.inRangeH3 && state.hexesById[f.h3Index]?.visibility == "active"
+    }
+    if (finding != null) {
+        return QuickFieldAction.ClaimFinding(
+            findingId = finding.id,
+            iconRes = findingDrawableRes(finding.kind),
+            label = "Claim ${finding.title}",
+        )
+    }
+
+    val farm = state.structuresById.values.firstOrNull { s ->
+        s.kind == "farm" && s.status == "active" && s.h3Index in state.inRangeH3 && s.storedFood.toInt() >= 1
+    }
+    if (farm != null) {
+        return QuickFieldAction.HarvestFarm(
+            structureId = farm.id,
+            iconRes = R.drawable.struct_farm,
+            label = "Harvest Farm (+${farm.storedFood.toInt()}F)",
+        )
+    }
+
+    val occupied = state.occupiedH3()
+    val nowMs = System.currentTimeMillis()
+    val nodeHex = state.inRangeH3
+        .mapNotNull { state.hexesById[it] }
+        .firstOrNull { hex ->
+            hex.visibility == "active" &&
+                hex.h3Index !in occupied &&
+                !hex.resourceNode.isNullOrBlank() &&
+                !hex.isHarvestOnCooldown(nowMs)
+        }
+    if (nodeHex != null) {
+        return QuickFieldAction.HarvestHex(
+            h3Index = nodeHex.h3Index,
+            iconRes = resourceNodeDrawableRes(nodeHex.resourceNode),
+            label = resourceNodeVerb(nodeHex.resourceNode),
+        )
+    }
+    return null
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HudCard(
     state: GameUiState,
-    onToggleWalkSim: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onBuildHome: () -> Unit,
 ) {
     val player = state.player
+    var hudExpanded by rememberSaveable { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         ),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { hudExpanded = !hudExpanded },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = player?.username ?: "Settler",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Image(
+                            painter = painterResource(R.drawable.hud_era),
+                            contentDescription = "Era Score",
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "${player?.eraScore ?: 0}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (state.isBackgroundRunning) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.extraSmall,
+                            ) {
+                                Text(
+                                    text = "BG",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                    val econ = state.factionEconomy
+                    val statusLine = buildString {
+                        append(compassLabel(state.headingDeg))
+                        if (econ != null) {
+                            append(" • Pop ${econ.population} • ${econ.granaryFood.toInt()}/${econ.granaryCap}F")
+                        }
+                    }
                     Text(
-                        text = player?.username ?: "Settler",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    val bgBadge = if (state.isBackgroundRunning) " • BG" else ""
-                    Text(
-                        text = "Era ${player?.eraScore ?: 0} • ${compassLabel(state.headingDeg)}$bgBadge",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = statusLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (econ?.inFamine == true) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = state.debugWalkMode,
-                        onClick = onToggleWalkSim,
-                        label = { Text("Walk Sim") },
-                    )
+                    IconButton(onClick = { hudExpanded = !hudExpanded }) {
+                        Icon(
+                            imageVector = if (hudExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (hudExpanded) "Collapse HUD" else "Expand HUD",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     IconButton(onClick = onRefresh) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -586,10 +779,10 @@ private fun HudCard(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .padding(top = 4.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -598,94 +791,170 @@ private fun HudCard(
                         ResourceChip(R.drawable.hud_wood, "Wood", r.wood)
                         ResourceChip(R.drawable.hud_stone, "Stone", r.stone)
                         ResourceChip(R.drawable.hud_science, "Science", r.science)
+                        if (state.availableRelics.isNotEmpty()) {
+                            ResourceChip(R.drawable.find_rare_relic, "Relics", state.availableRelics.size)
+                        }
                     }
                 }
 
-                val cartProgressM = (player.walkedMeters % 500.0).toInt()
-                val totalKm = String.format("%.2f", player.walkedMeters / 1000.0)
-                Column(modifier = Modifier.padding(top = 6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                AnimatedVisibility(visible = hudExpanded) {
+                    Column(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = "Supply Cart: $cartProgressM / 500 m",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                        Text(
-                            text = "Total: $totalKm km",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { (cartProgressM / 500f).coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                    )
-                }
-
-                state.factionEconomy?.let { econ ->
-                    val granaryPct = if (econ.granaryCap > 0) {
-                        (econ.granaryFood.toFloat() / econ.granaryCap.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    val barColor = when {
-                        econ.inFamine -> Color(0xFFC62828)
-                        (econ.hoursUntilEmpty ?: 999.0) <= 24.0 -> Color(0xFFEF6C00)
-                        else -> Color(0xFF2E7D32)
-                    }
-                    Surface(
-                        color = if (econ.inFamine) Color(0xFFFFEBEE) else Color(0xFFE7DFC8),
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        val cartProgressM = (player.walkedMeters % 500.0).toInt()
+                        val expProgressM = (player.walkedMeters % 2000.0).toInt()
+                        val totalKm = String.format("%.2f", player.walkedMeters / 1000.0)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Pop ${econ.population} • Granary ${econ.granaryFood.toInt()}/${econ.granaryCap}",
+                                    text = "Supply Cart: $cartProgressM / 500 m",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (econ.inFamine) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "+${String.format("%.1f", econ.sciencePerHour)} Sci/h • -${String.format("%.1f", econ.upkeepPerHour)} F/h",
+                                    text = "Total: $totalKm km",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { granaryPct },
-                                color = barColor,
-                                trackColor = Color(0x33000000),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 3.dp),
+                                progress = { (cartProgressM / 500f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            if (econ.inFamine) {
-                                val graceMins = econ.remainingGraceMinutes()
-                                val famineText = if (graceMins > 0L) {
-                                    val hrs = graceMins / 60L
-                                    val mins = graceMins % 60L
-                                    "FAMINE: ${hrs}h ${mins}m grace before outer decay — deposit Food!"
-                                } else {
-                                    "FAMINE DECAY ACTIVE — deposit Food at any active structure!"
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
                                 Text(
-                                    text = famineText,
+                                    text = "2 km Expedition: $expProgressM / 2000 m",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFB71C1C),
-                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                                Text(
+                                    text = "+10 Sci / +20 Era",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
+                            LinearProgressIndicator(
+                                progress = { (expProgressM / 2000f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
+
+                        state.factionEconomy?.let { econ ->
+                            val granaryPct = if (econ.granaryCap > 0) {
+                                (econ.granaryFood.toFloat() / econ.granaryCap.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            val barColor = when {
+                                econ.inFamine -> Color(0xFFC62828)
+                                (econ.hoursUntilEmpty ?: 999.0) <= 24.0 -> Color(0xFFEF6C00)
+                                else -> Color(0xFF2E7D32)
+                            }
+                            Surface(
+                                color = if (econ.inFamine) Color(0xFFFFEBEE) else Color(0xFFE7DFC8),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        val hoursNote = if (!econ.inFamine && econ.hoursUntilEmpty != null) {
+                                            " (~${econ.hoursUntilEmpty.roundToInt()}h)"
+                                        } else {
+                                            ""
+                                        }
+                                        Text(
+                                            text = "Granary ${econ.granaryFood.toInt()}/${econ.granaryCap}$hoursNote",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (econ.inFamine) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "+${String.format("%.1f", econ.sciencePerHour)}Sci • +${String.format("%.1f", econ.eraPerHour)}Era • -${String.format("%.1f", econ.upkeepPerHour)}F/h",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { granaryPct },
+                                        color = barColor,
+                                        trackColor = Color(0x33000000),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        val beaconMins = player.remainingBeaconMinutes()
+                        if (state.slottedRelics.isNotEmpty() || beaconMins > 0L) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (relic in state.slottedRelics) {
+                                    Surface(
+                                        color = Color(0xFFE0F2F1),
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                    ) {
+                                        Text(
+                                            text = relic.buffName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF00695C),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                if (beaconMins > 0L) {
+                                    Surface(
+                                        color = Color(0xFFFFF3C4),
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                    ) {
+                                        Text(
+                                            text = "Beacon +10% Era (${beaconMins}m)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF7A4F01),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                state.factionEconomy?.takeIf { it.inFamine }?.let { econ ->
+                    val graceMins = econ.remainingGraceMinutes()
+                    val famineText = if (graceMins > 0L) {
+                        val hrs = graceMins / 60L
+                        val mins = graceMins % 60L
+                        "FAMINE: ${hrs}h ${mins}m before outer decay — deposit Food!"
+                    } else {
+                        "FAMINE DECAY ACTIVE — deposit Food at any active structure!"
+                    }
+                    Surface(
+                        color = Color(0xFFFFEBEE),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 5.dp),
+                    ) {
+                        Text(
+                            text = famineText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB71C1C),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
                     }
                 }
 
@@ -695,7 +964,7 @@ private fun HudCard(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp),
+                            .padding(top = 5.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -720,6 +989,13 @@ private fun HudCard(
             }
         }
     }
+}
+
+private fun compassShortLabel(deg: Float): String {
+    val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    val normalized = ((deg % 360f) + 360f) % 360f
+    val idx = ((normalized + 22.5f) / 45f).toInt() % 8
+    return dirs[idx]
 }
 
 @Composable
@@ -813,12 +1089,16 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("find_ancient_ruin", decodeSprite(context, R.drawable.find_ancient_ruin))
     style.addImage("find_resource_cache", decodeSprite(context, R.drawable.find_resource_cache))
     style.addImage("struct_hut", decodeSprite(context, R.drawable.struct_hut))
+    style.addImage("struct_hut_lv2", decodeSprite(context, R.drawable.struct_hut_lv2))
+    style.addImage("struct_hut_lv3", decodeSprite(context, R.drawable.struct_hut_lv3))
+    style.addImage("struct_hut_lv4", decodeSprite(context, R.drawable.struct_hut_lv4))
     style.addImage("struct_farm", decodeSprite(context, R.drawable.struct_farm))
     style.addImage("struct_watchtower", decodeSprite(context, R.drawable.struct_watchtower))
     style.addImage("struct_outpost", decodeSprite(context, R.drawable.struct_outpost))
     style.addImage("struct_monument", decodeSprite(context, R.drawable.struct_monument))
     style.addImage("struct_building", decodeSprite(context, R.drawable.struct_building))
     style.addImage("res_harvest_ready", decodeSprite(context, R.drawable.res_harvest_ready))
+    style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))
 
     val now = System.currentTimeMillis()
     val occupiedH3 = state.occupiedH3()
@@ -833,7 +1113,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.regions, state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
     style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById)))
-    style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values)))
+    style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers)))
     style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.currentLat, state.currentLon, state.headingDeg)))
 
@@ -975,8 +1255,8 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     )
     style.addLayer(
         FillLayer("shroud-fill", SRC_SHROUD).withProperties(
-            fillColor("#4A3E2D"),
-            fillOpacity(0.56f),
+            fillPattern(IMG_FOG_PATTERN),
+            fillOpacity(0.84f),
         ),
     )
     style.addLayer(
@@ -1146,11 +1426,29 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
-        CircleLayer("players-circle", SRC_PLAYERS).withProperties(
-            circleColor("#00897B"),
-            circleRadius(7.0f),
-            circleStrokeColor("#FFFFFF"),
-            circleStrokeWidth(1.8f),
+        SymbolLayer("players-symbol", SRC_PLAYERS).withProperties(
+            iconImage("player_ally"),
+            iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            iconSize(
+                Expression.interpolate(
+                    Expression.exponential(1.5f),
+                    Expression.zoom(),
+                    Expression.stop(12.0, 0.20f),
+                    Expression.stop(15.0, 0.45f),
+                    Expression.stop(18.0, 0.85f),
+                ),
+            ),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true),
+            textField(Expression.get("username")),
+            textFont(arrayOf("Noto Sans Bold")),
+            textSize(11.0f),
+            textColor("#1E221D"),
+            textHaloColor("#FAF2E1"),
+            textHaloWidth(1.6f),
+            textOffset(arrayOf(0f, 0.45f)),
+            textAnchor(Property.TEXT_ANCHOR_TOP),
+            textOptional(true),
         ),
     )
     style.addLayer(
@@ -1214,7 +1512,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
         ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
-        ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values))
+        ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
         ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers))
 }

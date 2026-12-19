@@ -26,7 +26,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ---
 
-## Complete Sprite Inventory (37 Sprites)
+## Complete Sprite Inventory (40 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -54,7 +54,10 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `find_rare_relic` | Rare Relic (Exclusive) | Rare Finding | Interactive overlay | `#E01E68`, `#FF629C`, `#FFD84A` | Approved & Integrated |
 | `find_ancient_ruin` | Ancient Ruin (Co-op) | Rare Finding | Interactive overlay | `#7C38C8`, `#B878F8`, `#D6CEDC` | Approved & Integrated |
 | `find_resource_cache` | Treasure Chest (Co-op) | Rare Finding | Interactive overlay | `#D88A1E`, `#FFD448`, `#2AD8E8` | Approved & Integrated |
-| `struct_hut` | Home Hut (Active) | Structure | Interactive overlay | `#E6A832`, `#C47E1E`, `#52BE54` | Approved & Integrated |
+| `struct_hut` | Home Hut (Lv.1) | Structure | Interactive overlay | `#E6A832`, `#C47E1E`, `#52BE54` | Approved & Integrated |
+| `struct_hut_lv2` | Home Homestead (Lv.2) | Structure | Interactive overlay | `#D45B3E`, `#F07C56`, `#E8B848` | Approved & Integrated |
+| `struct_hut_lv3` | Home Lodge (Lv.3) | Structure | Interactive overlay | `#2A7A5E`, `#46A882`, `#5CE4FF` | Approved & Integrated |
+| `struct_hut_lv4` | Home Citadel (Lv.4) | Structure | Interactive overlay | `#F4EEE0`, `#286EE0`, `#FFD448` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
 | `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
@@ -72,7 +75,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ## Integration Summary
 
-All 37 sprites above are integrated into production:
+All 40 sprites above are integrated into production:
 1. **Tile-Baked Environment (`importer/tiles.py`)**: Front-up 3/4 houses (`tile_house_*` with open ~`4.6e-6` urban spacing at `32px`), ~2× larger real-POI civic/market/farm landmarks (`tile_bldg_*` at `62px` / `124px` max anchored on warm stone/golden courtyards), and greenery (`tile_bush_round`, `tile_tulips_mix`, `tile_wildflowers`) are baked directly into `z=15..17` map PNG tiles (`MARGIN = 64`), respecting road and water clearances (`?v=minish4`).
 2. **Fixed ~1-in-8–9 Neighborhood Harvest Overlays (`hexgen.py`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`)**: Render server-assigned `res_tree_*`, `res_rock_*`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` strictly on the `340` DB-backed resource node hexes (spaced `>= 2` hexes apart, with boosted choppable trees in woods/parks and 3D sticker-rimmed `res_rock_quarry`, `res_rock_boulder`, and braided `res_food_wheat`), and automatically hide them while the hex is on its 6-hour harvest cooldown.
 3. **Elevated 3D Findings & Fortified Co-op Structures (`WorldMapScreen.kt`, `generate_sprite_catalog.py`)**: Findings render as luminous 3D RPG pin medallions (`find_rare_relic`, `find_ancient_ruin`) and sunbeam-lit open treasure chests (`find_resource_cache`) over blurred ground halos & bright rings; Co-op Structures render on fortified `#FFFDF4`-rimmed stone plinths at larger bottom-anchored zoom scales (`?v=minish4`).
