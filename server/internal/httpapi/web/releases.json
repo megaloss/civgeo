@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.6.1",
+    "build": 9,
+    "date": "2026-12-19",
+    "title": "MapLibre Visual Polish & Feathered Fog of War",
+    "highlights": [
+      "Reclaimed top-of-screen map space with a tighter two-row HUD and clear surplus Granary formatting (e.g. 100/100 (+206)), plus a red North indicator triangle on the Compass button.",
+      "Improved figure-ground contrast: slightly muted base raster tiles, warm parchment ground pedestals and soft drop shadows behind ready resource nodes, and centered ground halos directly under structures and findings.",
+      "Replaced flat repeating fog edges with seamless multi-scale cloud textures (512x512 fog_canvas + 384x384 fog_wisps) and soft blurred atmospheric edge feathering over map labels.",
+      "Added dark-brown casing lines beneath k=1 and current hex rings plus a pulsing blue aura ring around your live location beacon."
+    ]
+  },
+  {
     "version": "0.6.0",
     "build": 8,
     "date": "2026-12-19",

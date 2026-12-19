@@ -585,9 +585,14 @@ private fun StructureSheetContent(
     if (structure.status == "active" && factionEconomy != null && player != null) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
-            text = "Faction Granary: ${factionEconomy.granaryFood.toInt()} / ${factionEconomy.granaryCap} Food",
+            text = "Faction Granary: ${factionEconomy.formatGranaryCompact()}",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
+            color = if (factionEconomy.isOverCap && !factionEconomy.inFamine) {
+                Color(0xFF2E7D32)
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
         )
         Text(
             text = "Reward: +1 Era Score per 5 Food deposited (min +1)",

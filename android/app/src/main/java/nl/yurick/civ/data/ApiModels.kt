@@ -218,6 +218,18 @@ data class FactionEconomyDto(
     @SerialName("famine_grace_ends_at") val famineGraceEndsAt: String? = null,
     @SerialName("next_decay_at") val nextDecayAt: String? = null,
 ) {
+    val isOverCap: Boolean
+        get() = granaryCap > 0 && granaryFood.toInt() > granaryCap
+
+    fun formatGranaryCompact(): String {
+        val food = granaryFood.toInt()
+        return if (granaryCap > 0 && food > granaryCap) {
+            "$granaryCap/$granaryCap (+${food - granaryCap})"
+        } else {
+            "$food/${granaryCap}F"
+        }
+    }
+
     fun remainingGraceMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
         val raw = famineGraceEndsAt ?: return 0L
         val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L

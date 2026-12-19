@@ -382,5 +382,23 @@ class ApiModelsTest {
         assertEquals(20L, beaconPlayer.remainingBeaconMinutes(nowMs))
         assertEquals(0L, beaconPlayer.remainingBeaconMinutes(afterMs))
         assertEquals(0L, slotted.player.remainingBeaconMinutes(nowMs))
+
+        assertTrue(dep.factionEconomy.granaryFood < dep.factionEconomy.granaryCap)
+        assertFalse(dep.factionEconomy.isOverCap)
+        val overCapEcon = FactionEconomyDto(
+            factionId = "f-1",
+            factionName = "Settlers",
+            population = 4,
+            uniqueVisionHexes = 48,
+            granaryFood = 306.0,
+            granaryCap = 100,
+            upkeepPerHour = 0.6,
+            sciencePerHour = 0.4,
+            eraPerHour = 1.0,
+        )
+        assertTrue(overCapEcon.isOverCap)
+        assertEquals("100/100 (+206)", overCapEcon.formatGranaryCompact())
+        assertEquals("85/100F", overCapEcon.copy(granaryFood = 85.4).formatGranaryCompact())
+        assertEquals("100/100F", overCapEcon.copy(granaryFood = 100.0).formatGranaryCompact())
     }
 }

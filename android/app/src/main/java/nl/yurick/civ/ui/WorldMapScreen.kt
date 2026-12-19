@@ -12,6 +12,13 @@ import android.util.DisplayMetrics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,12 +67,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -96,8 +107,10 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleBlur
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circlePitchAlignment
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
@@ -106,6 +119,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconOffset
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconSize
@@ -146,6 +160,7 @@ private const val SRC_PLAYERS = "civ-players-src"
 private const val SRC_SELF = "civ-self-src"
 private const val IMG_HEADING = "civ-player-heading"
 private const val IMG_FOG_PATTERN = "civ-fog-pattern"
+private const val IMG_FOG_WISPS = "civ-fog-wisps"
 
 private val RESOURCE_OVERLAY_SPRITES: Map<String, Int> = mapOf(
     "res_tree_oak" to R.drawable.res_tree_oak,
@@ -350,6 +365,25 @@ fun WorldMapScreen(
             ?.setGeoJson(GeoJsonBuilder.buildSelfMarkerGeoJson(state.currentLat, state.currentLon, state.headingDeg))
     }
 
+    val pulseTransition = rememberInfiniteTransition(label = "selfBeaconPulse")
+    val pulseProgress by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "selfPulseProgress",
+    )
+    LaunchedEffect(mapStyleReady, pulseProgress) {
+        val style = mapStyleReady ?: return@LaunchedEffect
+        style.getLayerAs<CircleLayer>("self-pulse-ring")?.setProperties(
+            circleRadius(11.0f + pulseProgress * 15.0f),
+            circleOpacity((1f - pulseProgress) * 0.36f),
+            circleStrokeOpacity((1f - pulseProgress) * 0.65f),
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -435,8 +469,8 @@ fun WorldMapScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             HudCard(
                 state = state,
@@ -480,11 +514,25 @@ fun WorldMapScreen(
                 },
                 contentColor = MaterialTheme.colorScheme.primary,
             ) {
-                Text(
-                    text = compassShortLabel(state.headingDeg),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Canvas(modifier = Modifier.size(width = 10.dp, height = 6.dp)) {
+                        val tri = ComposePath().apply {
+                            moveTo(size.width / 2f, 0f)
+                            lineTo(size.width, size.height)
+                            lineTo(0f, size.height)
+                            close()
+                        }
+                        drawPath(tri, color = Color(0xFFD32F2F))
+                    }
+                    Text(
+                        text = compassShortLabel(state.headingDeg),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             if (homeStruct != null && homeCenter != null) {
@@ -683,7 +731,7 @@ private fun HudCard(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         ),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -696,11 +744,11 @@ private fun HudCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Text(
                             text = player?.username ?: "Settler",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -708,7 +756,7 @@ private fun HudCard(
                         Image(
                             painter = painterResource(R.drawable.hud_era),
                             contentDescription = "Era Score",
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                         Text(
                             text = "${player?.eraScore ?: 0}",
@@ -731,16 +779,24 @@ private fun HudCard(
                         }
                     }
                     val econ = state.factionEconomy
-                    val statusLine = buildString {
+                    val statusAnnotated = buildAnnotatedString {
                         append(compassLabel(state.headingDeg))
                         if (econ != null) {
-                            append(" • Pop ${econ.population} • ${econ.granaryFood.toInt()}/${econ.granaryCap}F")
+                            append(" • Pop ${econ.population} • ")
+                            val granaryStyle = when {
+                                econ.inFamine -> SpanStyle(color = Color(0xFFC62828), fontWeight = FontWeight.Bold)
+                                econ.isOverCap -> SpanStyle(color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                                else -> SpanStyle()
+                            }
+                            withStyle(granaryStyle) {
+                                append(econ.formatGranaryCompact())
+                            }
                         }
                     }
                     Text(
-                        text = statusLine,
+                        text = statusAnnotated,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (econ?.inFamine == true) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -749,21 +805,30 @@ private fun HudCard(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { hudExpanded = !hudExpanded }) {
+                    IconButton(
+                        onClick = { hudExpanded = !hudExpanded },
+                        modifier = Modifier.size(40.dp),
+                    ) {
                         Icon(
                             imageVector = if (hudExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = if (hudExpanded) "Collapse HUD" else "Expand HUD",
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    IconButton(onClick = onRefresh) {
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(40.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Sync map",
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(40.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
                             contentDescription = "Settings",
@@ -779,10 +844,10 @@ private fun HudCard(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = 2.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -870,10 +935,14 @@ private fun HudCard(
                                             ""
                                         }
                                         Text(
-                                            text = "Granary ${econ.granaryFood.toInt()}/${econ.granaryCap}$hoursNote",
+                                            text = "Granary ${econ.formatGranaryCompact()}$hoursNote",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (econ.inFamine) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+                                            color = when {
+                                                econ.inFamine -> Color(0xFFB71C1C)
+                                                econ.isOverCap -> Color(0xFF2E7D32)
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            },
                                         )
                                         Text(
                                             text = "+${String.format("%.1f", econ.sciencePerHour)}Sci • +${String.format("%.1f", econ.eraPerHour)}Era • -${String.format("%.1f", econ.upkeepPerHour)}F/h",
@@ -1007,11 +1076,11 @@ private fun ResourceChip(drawableRes: Int, label: String, amount: Int) {
         Image(
             painter = painterResource(drawableRes),
             contentDescription = label,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
         )
         Text(
             text = amount.toString(),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
         )
     }
@@ -1079,7 +1148,8 @@ private fun createPlayerHeadingBitmap(): Bitmap {
 
 private fun initLayers(context: Context, style: Style, state: GameUiState, tileBaseUrl: String) {
     style.addImage(IMG_HEADING, createPlayerHeadingBitmap())
-    style.addImage(IMG_FOG_PATTERN, decodeSprite(context, R.drawable.fog_canvas))
+    style.addImage(IMG_FOG_PATTERN, decodeSprite(context, R.drawable.fog_canvas, DisplayMetrics.DENSITY_MEDIUM))
+    style.addImage(IMG_FOG_WISPS, decodeSprite(context, R.drawable.fog_wisps, DisplayMetrics.DENSITY_MEDIUM))
 
     for ((name, resId) in RESOURCE_OVERLAY_SPRITES) {
         style.addImage(name, decodeSprite(context, resId))
@@ -1201,11 +1271,29 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
     )
     style.addLayer(
+        LineLayer("hex-inrange-casing", SRC_HEXES)
+            .withFilter(Expression.eq(Expression.get("is_in_range"), Expression.literal(true)))
+            .withProperties(
+                lineColor("#4A3E2D"),
+                lineWidth(4.0f),
+                lineOpacity(0.62f),
+            ),
+    )
+    style.addLayer(
         LineLayer("hex-inrange-outline", SRC_HEXES)
             .withFilter(Expression.eq(Expression.get("is_in_range"), Expression.literal(true)))
             .withProperties(
                 lineColor("#FFE066"),
-                lineWidth(2.2f),
+                lineWidth(2.4f),
+            ),
+    )
+    style.addLayer(
+        LineLayer("hex-current-casing", SRC_HEXES)
+            .withFilter(Expression.eq(Expression.get("is_current"), Expression.literal(true)))
+            .withProperties(
+                lineColor("#4A3E2D"),
+                lineWidth(5.4f),
+                lineOpacity(0.68f),
             ),
     )
     style.addLayer(
@@ -1235,6 +1323,29 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        CircleLayer("resource-nodes-pedestal", SRC_RESOURCES).apply {
+            minZoom = 13.5f
+            setProperties(
+                circleColor("#FFF8E7"),
+                circleOpacity(0.65f),
+                circleStrokeColor("#4A3E2D"),
+                circleStrokeWidth(1.2f),
+                circleStrokeOpacity(0.55f),
+                circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+                circleRadius(
+                    Expression.interpolate(
+                        Expression.exponential(1.75f),
+                        Expression.zoom(),
+                        Expression.stop(13.5, 5.0f),
+                        Expression.stop(15.5, 11.0f),
+                        Expression.stop(17.0, 20.0f),
+                        Expression.stop(19.0, 34.0f),
+                    ),
+                ),
+            )
+        },
+    )
+    style.addLayer(
         SymbolLayer("resource-nodes-symbol", SRC_RESOURCES).apply {
             minZoom = 13.5f
             setProperties(
@@ -1260,9 +1371,39 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        LineLayer("shroud-edge-feather", SRC_SHROUD).withProperties(
+            lineColor("#DDD4C2"),
+            lineWidth(14.0f),
+            lineBlur(10.0f),
+            lineOpacity(0.45f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("fog-edge-shadow", SRC_FOG).withProperties(
+            lineColor("#4A3E2D"),
+            lineWidth(26.0f),
+            lineBlur(18.0f),
+            lineOpacity(0.18f),
+        ),
+    )
+    style.addLayer(
         FillLayer("fog-fill", SRC_FOG).withProperties(
             fillPattern(IMG_FOG_PATTERN),
             fillOpacity(1.0f),
+        ),
+    )
+    style.addLayer(
+        FillLayer("fog-wisps-fill", SRC_FOG).withProperties(
+            fillPattern(IMG_FOG_WISPS),
+            fillOpacity(0.58f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("fog-edge-feather", SRC_FOG).withProperties(
+            lineColor("#DDD4C2"),
+            lineWidth(22.0f),
+            lineBlur(16.0f),
+            lineOpacity(0.92f),
         ),
     )
     style.addLayer(
@@ -1290,6 +1431,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
                 circleOpacity(0.14f),
                 circleStrokeColor("#FFD54F"),
                 circleStrokeWidth(2.6f),
+                circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
                 circleRadius(
                     Expression.interpolate(
                         Expression.exponential(1.5f),
@@ -1307,6 +1449,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             circleOpacity(0.28f),
             circleStrokeColor("#FFFDF4"),
             circleStrokeWidth(2.2f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             circleRadius(
                 Expression.interpolate(
                     Expression.exponential(1.5f),
@@ -1322,6 +1465,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         SymbolLayer("structures-symbol", SRC_STRUCTURES).withProperties(
             iconImage(Expression.get("icon")),
             iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            iconOffset(arrayOf(0f, 22f)),
             iconSize(
                 Expression.interpolate(
                     Expression.exponential(1.65f),
@@ -1348,7 +1492,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             textColor("#241E18"),
             textHaloColor("#FAF2E1"),
             textHaloWidth(1.8f),
-            textOffset(arrayOf(0f, 0.55f)),
+            textOffset(arrayOf(0f, 0.9f)),
             textAnchor(Property.TEXT_ANCHOR_TOP),
             textMaxWidth(10.0f),
             textAllowOverlap(false),
@@ -1360,6 +1504,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             circleColor(Expression.get("color")),
             circleOpacity(0.45f),
             circleBlur(0.65f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             circleRadius(
                 Expression.interpolate(
                     Expression.exponential(1.5f),
@@ -1377,6 +1522,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             circleOpacity(0.18f),
             circleStrokeColor("#FFFDF4"),
             circleStrokeWidth(2.0f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             circleRadius(
                 Expression.interpolate(
                     Expression.exponential(1.5f),
@@ -1392,6 +1538,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         SymbolLayer("findings-symbol", SRC_FINDINGS).withProperties(
             iconImage(Expression.get("icon")),
             iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            iconOffset(arrayOf(0f, 16f)),
             iconSize(
                 Expression.interpolate(
                     Expression.exponential(1.65f),
@@ -1418,7 +1565,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             textColor("#241E18"),
             textHaloColor("#FAF2E1"),
             textHaloWidth(1.8f),
-            textOffset(arrayOf(0f, 0.55f)),
+            textOffset(arrayOf(0f, 0.8f)),
             textAnchor(Property.TEXT_ANCHOR_TOP),
             textMaxWidth(10.0f),
             textAllowOverlap(false),
@@ -1449,6 +1596,17 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             textOffset(arrayOf(0f, 0.45f)),
             textAnchor(Property.TEXT_ANCHOR_TOP),
             textOptional(true),
+        ),
+    )
+    style.addLayer(
+        CircleLayer("self-pulse-ring", SRC_SELF).withProperties(
+            circleColor("#42A5F5"),
+            circleOpacity(0.32f),
+            circleRadius(14.0f),
+            circleStrokeColor("#90CAF9"),
+            circleStrokeWidth(2.0f),
+            circleStrokeOpacity(0.55f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
         ),
     )
     style.addLayer(

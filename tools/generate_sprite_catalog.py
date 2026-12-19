@@ -125,6 +125,27 @@ def _compose_pop(
     return combined.resize((256, 256), Image.Resampling.LANCZOS)
 
 
+def _compose_res(
+    shadow_bounds: tuple[int, int, int, int],
+    draw_fn,
+    sticker_rim: bool = True,
+) -> Image.Image:
+    base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    sh = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    x0, y0, x1, y1 = shadow_bounds
+    sd.ellipse([x0, y0, x1, y1], fill=(32, 22, 14, 115))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=9))
+    base = Image.alpha_composite(base, sh)
+    fg = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(fg)
+    draw_fn(fg, d)
+    if sticker_rim:
+        fg = _with_sticker_rim(fg, radius_px=7)
+    combined = Image.alpha_composite(base, fg)
+    return combined.resize((256, 256), Image.Resampling.LANCZOS)
+
+
 def _draw_sparkle(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, fill: tuple[int, int, int, int] = (255, 252, 224, 255)) -> None:
     pts = []
     for i in range(8):
@@ -557,7 +578,7 @@ def draw_tile_bush_round() -> Image.Image:
 
 
 def draw_res_food_berries() -> Image.Image:
-    return _compose((64, 344, 448, 424), lambda _, d: _draw_bush(d, berries=True))
+    return _compose_res((68, 356, 444, 430), lambda _, d: _draw_bush(d, berries=True))
 
 
 def draw_tile_tulips_mix() -> Image.Image:
@@ -610,7 +631,7 @@ def draw_res_tree_oak() -> Image.Image:
             d.ellipse([cx + ox - sr, cy + oy - sr, cx + ox + sr, cy + oy + sr], fill=(92, 206, 92, 255))
         d.ellipse([cx - 78, cy - 96, cx + 48, cy + 20], fill=(120, 220, 98, 255))
 
-    return _compose((92, 376, 420, 452), paint)
+    return _compose_res((96, 384, 416, 456), paint)
 
 
 def draw_res_tree_pine() -> Image.Image:
@@ -631,7 +652,7 @@ def draw_res_tree_pine() -> Image.Image:
         pine(356, 416, 260, 96)
         pine(256, 434, 304, 114)
 
-    return _compose((60, 386, 452, 462), paint)
+    return _compose_res((64, 392, 448, 464), paint)
 
 
 def draw_res_rock_boulder() -> Image.Image:
@@ -840,7 +861,7 @@ def draw_res_food_cow() -> Image.Image:
         # Gold cowbell
         d.ellipse([146, 260, 176, 294], fill=(255, 212, 72, 255), outline=OUTLINE, width=6)
 
-    return _compose((84, 378, 434, 444), paint)
+    return _compose_res((86, 386, 432, 450), paint)
 
 
 def draw_res_food_fish() -> Image.Image:
@@ -887,7 +908,7 @@ def draw_res_food_fish() -> Image.Image:
         d.chord([88, 304, 156, 372], start=0, end=180, fill=(255, 255, 255, 255), outline=OUTLINE, width=8)
         d.ellipse([100, 314, 118, 328], fill=(255, 168, 168, 255))
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_res_science_study() -> Image.Image:
@@ -928,7 +949,7 @@ def draw_res_science_study() -> Image.Image:
         for mx, my, mr in ((144, 114, 11), (368, 108, 11), (350, 160, 8)):
             d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(92, 228, 255, 255), outline=OUTLINE, width=5)
 
-    return _compose((118, 378, 394, 444), paint)
+    return _compose_res((118, 384, 394, 448), paint)
 
 
 def draw_res_harvest_ready() -> Image.Image:
@@ -944,7 +965,7 @@ def draw_res_harvest_ready() -> Image.Image:
         d.polygon(pts, fill=(255, 226, 72, 255))
         d.line(pts + [pts[0]], fill=OUTLINE, width=9)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_find_rare_relic() -> Image.Image:
@@ -1423,7 +1444,7 @@ def draw_hud_food() -> Image.Image:
         rotated = loaf.rotate(38, resample=Image.Resampling.BICUBIC)
         fg.alpha_composite(rotated)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_hud_wood() -> Image.Image:
@@ -1485,7 +1506,7 @@ def draw_hud_wood() -> Image.Image:
         d.line(leaf + [leaf[0]], fill=OUTLINE, width=8)
         d.line([(170, 184), (126, 136)], fill=(52, 138, 42, 255), width=5)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_hud_stone() -> Image.Image:
@@ -1498,7 +1519,7 @@ def draw_hud_stone() -> Image.Image:
         d.line([(284, 224), (286, 406)], fill=(44, 52, 64, 255), width=9)
         d.line(blk + [blk[0]], fill=(44, 52, 64, 255), width=11)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_hud_science() -> Image.Image:
@@ -1511,7 +1532,7 @@ def draw_hud_science() -> Image.Image:
         d.line(body + [body[0]], fill=OUTLINE, width=11)
         d.ellipse([236, 306, 272, 342], fill=(255, 255, 255, 255))
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_hud_era() -> Image.Image:
@@ -1530,7 +1551,7 @@ def draw_hud_era() -> Image.Image:
         d.polygon(inner, fill=(255, 212, 72, 255))
         d.line(pts + [pts[0]], fill=OUTLINE, width=11)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_player_self() -> Image.Image:
@@ -1547,7 +1568,7 @@ def draw_player_self() -> Image.Image:
         # Cobalt position orb
         d.ellipse([198, 262, 314, 378], fill=(30, 136, 229, 255), outline=(255, 255, 255, 255), width=14)
 
-    return _compose(None, paint)
+    return _compose_res((72, 366, 440, 444), paint)
 
 
 def draw_player_ally() -> Image.Image:
