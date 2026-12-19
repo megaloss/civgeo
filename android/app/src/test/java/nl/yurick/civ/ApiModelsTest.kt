@@ -7,6 +7,7 @@ import nl.yurick.civ.data.ApiErrorEnvelope
 import nl.yurick.civ.data.AppVersionDto
 import nl.yurick.civ.data.BootstrapResponse
 import nl.yurick.civ.data.ChangePasswordRequest
+import nl.yurick.civ.data.ClaimFindingResponse
 import nl.yurick.civ.data.DepositFoodResponse
 import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.HarvestFarmResponse
@@ -400,5 +401,75 @@ class ApiModelsTest {
         assertEquals("100/100 (+206)", overCapEcon.formatGranaryCompact())
         assertEquals("85/100F", overCapEcon.copy(granaryFood = 85.4).formatGranaryCompact())
         assertEquals("100/100F", overCapEcon.copy(granaryFood = 100.0).formatGranaryCompact())
+
+        val claimRaw = """
+            {
+              "finding_id": "f-99",
+              "kind": "rare_relic",
+              "title": "Koningshof",
+              "sprite_key": "relic_copper_kettle",
+              "relic_title": "Copper Kettle of Koningshof",
+              "landmark_name": "Koningshof",
+              "reward": {"food": 5, "wood": 5, "stone": 15, "science": 20},
+              "era_score_gained": 10,
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 25, "wood": 25, "stone": 25, "science": 20},
+                "era_score": 60
+              }
+            }
+        """.trimIndent()
+        val claimResp = json.decodeFromString<ClaimFindingResponse>(claimRaw)
+        assertEquals("rare_relic", claimResp.kind)
+        assertEquals("relic_copper_kettle", claimResp.spriteKey)
+        assertEquals("Copper Kettle of Koningshof", claimResp.relicTitle)
+        assertEquals("Koningshof", claimResp.landmarkName)
+
+        val bootWithRelicsRaw = """
+            {
+              "regions": [],
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
+                "era_score": 10
+              },
+              "discovered_hexes": [],
+              "findings": [],
+              "claimed_rare_relics": [{
+                "id": "f-99",
+                "h3_index": "8a1968b654c7fff",
+                "sprite_key": "relic_copper_kettle",
+                "relic_title": "Copper Kettle of Koningshof",
+                "landmark_name": "Koningshof",
+                "claimed_by_username": "yurick",
+                "claimed_at": "2026-12-19T12:00:00Z",
+                "lat": 52.012,
+                "lon": 4.360
+              }],
+              "structures": [],
+              "collected_relics": [{
+                "finding_claim_id": "fc-1",
+                "finding_id": "f-99",
+                "sprite_key": "relic_copper_kettle",
+                "relic_title": "Copper Kettle of Koningshof",
+                "landmark_name": "Koningshof",
+                "kind": "rare_relic",
+                "claimed_at": "2026-12-19T12:00:00Z",
+                "consumed_for": null
+              }],
+              "latest_seq": 1
+            }
+        """.trimIndent()
+        val bootWithRelics = json.decodeFromString<BootstrapResponse>(bootWithRelicsRaw)
+        assertEquals(1, bootWithRelics.collectedRelics.size)
+        assertEquals("relic_copper_kettle", bootWithRelics.collectedRelics.first().spriteKey)
+        assertEquals(1, bootWithRelics.claimedRareRelics.size)
+        assertEquals("yurick", bootWithRelics.claimedRareRelics.first().claimedByUsername)
     }
 }

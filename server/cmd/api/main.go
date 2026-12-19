@@ -44,6 +44,10 @@ func main() {
 		logger.Error("frontier flag backfill failed", "err", err)
 		os.Exit(1)
 	}
+	if err := service.EnsureFindingSpriteKeys(ctx, pool); err != nil {
+		logger.Error("finding sprite key backfill failed", "err", err)
+		os.Exit(1)
+	}
 	logger.Info("database ready and migrations applied")
 
 	bus := eventbus.NewInMemoryBus(logger)

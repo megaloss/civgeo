@@ -79,6 +79,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.Middleware(deps.JWTSecret, writeError))
+				r.Get("/state", handleBootstrap(deps.WorldService, deps.Logger))
 				r.Get("/world/bootstrap", handleBootstrap(deps.WorldService, deps.Logger))
 				r.Post("/location", handleUpdateLocation(deps.WorldService, deps.Logger))
 				r.Post("/hexes/{h3}/harvest", handleHarvestHex(deps.WorldService, deps.Logger))

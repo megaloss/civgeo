@@ -555,7 +555,11 @@ private fun StructureSheetContent(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Image(
-                                            painter = painterResource(findingDrawableRes(relic.kind)),
+                                            painter = painterResource(
+                                                drawableForSpriteKey(relic.spriteKey)
+                                                    .takeIf { !relic.spriteKey.isNullOrBlank() }
+                                                    ?: findingDrawableRes(relic.kind),
+                                            ),
                                             contentDescription = relic.title,
                                             modifier = Modifier.size(28.dp),
                                         )
@@ -1001,9 +1005,9 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
 }
 
 internal fun findingDrawableRes(kind: String): Int = when (kind) {
-    "rare_relic" -> R.drawable.find_rare_relic
-    "ancient_ruin" -> R.drawable.find_ancient_ruin
-    else -> R.drawable.find_resource_cache
+    "rare_relic" -> R.drawable.relic_golden_crown_pin
+    "ancient_ruin" -> R.drawable.relic_ancient_ruin_pedestal
+    else -> R.drawable.relic_treasure_chest
 }
 
 internal fun resourceNodeDrawableRes(resourceNode: String?): Int = when (resourceNode) {

@@ -106,8 +106,8 @@ Resets the authenticated player's personal discoveries, harvests, finding claims
 
 ---
 
-### `GET /api/v1/world/bootstrap` *(Auth)*
-Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, `is_frontier`, and `next_harvest_at`, claimable findings within `"active"` hexes, faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `home_tier`, and `latest_seq`.
+### `GET /api/v1/state` & `GET /api/v1/world/bootstrap` *(Auth)*
+Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, `is_frontier`, and `next_harvest_at`, claimable findings within `"active"` hexes (with `sprite_key`), `claimed_rare_relics` (faded First Discoverer plaques on active hexes), faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `collected_relics` (Relic Vault entries with `finding_claim_id`, `sprite_key`, `relic_title`, `landmark_name`, `kind`, `claimed_at`, `consumed_for`), `home_tier`, and `latest_seq`.
 * **200 OK**:
   ```json
   {
@@ -116,7 +116,9 @@ Returns playable regions, player profile (including `home_structure_id`, `home_l
     "in_range_h3": ["8a1968b654c7fff"],
     "discovered_hexes": [HexDTO],
     "findings": [FindingDTO],
+    "claimed_rare_relics": [ClaimedRareRelicDTO],
     "structures": [StructureDTO],
+    "collected_relics": [CollectedRelicDTO],
     "territory": TerritoryDTO,
     "faction_economy": FactionEconomyDTO,
     "available_relics": [RelicItemDTO],
@@ -181,12 +183,16 @@ Harvests a DB-assigned fixed `resource_node` hex (`+2 era_score`, or weighted Fi
 ---
 
 ### `POST /api/v1/findings/{id}/claim` *(Auth)*
-Atomically claims a finding within `INTERACTION_RADIUS` (default `1` hex). Credits the finding's reward resources and `+10 era_score`.
+Atomically claims a finding within `INTERACTION_RADIUS` (default `1` hex). Credits the finding's reward resources and `+10 era_score`, returning the deterministic `sprite_key`, formatted `relic_title` (e.g. `"Copper Kettle of Koningshof"`), `landmark_name`, and `kind`.
 * **200 OK**:
   ```json
   {
     "finding_id": "uuid",
-    "title": "Nieuwe Kerk Delft",
+    "kind": "rare_relic",
+    "title": "Koningshof",
+    "sprite_key": "relic_copper_kettle",
+    "relic_title": "Copper Kettle of Koningshof",
+    "landmark_name": "Koningshof",
     "reward": {"food": 5, "wood": 5, "stone": 15, "science": 20},
     "era_score_gained": 10,
     "player": PlayerProfile

@@ -32,7 +32,11 @@ func NewFindingService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) 
 // ClaimFindingResponse is returned after a successful claim.
 type ClaimFindingResponse struct {
 	FindingID      string               `json:"finding_id"`
+	Kind           string               `json:"kind"`
 	Title          string               `json:"title"`
+	SpriteKey      string               `json:"sprite_key"`
+	RelicTitle     string               `json:"relic_title"`
+	LandmarkName   string               `json:"landmark_name"`
 	Reward         domain.Resources     `json:"reward"`
 	EraScoreGained int                  `json:"era_score_gained"`
 	Player         domain.PlayerProfile `json:"player"`
@@ -73,14 +77,15 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 	}
 
 	var targetH3, parentH3, kind, claimMode, title string
+	var osmID, storedSpriteKey *string
 	var rewardRaw []byte
 	var expiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT f.h3_index, h.parent_h3, f.kind, f.claim_mode, f.title, f.reward, f.expires_at
+		SELECT f.h3_index, h.parent_h3, f.kind, f.claim_mode, f.title, f.osm_id, f.sprite_key, f.reward, f.expires_at
 		FROM findings f
 		JOIN hexes h ON h.h3_index = f.h3_index
 		WHERE f.id = $1
-	`, findingID).Scan(&targetH3, &parentH3, &kind, &claimMode, &title, &rewardRaw, &expiresAt)
+	`, findingID).Scan(&targetH3, &parentH3, &kind, &claimMode, &title, &osmID, &storedSpriteKey, &rewardRaw, &expiresAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ClaimFindingResponse{}, newAppError(http.StatusNotFound, "finding_not_found", "finding does not exist")
@@ -163,12 +168,25 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		return ClaimFindingResponse{}, fmt.Errorf("credit player reward: %w", err)
 	}
 
+	spriteKey := ResolveFindingSpriteKey(kind, storedSpriteKey, osmID, findingID)
+	landmarkName := title
+	relicTitle := title
+	if kind == "ancient_ruin" || kind == "rare_relic" {
+		relicTitle = FormatRelicTitle(spriteKey, landmarkName)
+		if storedSpriteKey == nil || *storedSpriteKey == "" {
+			if _, err := tx.Exec(ctx, `UPDATE findings SET sprite_key = $2 WHERE id = $1 AND sprite_key IS NULL`, findingID, spriteKey); err != nil {
+				return ClaimFindingResponse{}, fmt.Errorf("persist finding sprite_key: %w", err)
+			}
+		}
+	}
+
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "FindingClaimed", map[string]any{
 		"finding_id": findingID,
 		"h3_index":   targetH3,
 		"kind":       kind,
 		"claim_mode": claimMode,
 		"title":      title,
+		"sprite_key": spriteKey,
 		"player_id":  playerID,
 		"username":   username,
 	})
@@ -189,7 +207,11 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 
 	return ClaimFindingResponse{
 		FindingID:      findingID,
+		Kind:           kind,
 		Title:          title,
+		SpriteKey:      spriteKey,
+		RelicTitle:     relicTitle,
+		LandmarkName:   landmarkName,
 		Reward:         reward,
 		EraScoreGained: eraBonus,
 		Player:         profile,

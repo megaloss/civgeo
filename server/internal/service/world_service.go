@@ -33,18 +33,20 @@ func NewWorldService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *W
 
 // BootstrapResponse provides initial map regions, player state, explored hexes, faction structures, and territory.
 type BootstrapResponse struct {
-	Regions         []domain.RegionDTO       `json:"regions"`
-	Player          domain.PlayerProfile     `json:"player"`
-	InRangeH3       []string                 `json:"in_range_h3"`
-	DiscoveredHexes []domain.HexDTO          `json:"discovered_hexes"`
-	Findings        []domain.FindingDTO      `json:"findings"`
-	Structures      []domain.StructureDTO    `json:"structures"`
-	Territory       domain.TerritoryDTO      `json:"territory"`
-	FactionEconomy  domain.FactionEconomyDTO `json:"faction_economy"`
-	AvailableRelics []domain.RelicItemDTO    `json:"available_relics"`
-	SlottedRelics   []domain.SlottedRelicDTO `json:"slotted_relics"`
-	HomeTier        *domain.HomeTierInfoDTO  `json:"home_tier,omitempty"`
-	LatestSeq       int64                    `json:"latest_seq"`
+	Regions           []domain.RegionDTO           `json:"regions"`
+	Player            domain.PlayerProfile         `json:"player"`
+	InRangeH3         []string                     `json:"in_range_h3"`
+	DiscoveredHexes   []domain.HexDTO              `json:"discovered_hexes"`
+	Findings          []domain.FindingDTO          `json:"findings"`
+	ClaimedRareRelics []domain.ClaimedRareRelicDTO `json:"claimed_rare_relics"`
+	Structures        []domain.StructureDTO        `json:"structures"`
+	Territory         domain.TerritoryDTO          `json:"territory"`
+	FactionEconomy    domain.FactionEconomyDTO     `json:"faction_economy"`
+	AvailableRelics   []domain.RelicItemDTO        `json:"available_relics"`
+	SlottedRelics     []domain.SlottedRelicDTO     `json:"slotted_relics"`
+	CollectedRelics   []domain.CollectedRelicDTO   `json:"collected_relics"`
+	HomeTier          *domain.HomeTierInfoDTO      `json:"home_tier,omitempty"`
+	LatestSeq         int64                        `json:"latest_seq"`
 }
 
 // LocationRequest is sent periodically by the mobile client.
@@ -249,6 +251,10 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
+	collectedRelics, err := loadPlayerCollectedRelics(ctx, s.pool, playerID)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
 	shroudHours := 72 + buffs.ShroudMemoryHours
 
 	hexRows, err := s.pool.Query(ctx, `
@@ -294,6 +300,10 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
+	claimedRareRelics, err := s.queryClaimedRareRelics(ctx, activeCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
 
 	latestSeq, err := latestEventSeq(ctx, s.pool)
 	if err != nil {
@@ -310,18 +320,20 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	annotateStructuresInHomeRange(playerID, structures)
 
 	return BootstrapResponse{
-		Regions:         regions,
-		Player:          player,
-		InRangeH3:       inRangeH3,
-		DiscoveredHexes: hexes,
-		Findings:        findings,
-		Structures:      structures,
-		Territory:       terrDTO,
-		FactionEconomy:  factionEconomy,
-		AvailableRelics: availRelics,
-		SlottedRelics:   slottedRelics,
-		HomeTier:        BuildHomeTierInfo(player.HomeLevel),
-		LatestSeq:       latestSeq,
+		Regions:           regions,
+		Player:            player,
+		InRangeH3:         inRangeH3,
+		DiscoveredHexes:   hexes,
+		Findings:          findings,
+		ClaimedRareRelics: claimedRareRelics,
+		Structures:        structures,
+		Territory:         terrDTO,
+		FactionEconomy:    factionEconomy,
+		AvailableRelics:   availRelics,
+		SlottedRelics:     slottedRelics,
+		CollectedRelics:   collectedRelics,
+		HomeTier:          BuildHomeTierInfo(player.HomeLevel),
+		LatestSeq:         latestSeq,
 	}, nil
 }
 
@@ -1148,7 +1160,7 @@ func (s *WorldService) queryClaimableFindings(ctx context.Context, playerID stri
 		return []domain.FindingDTO{}, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT f.id::text, f.h3_index, f.kind, f.claim_mode, f.title, f.reward, f.lat, f.lon
+		SELECT f.id::text, f.h3_index, f.kind, f.claim_mode, f.title, f.sprite_key, f.reward, f.lat, f.lon
 		FROM findings f
 		WHERE f.h3_index = ANY($1)
 		  AND (f.expires_at IS NULL OR f.expires_at > now())
@@ -1169,6 +1181,45 @@ func (s *WorldService) queryClaimableFindings(ctx context.Context, playerID stri
 	}
 	defer rows.Close()
 	return scanFindingRows(rows)
+}
+
+func (s *WorldService) queryClaimedRareRelics(ctx context.Context, cells []string) ([]domain.ClaimedRareRelicDTO, error) {
+	if len(cells) == 0 {
+		return []domain.ClaimedRareRelicDTO{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT f.id::text, f.h3_index, f.osm_id, f.sprite_key, f.title,
+		       p.username, COALESCE(f.claimed_at, f.created_at), f.lat, f.lon
+		FROM findings f
+		JOIN players p ON p.id = f.claimed_by
+		WHERE f.h3_index = ANY($1)
+		  AND f.kind = 'rare_relic'
+		  AND f.claimed_by IS NOT NULL
+		ORDER BY f.claimed_at DESC
+	`, cells)
+	if err != nil {
+		return nil, fmt.Errorf("query claimed rare relics: %w", err)
+	}
+	defer rows.Close()
+
+	list := []domain.ClaimedRareRelicDTO{}
+	for rows.Next() {
+		var c domain.ClaimedRareRelicDTO
+		var osmID, storedKey *string
+		var landmark string
+		if err := rows.Scan(
+			&c.ID, &c.H3Index, &osmID, &storedKey, &landmark,
+			&c.ClaimedByUsername, &c.ClaimedAt, &c.Lat, &c.Lon,
+		); err != nil {
+			return nil, err
+		}
+		key := ResolveFindingSpriteKey("rare_relic", storedKey, osmID, c.ID)
+		c.SpriteKey = key
+		c.LandmarkName = landmark
+		c.RelicTitle = FormatRelicTitle(key, landmark)
+		list = append(list, c)
+	}
+	return list, rows.Err()
 }
 
 func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, parentDisk []string) ([]domain.NearbyPlayerDTO, error) {

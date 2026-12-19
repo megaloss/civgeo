@@ -177,6 +177,7 @@ type FindingDTO struct {
 	Kind      string    `json:"kind"`
 	ClaimMode string    `json:"claim_mode"`
 	Title     string    `json:"title"`
+	SpriteKey *string   `json:"sprite_key,omitempty"`
 	Reward    Resources `json:"reward"`
 	Lat       float64   `json:"lat"`
 	Lon       float64   `json:"lon"`
@@ -200,6 +201,8 @@ type RelicItemDTO struct {
 	FindingID       string    `json:"finding_id"`
 	Kind            string    `json:"kind"`
 	Title           string    `json:"title"`
+	SpriteKey       string    `json:"sprite_key,omitempty"`
+	LandmarkName    string    `json:"landmark_name,omitempty"`
 	BuffType        string    `json:"buff_type"`
 	BuffName        string    `json:"buff_name"`
 	BuffDescription string    `json:"buff_description"`
@@ -213,12 +216,41 @@ type SlottedRelicDTO struct {
 	ClaimID         string    `json:"claim_id"`
 	RelicKind       string    `json:"relic_kind"`
 	RelicTitle      string    `json:"relic_title"`
+	SpriteKey       string    `json:"sprite_key,omitempty"`
+	LandmarkName    string    `json:"landmark_name,omitempty"`
 	BuffType        string    `json:"buff_type"`
 	BuffName        string    `json:"buff_name"`
 	BuffDescription string    `json:"buff_description"`
 	BuffValue       float64   `json:"buff_value"`
 	SlottedAt       time.Time `json:"slotted_at"`
 	CanSwapAt       time.Time `json:"can_swap_at"`
+}
+
+// CollectedRelicDTO lists any relic claimed by the player for the Relic Vault grid and detail view.
+type CollectedRelicDTO struct {
+	FindingClaimID string    `json:"finding_claim_id"`
+	FindingID      string    `json:"finding_id"`
+	SpriteKey      string    `json:"sprite_key"`
+	RelicTitle     string    `json:"relic_title"`
+	LandmarkName   string    `json:"landmark_name"`
+	Kind           string    `json:"kind"`
+	ClaimedAt      time.Time `json:"claimed_at"`
+	ConsumedFor    *string   `json:"consumed_for,omitempty"`
+	BuffName       string    `json:"buff_name,omitempty"`
+	BuffDesc       string    `json:"buff_description,omitempty"`
+}
+
+// ClaimedRareRelicDTO exposes claimed exclusive rare_relic landmarks for faded First Discoverer map plaques.
+type ClaimedRareRelicDTO struct {
+	ID                string    `json:"id"`
+	H3Index           string    `json:"h3_index"`
+	SpriteKey         string    `json:"sprite_key"`
+	RelicTitle        string    `json:"relic_title"`
+	LandmarkName      string    `json:"landmark_name"`
+	ClaimedByUsername string    `json:"claimed_by_username"`
+	ClaimedAt         time.Time `json:"claimed_at"`
+	Lat               float64   `json:"lat"`
+	Lon               float64   `json:"lon"`
 }
 
 // HomeTierInfoDTO describes the player's current Home Hut tier and next upgrade requirements.

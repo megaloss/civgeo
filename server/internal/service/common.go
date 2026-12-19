@@ -169,7 +169,7 @@ func scanFindingRows(rows pgx.Rows) ([]domain.FindingDTO, error) {
 		var f domain.FindingDTO
 		var rewardRaw []byte
 		if err := rows.Scan(
-			&f.ID, &f.H3Index, &f.Kind, &f.ClaimMode, &f.Title, &rewardRaw, &f.Lat, &f.Lon,
+			&f.ID, &f.H3Index, &f.Kind, &f.ClaimMode, &f.Title, &f.SpriteKey, &rewardRaw, &f.Lat, &f.Lon,
 		); err != nil {
 			return nil, err
 		}

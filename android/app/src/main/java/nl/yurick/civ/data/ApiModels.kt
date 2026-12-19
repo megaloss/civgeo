@@ -106,6 +106,7 @@ data class FindingDto(
     val kind: String,
     @SerialName("claim_mode") val claimMode: String,
     val title: String,
+    @SerialName("sprite_key") val spriteKey: String? = null,
     val reward: Resources,
     val lat: Double,
     val lon: Double,
@@ -129,6 +130,8 @@ data class RelicItemDto(
     @SerialName("finding_id") val findingId: String,
     val kind: String,
     val title: String,
+    @SerialName("sprite_key") val spriteKey: String? = null,
+    @SerialName("landmark_name") val landmarkName: String = "",
     @SerialName("buff_type") val buffType: String,
     @SerialName("buff_name") val buffName: String,
     @SerialName("buff_description") val buffDescription: String,
@@ -142,6 +145,8 @@ data class SlottedRelicDto(
     @SerialName("claim_id") val claimId: String,
     @SerialName("relic_kind") val relicKind: String,
     @SerialName("relic_title") val relicTitle: String,
+    @SerialName("sprite_key") val spriteKey: String? = null,
+    @SerialName("landmark_name") val landmarkName: String = "",
     @SerialName("buff_type") val buffType: String,
     @SerialName("buff_name") val buffName: String,
     @SerialName("buff_description") val buffDescription: String,
@@ -156,6 +161,33 @@ data class SlottedRelicDto(
         return (diffMs + 59_999L) / 60_000L
     }
 }
+
+@Serializable
+data class CollectedRelicDto(
+    @SerialName("finding_claim_id") val findingClaimId: String,
+    @SerialName("finding_id") val findingId: String = "",
+    @SerialName("sprite_key") val spriteKey: String,
+    @SerialName("relic_title") val relicTitle: String,
+    @SerialName("landmark_name") val landmarkName: String,
+    val kind: String,
+    @SerialName("claimed_at") val claimedAt: String,
+    @SerialName("consumed_for") val consumedFor: String? = null,
+    @SerialName("buff_name") val buffName: String = "",
+    @SerialName("buff_description") val buffDescription: String = "",
+)
+
+@Serializable
+data class ClaimedRareRelicDto(
+    val id: String,
+    @SerialName("h3_index") val h3Index: String,
+    @SerialName("sprite_key") val spriteKey: String = "",
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("landmark_name") val landmarkName: String = "",
+    @SerialName("claimed_by_username") val claimedByUsername: String,
+    @SerialName("claimed_at") val claimedAt: String = "",
+    val lat: Double,
+    val lon: Double,
+)
 
 @Serializable
 data class HomeTierInfoDto(
@@ -296,11 +328,13 @@ data class BootstrapResponse(
     @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
     @SerialName("discovered_hexes") val discoveredHexes: List<HexDto>,
     val findings: List<FindingDto>,
+    @SerialName("claimed_rare_relics") val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
     @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
     @SerialName("available_relics") val availableRelics: List<RelicItemDto> = emptyList(),
     @SerialName("slotted_relics") val slottedRelics: List<SlottedRelicDto> = emptyList(),
+    @SerialName("collected_relics") val collectedRelics: List<CollectedRelicDto> = emptyList(),
     @SerialName("home_tier") val homeTier: HomeTierInfoDto? = null,
     @SerialName("latest_seq") val latestSeq: Long,
 )
@@ -351,7 +385,11 @@ data class HarvestHexResponse(
 @Serializable
 data class ClaimFindingResponse(
     @SerialName("finding_id") val findingId: String,
+    val kind: String = "",
     val title: String,
+    @SerialName("sprite_key") val spriteKey: String = "",
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("landmark_name") val landmarkName: String = "",
     val reward: Resources,
     @SerialName("era_score_gained") val eraScoreGained: Int,
     val player: PlayerProfile,

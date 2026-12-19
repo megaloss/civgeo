@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import nl.yurick.civ.data.ClaimedRareRelicDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.LatLngDto
@@ -40,9 +41,9 @@ object GeoJsonBuilder {
     }
 
     fun findingIcon(kind: String): String = when (kind) {
-        "rare_relic" -> "find_rare_relic"
-        "ancient_ruin" -> "find_ancient_ruin"
-        else -> "find_resource_cache"
+        "rare_relic" -> "relic_golden_crown_pin"
+        "ancient_ruin" -> "relic_ancient_ruin_pedestal"
+        else -> "relic_treasure_chest"
     }
 
     fun structureColor(status: String, kind: String = "", connected: Boolean = true, level: Int = 1): String = when {
@@ -301,6 +302,32 @@ object GeoJsonBuilder {
                             put("claim_mode", f.claimMode)
                             put("color", findingColor(f.kind))
                             put("icon", findingIcon(f.kind))
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildClaimedRareRelicsGeoJson(
+        claimed: Collection<ClaimedRareRelicDto>,
+        hexesById: Map<String, HexDto>? = null,
+    ): String {
+        val features = buildJsonArray {
+            for (c in claimed) {
+                if (hexesById != null && hexesById[c.h3Index]?.visibility != "active") continue
+                add(
+                    pointFeature(
+                        lon = c.lon,
+                        lat = c.lat,
+                        properties = buildJsonObject {
+                            put("id", c.id)
+                            put("h3_index", c.h3Index)
+                            put("label", "★ ${c.claimedByUsername}")
+                            put("relic_title", c.relicTitle)
+                            put("landmark_name", c.landmarkName)
+                            put("icon", "relic_golden_crown_pin")
                         },
                     ),
                 )

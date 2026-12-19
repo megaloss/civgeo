@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.7.0",
+    "build": 10,
+    "date": "2026-12-19",
+    "title": "Relic Sprites, Claim Modal & Relic Vault",
+    "highlights": [
+      "Deterministic 31-relic sprite catalog (Copper Kettle, Delft Blue Vase, Viking Horn, Scout Cloak, etc.) paired with OSM landmark names (e.g. Copper Kettle of Koningshof).",
+      "Standardized outdoor category pins (treasure chest, stone ruin pedestal, glowing golden crown pin) plus faded First Discoverer plaques on claimed exclusive rare relics.",
+      "Spring-animated Claim Celebration modal (0.6x -> 1.1x -> 1.0x over radial gold glow) with haptic confirmation and gold First Discoverer badge on rare relics.",
+      "Clickable top HUD Relic counter opening a 3-column Relic Vault collection grid showing collected full-color sprites, undiscovered silhouettes, provenance, and status."
+    ]
+  },
+  {
     "version": "0.6.1",
     "build": 9,
     "date": "2026-12-19",

@@ -5,6 +5,7 @@ import unittest
 
 import h3
 
+from importer.db import RELIC_SPRITE_KEYS, assign_finding_sprite_key
 from importer.tiles import write_places_geojson
 from importer.worker import compute_frontier_hexes
 
@@ -41,6 +42,15 @@ class WorkerHelpersTest(unittest.TestCase):
             data = json.loads(out.read_text(encoding="utf-8"))
             names = [f["properties"]["name"] for f in data["features"]]
             self.assertEqual(names, ["Delft", "Zoetermeer"])
+
+    def test_assign_finding_sprite_key_deterministic(self) -> None:
+        self.assertEqual(len(RELIC_SPRITE_KEYS), 31)
+        self.assertIsNone(assign_finding_sprite_key("resource_cache", "node/1", "8a1968b654c7fff", "Park"))
+        k1 = assign_finding_sprite_key("rare_relic", "node/12345", "8a1968b654c7fff", "Nieuwe Kerk")
+        k2 = assign_finding_sprite_key("rare_relic", "node/12345", "8a1968b654c7fff", "Nieuwe Kerk")
+        self.assertIsNotNone(k1)
+        self.assertEqual(k1, k2)
+        self.assertIn(k1, RELIC_SPRITE_KEYS)
 
 
 if __name__ == "__main__":

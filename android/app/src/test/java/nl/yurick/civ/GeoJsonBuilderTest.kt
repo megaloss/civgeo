@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import nl.yurick.civ.data.ClaimedRareRelicDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.LatLngDto
@@ -189,7 +190,24 @@ class GeoJsonBuilderTest {
         assertEquals(1, fFeatures.size)
         val fProps = fFeatures[0].jsonObject["properties"]!!.jsonObject
         assertEquals("f-1", fProps["id"]!!.jsonPrimitive.content)
-        assertEquals("find_rare_relic", fProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("relic_golden_crown_pin", fProps["icon"]!!.jsonPrimitive.content)
+        assertEquals("relic_ancient_ruin_pedestal", GeoJsonBuilder.findingIcon("ancient_ruin"))
+        assertEquals("relic_treasure_chest", GeoJsonBuilder.findingIcon("resource_cache"))
+
+        val claimedRare = ClaimedRareRelicDto(
+            id = "f-claimed",
+            h3Index = sampleHex.h3Index,
+            spriteKey = "relic_copper_kettle",
+            relicTitle = "Copper Kettle of Koningshof",
+            landmarkName = "Koningshof",
+            claimedByUsername = "yurick",
+            lat = 52.012,
+            lon = 4.360,
+        )
+        val claimedJson = GeoJsonBuilder.buildClaimedRareRelicsGeoJson(listOf(claimedRare), hexesMap)
+        val claimedFeatures = Json.parseToJsonElement(claimedJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, claimedFeatures.size)
+        assertEquals("★ yurick", claimedFeatures[0].jsonObject["properties"]!!.jsonObject["label"]!!.jsonPrimitive.content)
 
         val structure = StructureDto(
             id = "s-1",

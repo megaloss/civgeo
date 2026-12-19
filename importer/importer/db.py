@@ -1,9 +1,59 @@
+import hashlib
 import json
 
 import psycopg
 
 from importer.config import RegionConfig
 from importer.hexgen import FindingRecord, HexRecord
+
+
+RELIC_SPRITE_KEYS: tuple[str, ...] = (
+    "relic_amber_pendant_necklace",
+    "relic_ancient_hourglass",
+    "relic_bronze_bell",
+    "relic_bronze_skeleton_key",
+    "relic_bronze_spyglass",
+    "relic_canal_compass",
+    "relic_cartographers_astrolabe",
+    "relic_carved_oak_shield",
+    "relic_copper_kettle",
+    "relic_cyan_crystal_prism",
+    "relic_delft_blue_vase",
+    "relic_emerald_signet_ring",
+    "relic_golden_compass",
+    "relic_golden_river_chalice",
+    "relic_golden_sickle",
+    "relic_golden_tulip",
+    "relic_iron_gauntlet",
+    "relic_leather_grimoire",
+    "relic_monk_rosary",
+    "relic_mossy_stone_sundial",
+    "relic_obsidian_arrowhead",
+    "relic_pewter_tankard",
+    "relic_polder_plowshare",
+    "relic_polder_windmill_crest",
+    "relic_quill_and_inkwell",
+    "relic_scholars_ancient_scroll",
+    "relic_scout_cloak",
+    "relic_silver_wayfarer_lantern",
+    "relic_viking_horn",
+    "relic_wind_vane",
+    "relic_winged_boots",
+)
+
+
+def assign_finding_sprite_key(
+    kind: str,
+    osm_id: str | None,
+    h3_index: str,
+    title: str,
+) -> str | None:
+    """Deterministically assign one of 31 collectible relic sprites for ruins and rare relics."""
+    if kind not in ("ancient_ruin", "rare_relic"):
+        return None
+    seed = osm_id.strip() if osm_id and osm_id.strip() else f"{h3_index}:{title}"
+    digest_hex = hashlib.md5(seed.encode("utf-8")).hexdigest()[:7]
+    return RELIC_SPRITE_KEYS[int(digest_hex, 16) % len(RELIC_SPRITE_KEYS)]
 
 
 def persist_world(
@@ -149,22 +199,23 @@ def persist_world(
             finding_sql = (
                 """
                 INSERT INTO findings (
-                    h3_index, kind, claim_mode, title, osm_id, reward, lat, lon
+                    h3_index, kind, claim_mode, title, osm_id, sprite_key, reward, lat, lon
                 )
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                 ON CONFLICT (osm_id) WHERE osm_id IS NOT NULL DO NOTHING
                 """
                 if expand_region_bounds
                 else """
                 INSERT INTO findings (
-                    h3_index, kind, claim_mode, title, osm_id, reward, lat, lon
+                    h3_index, kind, claim_mode, title, osm_id, sprite_key, reward, lat, lon
                 )
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                 ON CONFLICT (osm_id) WHERE osm_id IS NOT NULL DO UPDATE SET
                     h3_index = EXCLUDED.h3_index,
                     kind = EXCLUDED.kind,
                     claim_mode = EXCLUDED.claim_mode,
                     title = EXCLUDED.title,
+                    sprite_key = COALESCE(findings.sprite_key, EXCLUDED.sprite_key),
                     reward = EXCLUDED.reward,
                     lat = EXCLUDED.lat,
                     lon = EXCLUDED.lon
@@ -179,6 +230,7 @@ def persist_world(
                         f.claim_mode,
                         f.title,
                         f.osm_id,
+                        assign_finding_sprite_key(f.kind, f.osm_id, f.h3_index, f.title),
                         json.dumps(f.reward),
                         f.lat,
                         f.lon,

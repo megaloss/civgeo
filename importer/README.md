@@ -27,7 +27,7 @@ Plain hexes carry zero `base_yields` (`EMPTY_YIELDS`) and cannot be harvested. R
 * **Res 8 Density Balancing (3–5× Sparser)**:
   * Thins dense historic areas (e.g., Delft) to at most **1–2 findings per H3 Res 8 sector** with `grid_distance >= 4` H3 Res 10 hexes between any two findings (keeping the highest-priority named landmark first).
   * Fills sparse non-water Res 8 sectors with no OSM POI (e.g., Pijnacker, Delfgauw, polders) with up to **1 deterministic terrain-matched `resource_cache`** (`Timber Grove`, `Polder Granary`, `Traveler's Camp`, `Old Stone Yard`, `Wayfarer's Cache`).
-* Historic/tourism POIs generate `ancient_ruin` (`per_player`) and every 4th landmark generates `rare_relic` (`exclusive`). Parks/amenities generate `resource_cache` (`per_player`).
+* Historic/tourism POIs generate `ancient_ruin` (`per_player`) and every 4th landmark generates `rare_relic` (`exclusive`), each deterministically assigned one of 31 collectible `sprite_key` entries (`assign_finding_sprite_key` in `importer/db.py` matching SQL migration `011`). Parks/amenities generate `resource_cache` (`per_player`).
 
 ## Running & Testing
 

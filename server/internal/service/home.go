@@ -259,7 +259,7 @@ func ApplyBeaconEraBonus(baseEra int, beaconActive bool) int {
 
 func loadPlayerAvailableRelics(ctx context.Context, q querier, playerID string) ([]domain.RelicItemDTO, error) {
 	rows, err := q.Query(ctx, `
-		SELECT fc.id::text, f.id::text, f.kind, f.title, fc.claimed_at
+		SELECT fc.id::text, f.id::text, f.kind, f.title, f.osm_id, f.sprite_key, fc.claimed_at
 		FROM finding_claims fc
 		JOIN findings f ON f.id = fc.finding_id
 		WHERE fc.player_id = $1
@@ -275,10 +275,16 @@ func loadPlayerAvailableRelics(ctx context.Context, q querier, playerID string) 
 	items := []domain.RelicItemDTO{}
 	for rows.Next() {
 		var item domain.RelicItemDTO
-		if err := rows.Scan(&item.ClaimID, &item.FindingID, &item.Kind, &item.Title, &item.ClaimedAt); err != nil {
+		var landmarkName string
+		var osmID, storedKey *string
+		if err := rows.Scan(&item.ClaimID, &item.FindingID, &item.Kind, &landmarkName, &osmID, &storedKey, &item.ClaimedAt); err != nil {
 			return nil, err
 		}
-		spec := DeriveRelicBuff(item.FindingID, item.Kind, item.Title)
+		key := ResolveFindingSpriteKey(item.Kind, storedKey, osmID, item.FindingID)
+		item.SpriteKey = key
+		item.LandmarkName = landmarkName
+		item.Title = FormatRelicTitle(key, landmarkName)
+		spec := DeriveRelicBuff(item.FindingID, item.Kind, landmarkName)
 		item.BuffType = spec.Type
 		item.BuffName = spec.Name
 		item.BuffDescription = spec.Description
@@ -290,11 +296,13 @@ func loadPlayerAvailableRelics(ctx context.Context, q querier, playerID string) 
 
 func loadPlayerSlottedRelics(ctx context.Context, q querier, playerID string) ([]domain.SlottedRelicDTO, error) {
 	rows, err := q.Query(ctx, `
-		SELECT slot_index, finding_claim_id::text, relic_kind, relic_title,
-		       buff_type, buff_value, slotted_at
-		FROM player_relic_slots
-		WHERE player_id = $1
-		ORDER BY slot_index ASC
+		SELECT s.slot_index, s.finding_claim_id::text, s.relic_kind, f.id::text, f.title, f.osm_id, f.sprite_key,
+		       s.buff_type, s.buff_value, s.slotted_at
+		FROM player_relic_slots s
+		JOIN finding_claims fc ON fc.id = s.finding_claim_id
+		JOIN findings f ON f.id = fc.finding_id
+		WHERE s.player_id = $1
+		ORDER BY s.slot_index ASC
 	`, playerID)
 	if err != nil {
 		return nil, fmt.Errorf("query slotted relics: %w", err)
@@ -304,14 +312,56 @@ func loadPlayerSlottedRelics(ctx context.Context, q querier, playerID string) ([
 	items := []domain.SlottedRelicDTO{}
 	for rows.Next() {
 		var item domain.SlottedRelicDTO
+		var findingID, landmarkName string
+		var osmID, storedKey *string
 		if err := rows.Scan(
-			&item.SlotIndex, &item.ClaimID, &item.RelicKind, &item.RelicTitle,
+			&item.SlotIndex, &item.ClaimID, &item.RelicKind, &findingID, &landmarkName, &osmID, &storedKey,
 			&item.BuffType, &item.BuffValue, &item.SlottedAt,
 		); err != nil {
 			return nil, err
 		}
+		key := ResolveFindingSpriteKey(item.RelicKind, storedKey, osmID, findingID)
+		item.SpriteKey = key
+		item.LandmarkName = landmarkName
+		item.RelicTitle = FormatRelicTitle(key, landmarkName)
 		item.BuffName, item.BuffDescription = describeBuff(item.BuffType, item.BuffValue, item.RelicKind)
 		item.CanSwapAt = item.SlottedAt.Add(RelicSwapCooldown)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func loadPlayerCollectedRelics(ctx context.Context, q querier, playerID string) ([]domain.CollectedRelicDTO, error) {
+	rows, err := q.Query(ctx, `
+		SELECT fc.id::text, f.id::text, f.kind, f.title, f.osm_id, f.sprite_key, fc.claimed_at, fc.consumed_for
+		FROM finding_claims fc
+		JOIN findings f ON f.id = fc.finding_id
+		WHERE fc.player_id = $1
+		  AND f.kind IN ('ancient_ruin', 'rare_relic')
+		ORDER BY fc.claimed_at DESC, f.id ASC
+	`, playerID)
+	if err != nil {
+		return nil, fmt.Errorf("query collected relics: %w", err)
+	}
+	defer rows.Close()
+
+	items := []domain.CollectedRelicDTO{}
+	for rows.Next() {
+		var item domain.CollectedRelicDTO
+		var landmarkName string
+		var osmID, storedKey *string
+		if err := rows.Scan(
+			&item.FindingClaimID, &item.FindingID, &item.Kind, &landmarkName, &osmID, &storedKey, &item.ClaimedAt, &item.ConsumedFor,
+		); err != nil {
+			return nil, err
+		}
+		key := ResolveFindingSpriteKey(item.Kind, storedKey, osmID, item.FindingID)
+		item.SpriteKey = key
+		item.LandmarkName = landmarkName
+		item.RelicTitle = FormatRelicTitle(key, landmarkName)
+		spec := DeriveRelicBuff(item.FindingID, item.Kind, landmarkName)
+		item.BuffName = spec.Name
+		item.BuffDesc = spec.Description
 		items = append(items, item)
 	}
 	return items, rows.Err()

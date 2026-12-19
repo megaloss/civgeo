@@ -120,6 +120,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.iconOffset
+import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconSize
@@ -154,6 +155,7 @@ private const val SRC_RESOURCES = "civ-resources-src"
 private const val SRC_SHROUD = "civ-shroud-src"
 private const val SRC_FOG = "civ-fog-src"
 private const val SRC_HARVEST_PIPS = "civ-harvest-pips-src"
+private const val SRC_CLAIMED_RELICS = "civ-claimed-relics-src"
 private const val SRC_FINDINGS = "civ-findings-src"
 private const val SRC_STRUCTURES = "civ-structures-src"
 private const val SRC_PLAYERS = "civ-players-src"
@@ -343,6 +345,7 @@ fun WorldMapScreen(
         state.inRangeH3,
         state.hexesById,
         state.findingsById,
+        state.claimedRareRelics,
         state.structuresById,
         state.territory,
         state.selectedSheet,
@@ -383,6 +386,8 @@ fun WorldMapScreen(
             circleStrokeOpacity((1f - pulseProgress) * 0.65f),
         )
     }
+
+    var showRelicVault by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -476,6 +481,7 @@ fun WorldMapScreen(
                 state = state,
                 onRefresh = viewModel::refreshBootstrap,
                 onOpenSettings = viewModel::openSettings,
+                onOpenRelicVault = { showRelicVault = true },
                 onBuildHome = {
                     val h3 = state.currentH3
                     if (h3 != null) {
@@ -658,6 +664,20 @@ fun WorldMapScreen(
             onUpgradeHome = viewModel::upgradeHome,
             onSlotRelic = viewModel::slotRelic,
         )
+
+        if (showRelicVault) {
+            RelicVaultSheet(
+                collectedRelics = state.collectedRelics,
+                onDismiss = { showRelicVault = false },
+            )
+        }
+
+        state.pendingClaimCelebration?.let { celebration ->
+            ClaimCelebrationDialog(
+                claim = celebration,
+                onDismiss = viewModel::dismissClaimCelebration,
+            )
+        }
     }
 }
 
@@ -721,6 +741,7 @@ private fun HudCard(
     state: GameUiState,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRelicVault: () -> Unit,
     onBuildHome: () -> Unit,
 ) {
     val player = state.player
@@ -856,8 +877,18 @@ private fun HudCard(
                         ResourceChip(R.drawable.hud_wood, "Wood", r.wood)
                         ResourceChip(R.drawable.hud_stone, "Stone", r.stone)
                         ResourceChip(R.drawable.hud_science, "Science", r.science)
-                        if (state.availableRelics.isNotEmpty()) {
-                            ResourceChip(R.drawable.find_rare_relic, "Relics", state.availableRelics.size)
+                        Surface(
+                            onClick = onOpenRelicVault,
+                            color = Color(0xFFE0D2B4),
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                ResourceChip(
+                                    drawableRes = R.drawable.relic_golden_crown_pin,
+                                    label = "Relic Vault",
+                                    amount = state.collectedRelics.size,
+                                )
+                            }
                         }
                     }
                 }
@@ -1155,9 +1186,10 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         style.addImage(name, decodeSprite(context, resId))
     }
 
-    style.addImage("find_rare_relic", decodeSprite(context, R.drawable.find_rare_relic))
-    style.addImage("find_ancient_ruin", decodeSprite(context, R.drawable.find_ancient_ruin))
-    style.addImage("find_resource_cache", decodeSprite(context, R.drawable.find_resource_cache))
+    style.addImage("relic_rare_relic", decodeSprite(context, R.drawable.relic_golden_crown_pin))
+    style.addImage("relic_golden_crown_pin", decodeSprite(context, R.drawable.relic_golden_crown_pin))
+    style.addImage("relic_ancient_ruin_pedestal", decodeSprite(context, R.drawable.relic_ancient_ruin_pedestal))
+    style.addImage("relic_treasure_chest", decodeSprite(context, R.drawable.relic_treasure_chest))
     style.addImage("struct_hut", decodeSprite(context, R.drawable.struct_hut))
     style.addImage("struct_hut_lv2", decodeSprite(context, R.drawable.struct_hut_lv2))
     style.addImage("struct_hut_lv3", decodeSprite(context, R.drawable.struct_hut_lv3))
@@ -1183,6 +1215,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.regions, state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
     style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers)))
     style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.currentLat, state.currentLon, state.headingDeg)))
@@ -1500,6 +1533,45 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        SymbolLayer("claimed-relics-symbol", SRC_CLAIMED_RELICS).withProperties(
+            iconImage(Expression.get("icon")),
+            iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            iconOffset(arrayOf(0f, 16f)),
+            iconOpacity(0.42f),
+            iconSize(
+                Expression.interpolate(
+                    Expression.exponential(1.65f),
+                    Expression.zoom(),
+                    Expression.stop(12.0, 0.16f),
+                    Expression.stop(14.0, 0.30f),
+                    Expression.stop(16.0, 0.50f),
+                    Expression.stop(18.0, 0.80f),
+                ),
+            ),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true),
+            textField(Expression.get("label")),
+            textFont(arrayOf("Noto Sans Bold")),
+            textSize(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(14.8, 0.0f),
+                    Expression.stop(15.2, 10.0f),
+                    Expression.stop(17.0, 11.5f),
+                ),
+            ),
+            textColor("#5D3A00"),
+            textHaloColor("#FAF2E1"),
+            textHaloWidth(1.6f),
+            textOffset(arrayOf(0f, 0.7f)),
+            textAnchor(Property.TEXT_ANCHOR_TOP),
+            textMaxWidth(10.0f),
+            textAllowOverlap(false),
+            textOptional(true),
+        ),
+    )
+    style.addLayer(
         CircleLayer("findings-halo-layer", SRC_FINDINGS).withProperties(
             circleColor(Expression.get("color")),
             circleOpacity(0.45f),
@@ -1669,6 +1741,8 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
         ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById))
+    style.getSourceAs<GeoJsonSource>(SRC_CLAIMED_RELICS)
+        ?.setGeoJson(GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
         ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)

@@ -14,6 +14,9 @@ import nl.yurick.civ.BuildConfig
 import nl.yurick.civ.data.ApiException
 import nl.yurick.civ.data.AppVersionDto
 import nl.yurick.civ.data.CivApiClient
+import nl.yurick.civ.data.ClaimFindingResponse
+import nl.yurick.civ.data.ClaimedRareRelicDto
+import nl.yurick.civ.data.CollectedRelicDto
 import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.GameSettings
@@ -55,7 +58,10 @@ data class GameUiState(
     val factionEconomy: FactionEconomyDto? = null,
     val availableRelics: List<RelicItemDto> = emptyList(),
     val slottedRelics: List<SlottedRelicDto> = emptyList(),
+    val collectedRelics: List<CollectedRelicDto> = emptyList(),
+    val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
     val homeTier: HomeTierInfoDto? = null,
+    val pendingClaimCelebration: ClaimFindingResponse? = null,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     val currentH3: String? = null,
     val currentLat: Double? = null,
@@ -232,11 +238,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         inRangeH3 = boot.inRangeH3.toSet(),
                         hexesById = hexMap,
                         findingsById = activeFindings,
+                        claimedRareRelics = boot.claimedRareRelics,
                         structuresById = updatedStructs,
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
                         availableRelics = boot.availableRelics,
                         slottedRelics = boot.slottedRelics,
+                        collectedRelics = boot.collectedRelics,
                         homeTier = boot.homeTier,
                         selectedSheet = refreshedSheet,
                         currentH3 = boot.player.lastH3 ?: prev.currentH3,
@@ -439,7 +447,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         player = res.player,
                         findingsById = prev.findingsById - findingId,
                         selectedSheet = null,
-                        bannerMessage = "Claimed ${res.title}! (+${res.eraScoreGained} Era Score)",
+                        pendingClaimCelebration = res,
+                        bannerMessage = "Claimed ${res.relicTitle.ifBlank { res.title }}! (+${res.eraScoreGained} Era Score)",
                     )
                 }
                 refreshBootstrap()
@@ -711,12 +720,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         inRangeH3 = emptySet(),
                         hexesById = boot.discoveredHexes.associateBy { it.h3Index },
                         findingsById = boot.findings.associateBy { it.id },
+                        claimedRareRelics = boot.claimedRareRelics,
                         structuresById = boot.structures.associateBy { it.id },
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
                         availableRelics = boot.availableRelics,
                         slottedRelics = boot.slottedRelics,
+                        collectedRelics = boot.collectedRelics,
                         homeTier = boot.homeTier,
+                        pendingClaimCelebration = null,
                         previewBuildKind = null,
                         selectedSheet = null,
                         nearbyPlayers = emptyList(),
@@ -771,6 +783,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissSheet() {
         _state.update { it.copy(selectedSheet = null, previewBuildKind = null) }
+    }
+
+    fun dismissClaimCelebration() {
+        _state.update { it.copy(pendingClaimCelebration = null) }
     }
 
     fun clearBanner() {
