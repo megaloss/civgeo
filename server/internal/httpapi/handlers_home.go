@@ -12,6 +12,30 @@ type slotRelicRequest struct {
 	FindingClaimID string `json:"finding_claim_id"`
 }
 
+type placeHomeRequest struct {
+	H3Index string `json:"h3_index"`
+}
+
+func handlePlaceHome(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req placeHomeRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.PlaceHome(r.Context(), playerID, req.H3Index)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, res)
+	}
+}
+
 func handleUpgradeHome(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		playerID, ok := mustPlayerID(w, r)

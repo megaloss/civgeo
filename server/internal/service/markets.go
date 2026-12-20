@@ -157,8 +157,10 @@ func defaultEconomyConfig() domain.EconomyConfig {
 		CaravanCoinReward:    10,
 		NPCSellRate:          8,
 		NPCBuyRate:           15,
-		NPCDailyTillCap:      60,
-		ListingTTLHours:      72,
+		NPCDailyTillCap:        60,
+		ListingTTLHours:        72,
+		StructureRelocateCoins: 15,
+		StructureSaleMode:      "resources",
 	}
 }
 
@@ -168,13 +170,15 @@ func LoadEconomyConfig(ctx context.Context, q querier) (domain.EconomyConfig, er
 	err := q.QueryRow(ctx, `
 		SELECT market_tax_pct::double precision, market_charter_wood, market_charter_stone, market_charter_coins,
 		       expedition_coin_reward, rare_relic_coin_reward, caravan_coin_reward,
-		       npc_sell_rate, npc_buy_rate, npc_daily_till_cap, listing_ttl_hours
+		       npc_sell_rate, npc_buy_rate, npc_daily_till_cap, listing_ttl_hours,
+		       structure_relocate_coins, structure_sale_mode
 		FROM economy_config
 		WHERE id = 1
 	`).Scan(
 		&cfg.MarketTaxPct, &cfg.MarketCharterWood, &cfg.MarketCharterStone, &cfg.MarketCharterCoins,
 		&cfg.ExpeditionCoinReward, &cfg.RareRelicCoinReward, &cfg.CaravanCoinReward,
 		&cfg.NPCSellRate, &cfg.NPCBuyRate, &cfg.NPCDailyTillCap, &cfg.ListingTTLHours,
+		&cfg.StructureRelocateCoins, &cfg.StructureSaleMode,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

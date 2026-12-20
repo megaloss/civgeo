@@ -156,10 +156,11 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 
 ## 8. Home Hut, Co-Op Structures & Connected Territory Control
 
-### Home (`hut`) Anchor
-* New players begin with `Food 20, Wood 20, Stone 10`, enough to place their first **Home Hut (`hut`)** on their current hex (`Wood 15, Stone 5`), immediately activating **5-hex vision** and an **8-hex build radius** (`+25 Era Score`).
+### Home (`hut`) Anchor & Flexible Shared Placement
+* New players begin with `Food 20, Wood 20, Stone 10`, enough to place their first **Home Hut (`hut`)** (`Wood 15, Stone 5`) on **any non-water hex within `k <= 2` or `<= 150 m`** of their reported GPS (`POST /api/v1/home/place`), immediately activating **5-hex vision** and an **8-hex build radius** (`+25 Era Score`).
+* **Shared Buildings**: Multiple players can share the same Home hex (e.g., roommates or family in the same apartment building). Each player retains their own independent Home Hut instance, upgrade tier, and Relic slots tied to `builder_id`. Uniqueness per hex applies strictly to non-`hut` structures.
 * Players must establish a Home Hut before placing or contributing to other structures (`home_required`).
-* Home Huts are not freely movable; using **Restart Gameplay** clears `home_structure_id` so the player can relocate.
+* Home Huts can be relocated up to `k <= 2` for a flat Coin fee (or demolished for a 25% refund with slotted Relics returned to Vault); using **Restart Gameplay** also clears `home_structure_id`.
 
 ### Placement & Connected Territory Rules
 * **Chain Connectivity**: A player's buildable territory is the union of build-radius discs of their **Home Hut** and every **active (completed)** structure they own or contributed to (`structure_contributions`) reachable via a chain of overlapping build discs starting from Home.
@@ -176,10 +177,17 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 | **Monument** (`monument`) | `Food 40, Wood 60, Stone 80` | `k = 2` (19 hexes) | **`25`** | Extends vision & territory and adds **`+250` Faction Granary Cap** (**no Science perk**) |
 | **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to a **`120 Food` silo cap** (~60h); walk to `k <= 1` to harvest |
 
-### Co-Op Contributions & Completion
-* Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**).
-* The server locks the `structures` row and `players` row (`FOR UPDATE`), **clamps** the player's offered resources to only what remains needed (`cost - progress`), deducts from the player, and records an entry in `structure_contributions`.
-* When `progress >= cost`, status transitions to **`active`**, awarding **`+25 Era Score`** and unlocking the structure's connected vision and build-extension radius (and initializing production on Polder Farms).
+* **Co-Op Contributions & Completion**:
+  * Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**).
+  * The server locks the `structures` row and `players` row (`FOR UPDATE`), **clamps** the player's offered resources to only what remains needed (`cost - progress`), deducts from the player, and records an entry in `structure_contributions`.
+  * When `progress >= cost`, status transitions to **`active`**, awarding **`+25 Era Score`** and unlocking the structure's connected vision and build-extension radius (and initializing production on Polder Farms).
+
+### Structure Lifecycle (Cancel Blueprint, Demolish, Sale & Relocate)
+* All lifecycle actions require **`k <= 1` proximity** to the structure's current hex.
+* **Cancel Blueprint (`POST /api/v1/structures/{id}/cancel-blueprint`)**: Allowed on `under_construction` sites by the original builder or sole contributor. **Zero punishment**: refunds **`100%`** of every contributor's exact contributed resources back to their accounts and frees the hex immediately.
+* **Demolish Active Structure (`POST /api/v1/structures/{id}/demolish`)**: Allowed only when `status = 'active'`, caller is owner/steward, **`sole_funded = TRUE`** (100% of build contributions belong to caller), `tax_coins_pending = 0`, and zero active `market_listings`. Automatically returns any slotted Relics to the owner's Vault (`consumed_for = NULL`), refunds **`25%`** of original build cost (`wood`, `stone`, `food`, and `25%` of `market_charter_coins` logged as `'demolish_refund'`), releases orphaned Outpost hexes if applicable, and removes the structure.
+* **Put on Sale / Cancel Sale / Buyout (`for-sale`, `cancel-sale`, `buy-structure`)**: Non-`hut` structures meeting the same eligibility checks as Demolish can be listed at **`50%` of build cost** (`sale_resources_json` + `50%` charter coins for `market`, configurable via `economy_config.structure_sale_mode`). On buyout (`k <= 1`), payment transfers atomically buyer → seller, any slotted Relics return to the seller's Vault, `builder_id` and 100% Steward equity transfer to the buyer, and `is_for_sale` clears.
+* **Relocate Structure (`POST /api/v1/structures/{id}/relocate`)**: Allowed for active, `sole_funded`, non-for-sale structures when standing at `k <= 1` of the current hex. Moves `h3_index` to a destination within **`k <= 2`** (validating non-water, destination terrain/connected-territory rules, and `market` `k <= 2` commercial / `k > 3` spacing **excluding the moving structure**). Charges **`structure_relocate_coins`** (`15 Coins` from `economy_config`, logged as `'structure_relocate'`) while preserving `level`, slotted Relics, and active listings.
 
 ### Territory Population, Faction Granary & 48h Famine Decay
 * **Territory Population**: `max(1, floor(unique_active_vision_hexes / 12))` counted across deduplicated H3 Res 10 vision hexes of all active faction structures.

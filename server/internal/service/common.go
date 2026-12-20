@@ -128,11 +128,13 @@ func scanStructureRows(rows pgx.Rows) ([]domain.StructureDTO, error) {
 	now := time.Now().UTC()
 	for rows.Next() {
 		var s domain.StructureDTO
-		var costRaw, progressRaw []byte
+		var costRaw, progressRaw, saleResRaw []byte
 		if err := rows.Scan(
 			&s.ID, &s.H3Index, &s.FactionID, &s.BuilderID, &s.Kind, &s.Status,
 			&costRaw, &progressRaw, &s.VisionRadius, &s.BuildRadius, &s.Level,
-			&s.StoredFood, &s.LastProducedAt, &s.TaxCoinsPending, &s.CreatedAt, &s.CompletedAt,
+			&s.StoredFood, &s.LastProducedAt, &s.TaxCoinsPending,
+			&s.IsForSale, &s.SalePriceCoins, &saleResRaw, &s.SoleFunded,
+			&s.CreatedAt, &s.CompletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -141,6 +143,12 @@ func scanStructureRows(rows pgx.Rows) ([]domain.StructureDTO, error) {
 		}
 		if err := json.Unmarshal(progressRaw, &s.Progress); err != nil {
 			return nil, err
+		}
+		if len(saleResRaw) > 0 && string(saleResRaw) != "null" {
+			var sr domain.Resources
+			if err := json.Unmarshal(saleResRaw, &sr); err == nil {
+				s.SaleResources = &sr
+			}
 		}
 		enrichFarmState(&s, now)
 		list = append(list, s)

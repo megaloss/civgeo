@@ -67,6 +67,9 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 	if !ok {
 		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_structure_kind", "unsupported structure kind")
 	}
+	if kind == "hut" {
+		return s.PlaceHome(ctx, playerID, h3Index)
+	}
 
 	player, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {
@@ -281,14 +284,16 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		err = tx.QueryRow(ctx, `
 			INSERT INTO structures (
 				h3_index, faction_id, builder_id, kind, status,
-				cost, progress, vision_radius, build_radius, level, completed_at
+				cost, progress, vision_radius, build_radius, level, sole_funded, completed_at
 			)
-			VALUES ($1, $2, $3, 'market', 'active', $4, $4, $5, $6, 1, now())
+			VALUES ($1, $2, $3, 'market', 'active', $4, $4, $5, $6, 1, TRUE, now())
 			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
-			          cost, progress, vision_radius, build_radius, level, tax_coins_pending, created_at, completed_at
+			          cost, progress, vision_radius, build_radius, level, tax_coins_pending,
+			          is_for_sale, sole_funded, created_at, completed_at
 		`, h3Index, player.FactionID, playerID, charterCostRaw, blueprint.VisionRadius, buildRadius).Scan(
 			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
-			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.Level, &st.TaxCoinsPending, &st.CreatedAt, &st.CompletedAt,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.Level, &st.TaxCoinsPending,
+			&st.IsForSale, &st.SoleFunded, &st.CreatedAt, &st.CompletedAt,
 		)
 		if err != nil {
 			if isUniqueViolation(err) {
@@ -546,6 +551,11 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	if err := upsertStructureShare(ctx, tx, structureID, playerID, applied, 0); err != nil {
 		return ContributeResponse{}, fmt.Errorf("record contribution share: %w", err)
 	}
+	sole, err := recomputeSoleFunded(ctx, tx, structureID, st.Kind)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+	st.SoleFunded = sole
 
 	var ev eventbus.Event
 	callerCaravanCoins := 0
@@ -906,7 +916,8 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       tax_coins_pending, created_at, completed_at
+		       tax_coins_pending, is_for_sale, sale_price_coins, sale_resources_json, sole_funded,
+		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC

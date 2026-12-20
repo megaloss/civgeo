@@ -297,6 +297,10 @@ type StructureDTO struct {
 	FoodPerHour     float64             `json:"food_per_hour,omitempty"`
 	LastProducedAt  *time.Time          `json:"last_produced_at,omitempty"`
 	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`
+	IsForSale       bool                `json:"is_for_sale,omitempty"`
+	SalePriceCoins  *int                `json:"sale_price_coins,omitempty"`
+	SaleResources   *Resources          `json:"sale_resources,omitempty"`
+	SoleFunded      bool                `json:"sole_funded,omitempty"`
 	StewardID       *string             `json:"steward_id,omitempty"`
 	StewardUsername *string             `json:"steward_username,omitempty"`
 	StewardScore    float64             `json:"steward_score,omitempty"`
@@ -375,8 +379,10 @@ type EconomyConfig struct {
 	CaravanCoinReward    int     `json:"caravan_coin_reward"`
 	NPCSellRate          int     `json:"npc_sell_rate"`
 	NPCBuyRate           int     `json:"npc_buy_rate"`
-	NPCDailyTillCap      int     `json:"npc_daily_till_cap"`
-	ListingTTLHours      int     `json:"listing_ttl_hours"`
+	NPCDailyTillCap        int     `json:"npc_daily_till_cap"`
+	ListingTTLHours        int     `json:"listing_ttl_hours"`
+	StructureRelocateCoins int     `json:"structure_relocate_coins"`
+	StructureSaleMode      string  `json:"structure_sale_mode"`
 }
 
 // MarketListingDTO exposes an active P2P escrow listing at a Market structure.

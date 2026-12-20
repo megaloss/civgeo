@@ -578,4 +578,78 @@ class ApiModelsTest {
         assertTrue(dep.coinTaperExhausted)
         assertEquals(109, dep.player.coins)
     }
+
+    @Test
+    fun decodesStructureLifecycleAndHomePlaceFields() {
+        val bootRaw = """
+            {
+              "regions": [],
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
+                "coins": 100,
+                "era_score": 0
+              },
+              "in_range_h3": ["h-1"],
+              "home_place_h3": ["h-1", "h-2", "h-3"],
+              "discovered_hexes": [],
+              "findings": [],
+              "structures": [{
+                "id": "s-sale",
+                "h3_index": "h-2",
+                "faction_id": "f-1",
+                "builder_id": "p-2",
+                "kind": "market",
+                "status": "active",
+                "cost": {"food": 0, "wood": 50, "stone": 40, "science": 0},
+                "progress": {"food": 0, "wood": 50, "stone": 40, "science": 0},
+                "vision_radius": 2,
+                "build_radius": 0,
+                "is_for_sale": true,
+                "sale_price_coins": 25,
+                "sale_resources": {"food": 0, "wood": 25, "stone": 20, "science": 0},
+                "sole_funded": true,
+                "created_at": "2026-12-20T12:00:00Z"
+              }],
+              "territory": {"has_home": false, "zones": []},
+              "latest_seq": 1
+            }
+        """.trimIndent()
+        val boot = json.decodeFromString<BootstrapResponse>(bootRaw)
+        assertEquals(listOf("h-1", "h-2", "h-3"), boot.homePlaceH3)
+        val st = boot.structures.first()
+        assertTrue(st.isForSale)
+        assertTrue(st.soleFunded)
+        assertEquals(25, st.salePriceCoins)
+        assertEquals(Resources(wood = 25, stone = 20), st.saleResources)
+
+        val locRaw = """
+            {
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
+                "coins": 100,
+                "era_score": 0
+              },
+              "current_h3": "h-1",
+              "in_range_h3": ["h-1"],
+              "home_place_h3": ["h-1", "h-2"],
+              "newly_discovered_h3": [],
+              "hexes": [],
+              "findings": [],
+              "structures": [],
+              "nearby_players": [],
+              "events": [],
+              "latest_seq": 2
+            }
+        """.trimIndent()
+        val loc = json.decodeFromString<LocationResponse>(locRaw)
+        assertEquals(listOf("h-1", "h-2"), loc.homePlaceH3)
+    }
 }

@@ -36,6 +36,7 @@ type BootstrapResponse struct {
 	Regions           []domain.RegionDTO           `json:"regions"`
 	Player            domain.PlayerProfile         `json:"player"`
 	InRangeH3         []string                     `json:"in_range_h3"`
+	HomePlaceH3       []string                     `json:"home_place_h3,omitempty"`
 	DiscoveredHexes   []domain.HexDTO              `json:"discovered_hexes"`
 	Findings          []domain.FindingDTO          `json:"findings"`
 	ClaimedRareRelics []domain.ClaimedRareRelicDTO `json:"claimed_rare_relics"`
@@ -63,6 +64,7 @@ type LocationResponse struct {
 	Player             domain.PlayerProfile     `json:"player"`
 	CurrentH3          string                   `json:"current_h3"`
 	InRangeH3          []string                 `json:"in_range_h3"`
+	HomePlaceH3        []string                 `json:"home_place_h3,omitempty"`
 	NewlyDiscoveredH3  []string                 `json:"newly_discovered_h3"`
 	DistanceGainedM    float64                  `json:"distance_gained_m"`
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
@@ -237,9 +239,15 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	}
 
 	inRangeH3 := []string{}
+	var homePlaceH3 []string
 	if player.LastH3 != nil && *player.LastH3 != "" {
 		if disk, err := geo.GridDisk(*player.LastH3, s.cfg.InteractionRadius); err == nil {
 			inRangeH3 = disk
+		}
+		if !terrRes.HasHome {
+			if disk, err := geo.GridDisk(*player.LastH3, HomePlaceMaxRingK); err == nil {
+				homePlaceH3 = disk
+			}
 		}
 	}
 
@@ -328,6 +336,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		Regions:           regions,
 		Player:            player,
 		InRangeH3:         inRangeH3,
+		HomePlaceH3:       homePlaceH3,
 		DiscoveredHexes:   hexes,
 		Findings:          findings,
 		ClaimedRareRelics: claimedRareRelics,
@@ -374,7 +383,8 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       tax_coins_pending, created_at, completed_at
+		       tax_coins_pending, is_for_sale, sale_price_coins, sale_resources_json, sole_funded,
+		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC
@@ -592,6 +602,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 					}
 					st.Progress = newProg
 				}
+			}
+			if _, err := recomputeSoleFunded(ctx, tx, st.ID, st.Kind); err != nil {
+				return BootstrapResponse{}, err
 			}
 			surviving = append(surviving, st)
 		}
@@ -1078,10 +1091,18 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 	annotateStructuresInHomeRange(playerID, structures)
 
+	var locHomePlaceH3 []string
+	if !terrRes.HasHome {
+		if disk, dErr := geo.GridDisk(currentH3, HomePlaceMaxRingK); dErr == nil {
+			locHomePlaceH3 = disk
+		}
+	}
+
 	return LocationResponse{
 		Player:             player,
 		CurrentH3:          currentH3,
 		InRangeH3:          inRangeCells,
+		HomePlaceH3:        locHomePlaceH3,
 		NewlyDiscoveredH3:  newlyDiscovered,
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,

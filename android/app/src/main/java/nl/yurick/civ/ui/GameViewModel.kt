@@ -52,6 +52,8 @@ data class GameUiState(
     val player: PlayerProfile? = null,
     val regions: List<RegionDto> = emptyList(),
     val inRangeH3: Set<String> = emptySet(),
+    val homePlaceH3: Set<String> = emptySet(),
+    val relocatingStructureId: String? = null,
     val hexesById: Map<String, HexDto> = emptyMap(),
     val findingsById: Map<String, FindingDto> = emptyMap(),
     val structuresById: Map<String, StructureDto> = emptyMap(),
@@ -240,6 +242,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         player = boot.player,
                         regions = boot.regions,
                         inRangeH3 = boot.inRangeH3.toSet(),
+                        homePlaceH3 = boot.homePlaceH3.toSet(),
                         hexesById = hexMap,
                         findingsById = activeFindings,
                         claimedRareRelics = boot.claimedRareRelics,
@@ -398,6 +401,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             currentLat = lat,
             currentLon = lon,
             inRangeH3 = res.inRangeH3.ifEmpty { visibleHexIds }.toSet(),
+            homePlaceH3 = res.homePlaceH3.toSet(),
             hexesById = mergedHexes,
             findingsById = mergedFindings,
             structuresById = mergedStructures,
@@ -948,12 +952,188 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun placeHome(h3Index: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val created = api.placeHome(url, token, h3Index)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        structuresById = prev.structuresById + (created.id to created),
+                        homePlaceH3 = emptySet(),
+                        previewBuildKind = null,
+                        selectedSheet = SelectedSheet.Structure(created),
+                        bannerMessage = "Home Hut placed! 5-hex vision & 8-hex territory unlocked.",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelBlueprint(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.cancelBlueprint(url, token, structureId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById - structureId,
+                        selectedSheet = null,
+                        bannerMessage = "Blueprint cancelled — 100% of resources refunded to contributors.",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun demolishStructure(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.demolishStructure(url, token, structureId)
+                val coinNote = if (res.coinsRefund > 0) ", +${res.coinsRefund} Coins" else ""
+                val relicNote = if (res.relicsReturned > 0) " (${res.relicsReturned} Relic(s) returned to Vault)" else ""
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById - structureId,
+                        selectedSheet = null,
+                        bannerMessage = "Demolished structure (25% refund$coinNote)$relicNote.",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun putStructureForSale(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val updated = api.putStructureForSale(url, token, structureId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        structuresById = prev.structuresById + (updated.id to updated),
+                        selectedSheet = SelectedSheet.Structure(updated),
+                        bannerMessage = "Structure listed for sale at 50% buyout!",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelStructureSale(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val updated = api.cancelStructureSale(url, token, structureId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        structuresById = prev.structuresById + (updated.id to updated),
+                        selectedSheet = SelectedSheet.Structure(updated),
+                        bannerMessage = "Sale listing cancelled.",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun buyStructure(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.buyStructure(url, token, structureId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Purchased ${res.structure.kind}! You are now its Steward.",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun startRelocate(structureId: String) {
+        _state.update {
+            it.copy(
+                relocatingStructureId = structureId,
+                selectedSheet = null,
+                previewBuildKind = null,
+                bannerMessage = "Tap a hex inside the ring (k <= 2) to relocate (15 Coins).",
+            )
+        }
+    }
+
+    fun cancelRelocate() {
+        _state.update { it.copy(relocatingStructureId = null) }
+    }
+
+    fun relocateStructure(structureId: String, newH3Index: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.relocateStructure(url, token, structureId, newH3Index)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        relocatingStructureId = null,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Relocated ${res.structure.kind}! (-${res.feeCoins} Coins)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     fun selectHex(h3Index: String) {
         _state.update { prev ->
             val h = prev.hexesById[h3Index] ?: return@update prev
-            val hasStructure = prev.structuresById.values.any { it.h3Index == h3Index }
+            val hasNonHut = prev.structuresById.values.any { it.h3Index == h3Index && it.kind != "hut" }
             val autoPreview = when {
-                h.terrainType == "water" || hasStructure -> null
+                h.terrainType == "water" || hasNonHut -> null
                 !prev.territory.hasHome -> "hut"
                 h.inTerritory -> if (h.terrainType == "farmland") "farm" else "watchtower"
                 else -> null

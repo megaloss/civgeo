@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +28,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +63,7 @@ fun ActionSheetHost(
     sheet: SelectedSheet?,
     player: PlayerProfile?,
     inRangeH3: Set<String>,
+    homePlaceH3: Set<String>,
     structuresOnHex: Map<String, StructureDto>,
     territory: TerritoryDto,
     factionEconomy: FactionEconomyDto?,
@@ -75,6 +79,7 @@ fun ActionSheetHost(
     onPreviewBuildKind: (String?) -> Unit,
     onClaimFinding: (String) -> Unit,
     onHarvestHex: (String) -> Unit,
+    onPlaceHome: (h3Index: String) -> Unit,
     onCreateStructure: (h3Index: String, kind: String) -> Unit,
     onContributeStructure: (String) -> Unit,
     onSelectStructure: (String) -> Unit,
@@ -82,6 +87,12 @@ fun ActionSheetHost(
     onDepositFood: (String, Int) -> Unit,
     onUpgradeHome: () -> Unit,
     onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
+    onCancelBlueprint: (String) -> Unit,
+    onDemolishStructure: (String) -> Unit,
+    onPutForSale: (String) -> Unit,
+    onCancelSale: (String) -> Unit,
+    onBuyStructure: (String) -> Unit,
+    onStartRelocate: (String) -> Unit,
     onRefreshMarket: (String) -> Unit,
     onCreateMarketListing: (structureId: String, resource: String, qty: Int, priceCoins: Int) -> Unit,
     onBuyMarketListing: (structureId: String, listingId: Long) -> Unit,
@@ -125,6 +136,12 @@ fun ActionSheetHost(
                     onDepositFood = { amt -> onDepositFood(sheet.structure.id, amt) },
                     onUpgradeHome = onUpgradeHome,
                     onSlotRelic = onSlotRelic,
+                    onCancelBlueprint = { onCancelBlueprint(sheet.structure.id) },
+                    onDemolishStructure = { onDemolishStructure(sheet.structure.id) },
+                    onPutForSale = { onPutForSale(sheet.structure.id) },
+                    onCancelSale = { onCancelSale(sheet.structure.id) },
+                    onBuyStructure = { onBuyStructure(sheet.structure.id) },
+                    onStartRelocate = { onStartRelocate(sheet.structure.id) },
                     onRefreshMarket = onRefreshMarket,
                     onCreateMarketListing = onCreateMarketListing,
                     onBuyMarketListing = onBuyMarketListing,
@@ -139,10 +156,12 @@ fun ActionSheetHost(
                     territory = territory,
                     previewBuildKind = previewBuildKind,
                     isInRange = sheet.hex.h3Index in inRangeH3,
-                    existingStructure = structuresOnHex.values.firstOrNull { it.h3Index == sheet.hex.h3Index },
+                    isInHomePlaceRange = sheet.hex.h3Index in homePlaceH3 || sheet.hex.h3Index in inRangeH3,
+                    structuresOnThisHex = structuresOnHex.values.filter { it.h3Index == sheet.hex.h3Index },
                     isBusy = isBusy,
                     onHarvest = { onHarvestHex(sheet.hex.h3Index) },
                     onPreviewBuildKind = onPreviewBuildKind,
+                    onPlaceHome = { onPlaceHome(sheet.hex.h3Index) },
                     onBuild = { kind -> onCreateStructure(sheet.hex.h3Index, kind) },
                     onOpenStructure = onSelectStructure,
                 )
@@ -215,6 +234,12 @@ private fun StructureSheetContent(
     onDepositFood: (Int) -> Unit,
     onUpgradeHome: () -> Unit,
     onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
+    onCancelBlueprint: () -> Unit,
+    onDemolishStructure: () -> Unit,
+    onPutForSale: () -> Unit,
+    onCancelSale: () -> Unit,
+    onBuyStructure: () -> Unit,
+    onStartRelocate: () -> Unit,
     onRefreshMarket: (String) -> Unit,
     onCreateMarketListing: (structureId: String, resource: String, qty: Int, priceCoins: Int) -> Unit,
     onBuyMarketListing: (structureId: String, listingId: Long) -> Unit,
@@ -737,6 +762,203 @@ private fun StructureSheetContent(
         ) {
             Text(buttonLabel)
         }
+
+        if (isInRange && player.id == structure.builderId) {
+            var confirmCancel by remember(structure.id) { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = { confirmCancel = true },
+                enabled = !isBusy,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Cancel Blueprint (100% Refund)")
+            }
+            if (confirmCancel) {
+                AlertDialog(
+                    onDismissRequest = { confirmCancel = false },
+                    title = { Text("Cancel Blueprint?") },
+                    text = {
+                        Text("Every contributor will receive a 100% refund of their resources and this hex will be freed immediately.")
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirmCancel = false
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCancelBlueprint()
+                            },
+                        ) {
+                            Text("Cancel & Refund", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmCancel = false }) { Text("Keep") }
+                    },
+                )
+            }
+        }
+    }
+
+    if (structure.status == "active" && player != null) {
+        val isOwnerOrSteward = structure.builderId == player.id || structure.stewardId == player.id
+        if (structure.isForSale && !isOwnerOrSteward) {
+            val resSale = structure.saleResources ?: Resources()
+            val coinSale = structure.salePriceCoins ?: 0
+            val canAffordRes = player.resources.canAfford(resSale)
+            val canAffordCoins = player.coins >= coinSale
+            val canBuy = canAffordRes && canAffordCoins
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFFFFF8E1),
+                ),
+                border = BorderStroke(1.dp, Color(0xFFFFB300)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Structure For Sale (50% Buyout)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (resSale.hasPositive()) {
+                        ResourceIconRow(label = "Resources:", resources = resSale, available = player.resources)
+                    }
+                    if (coinSale > 0) {
+                        Text(
+                            text = "Coins: $coinSale",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (canAffordCoins) Color(0xFF1E221D) else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onBuyStructure()
+                        },
+                        enabled = !isBusy && isInRange && canBuy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            when {
+                                !isInRange -> "Walk closer (k <= 1) to buy"
+                                !canBuy -> "Need buyout resources / coins"
+                                else -> "Buy Structure"
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        val canManageLifecycle = isOwnerOrSteward && (structure.kind == "hut" || structure.soleFunded)
+        if (canManageLifecycle) {
+            val activeMarketListings = if (structure.kind == "market") {
+                marketDetails?.listings?.count { it.status == "active" } ?: 0
+            } else {
+                0
+            }
+            val marketBlocked = structure.kind == "market" && (structure.taxCoinsPending > 0 || activeMarketListings > 0)
+            var confirmDemolish by remember(structure.id) { mutableStateOf(false) }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            Text(
+                text = "Structure Management",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            if (structure.kind == "market" && structure.taxCoinsPending > 0) {
+                Text(
+                    text = "Collect pending tax (${structure.taxCoinsPending} Coins) before selling or demolishing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (activeMarketListings > 0) {
+                Text(
+                    text = "Clear $activeMarketListings active market listing(s) before selling or demolishing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onStartRelocate,
+                    enabled = !isBusy && isInRange && !structure.isForSale && player.coins >= 15,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (isInRange) "Relocate (15c)" else "Relocate (k<=1)")
+                }
+                if (structure.kind != "hut") {
+                    if (structure.isForSale) {
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCancelSale()
+                            },
+                            enabled = !isBusy && isInRange,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Cancel Sale")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onPutForSale()
+                            },
+                            enabled = !isBusy && isInRange && !marketBlocked,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Sell (50%)")
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { confirmDemolish = true },
+                enabled = !isBusy && isInRange && !marketBlocked && !structure.isForSale,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (isInRange) "Demolish (25% Refund)" else "Walk closer (k <= 1) to demolish")
+            }
+            if (confirmDemolish) {
+                AlertDialog(
+                    onDismissRequest = { confirmDemolish = false },
+                    title = { Text("Demolish $displayName?") },
+                    text = {
+                        Text(
+                            if (structure.kind == "hut") {
+                                "Slotted Relics will return to your Vault and you will receive a 25% resource refund. Downstream structures may become orphaned."
+                            } else {
+                                "You will receive a 25% refund of the original build cost and this hex will be freed."
+                            },
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirmDemolish = false
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDemolishStructure()
+                            },
+                        ) {
+                            Text("Demolish", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDemolish = false }) { Text("Keep") }
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -747,10 +969,12 @@ private fun HexSheetContent(
     territory: TerritoryDto,
     previewBuildKind: String?,
     isInRange: Boolean,
-    existingStructure: StructureDto?,
+    isInHomePlaceRange: Boolean,
+    structuresOnThisHex: List<StructureDto>,
     isBusy: Boolean,
     onHarvest: () -> Unit,
     onPreviewBuildKind: (String?) -> Unit,
+    onPlaceHome: () -> Unit,
     onBuild: (String) -> Unit,
     onOpenStructure: (String) -> Unit,
 ) {
@@ -838,14 +1062,17 @@ private fun HexSheetContent(
         )
     }
 
-    if (existingStructure != null) {
+    val nonHutStructure = structuresOnThisHex.firstOrNull { it.kind != "hut" }
+    val existingHuts = structuresOnThisHex.filter { it.kind == "hut" }
+    for (existingStructure in structuresOnThisHex) {
         val structTitle = when (existingStructure.kind) {
             "hut" -> "Home Hut"
             "farm" -> "Polder Farm"
             "market" -> "Market"
             else -> existingStructure.kind.replaceFirstChar { it.uppercase() }
         }
-        Text("Structure present: $structTitle (${existingStructure.status.replace('_', ' ')})")
+        val saleTag = if (existingStructure.isForSale) " • FOR SALE" else ""
+        Text("Structure present: $structTitle (${existingStructure.status.replace('_', ' ')})$saleTag")
         Button(
             onClick = { onOpenStructure(existingStructure.id) },
             enabled = !isBusy,
@@ -864,6 +1091,10 @@ private fun HexSheetContent(
                 },
             )
         }
+    }
+
+    if (nonHutStructure != null) {
+        // Occupied by a shared/non-hut structure; no further blueprints allowed here.
     } else if (hex.terrainType == "water") {
         Text(
             text = "Structures cannot be built on water hexes.",
@@ -873,31 +1104,45 @@ private fun HexSheetContent(
         val hutSpec = StructureBlueprints.specs.getValue("hut")
         val canAffordHut = player?.resources?.canAfford(hutSpec.cost) == true
         Text(
-            text = "Build Your Home (Hut)",
+            text = "Set Your Home (Hut)",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
+        if (existingHuts.isNotEmpty()) {
+            Text(
+                text = "Shared building — you'll have your own Home Hut here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         ResourceIconRow(label = "Cost:", resources = hutSpec.cost, available = player?.resources)
         Text(
-            text = "Vision ${hutSpec.visionRadius} • Build radius ${hutSpec.buildRadius}. Anchors connected territory and unlocks co-op structures.",
+            text = "Pick any non-water hex within 150m (k <= 2). Vision ${hutSpec.visionRadius} • Build radius ${hutSpec.buildRadius}.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
         )
         val hutBtnLabel = when {
-            !isInRange -> "Move closer to build Home Hut"
+            !isInHomePlaceRange -> "Pick a hex within 150m (k <= 2)"
             !canAffordHut -> "Need Wood 15 • Stone 5"
-            else -> "Build Home Hut (W:15 S:5)"
+            else -> "Set Home Here (W:15 S:5)"
         }
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onBuild("hut")
+                onPlaceHome()
             },
-            enabled = !isBusy && isInRange && canAffordHut,
+            enabled = !isBusy && isInHomePlaceRange && canAffordHut,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(hutBtnLabel)
         }
+    } else if (existingHuts.isNotEmpty()) {
+        Text(
+            text = "This hex hosts a player's Home Hut; co-op structures must be placed on another hex.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+        )
     } else if (!hex.inTerritory) {
         Text(
             text = "Start Co-op Structure",

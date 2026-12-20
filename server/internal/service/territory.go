@@ -155,7 +155,8 @@ func loadPlayerTerritory(
 	structRows, err := q.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       tax_coins_pending, created_at, completed_at
+		       tax_coins_pending, is_for_sale, sale_price_coins, sale_resources_json, sole_funded,
+		       created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC

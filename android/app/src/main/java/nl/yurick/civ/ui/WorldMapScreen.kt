@@ -151,6 +151,8 @@ private const val SRC_TERRITORY = "civ-territory-src"
 private const val SRC_TERRITORY_ORPHANS = "civ-territory-orphans-src"
 private const val SRC_TERRITORY_PREVIEW = "civ-territory-preview-src"
 private const val SRC_MARKET_VALID = "civ-market-valid-src"
+private const val SRC_HOME_PLACE_RING = "civ-home-place-ring-src"
+private const val SRC_RELOCATE_RING = "civ-relocate-ring-src"
 private const val SRC_PLACES = "civ-places-src"
 private const val SRC_RESOURCES = "civ-resources-src"
 private const val SRC_SHROUD = "civ-shroud-src"
@@ -351,6 +353,7 @@ fun WorldMapScreen(
         state.territory,
         state.selectedSheet,
         state.previewBuildKind,
+        state.relocatingStructureId,
         state.nearbyPlayers,
         state.currentH3,
     ) {
@@ -461,7 +464,16 @@ fun WorldMapScreen(
                     }
 
                     map.addOnMapClickListener { latLng ->
-                        handleMapFeatureTap(map, latLng, viewModel)
+                        val relocId = latestState.relocatingStructureId
+                        if (relocId != null) {
+                            val pt = map.projection.toScreenLocation(latLng)
+                            val hex = map.queryRenderedFeatures(pt, "hex-hit-layer").firstOrNull()
+                            if (hex != null && hex.hasProperty("h3_index")) {
+                                viewModel.relocateStructure(relocId, hex.getStringProperty("h3_index"))
+                            }
+                        } else {
+                            handleMapFeatureTap(map, latLng, viewModel)
+                        }
                         true
                     }
                 }
@@ -613,7 +625,29 @@ fun WorldMapScreen(
             horizontalAlignment = Alignment.Start,
         ) {
             SnackbarHost(hostState = snackbarHostState)
-            if (quickAction != null) {
+            if (state.relocatingStructureId != null) {
+                Surface(
+                    color = Color(0xFFFFF3C4),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Tap a hex inside ring (k<=2) to relocate (15c)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF5D3A00),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        TextButton(onClick = viewModel::cancelRelocate) {
+                            Text("Cancel", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else if (quickAction != null) {
                 Button(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -645,6 +679,7 @@ fun WorldMapScreen(
             sheet = state.selectedSheet,
             player = state.player,
             inRangeH3 = state.inRangeH3,
+            homePlaceH3 = state.homePlaceH3,
             structuresOnHex = state.structuresById,
             territory = state.territory,
             factionEconomy = state.factionEconomy,
@@ -660,6 +695,7 @@ fun WorldMapScreen(
             onPreviewBuildKind = viewModel::setPreviewBuildKind,
             onClaimFinding = viewModel::claimFinding,
             onHarvestHex = viewModel::harvestHex,
+            onPlaceHome = viewModel::placeHome,
             onCreateStructure = viewModel::createStructure,
             onContributeStructure = viewModel::contributeToStructure,
             onSelectStructure = viewModel::selectStructure,
@@ -667,6 +703,12 @@ fun WorldMapScreen(
             onDepositFood = viewModel::depositFood,
             onUpgradeHome = viewModel::upgradeHome,
             onSlotRelic = viewModel::slotRelic,
+            onCancelBlueprint = viewModel::cancelBlueprint,
+            onDemolishStructure = viewModel::demolishStructure,
+            onPutForSale = viewModel::putStructureForSale,
+            onCancelSale = viewModel::cancelStructureSale,
+            onBuyStructure = viewModel::buyStructure,
+            onStartRelocate = viewModel::startRelocate,
             onRefreshMarket = viewModel::loadMarket,
             onCreateMarketListing = viewModel::createMarketListing,
             onBuyMarketListing = viewModel::buyMarketListing,
@@ -1088,7 +1130,7 @@ private fun HudCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Build Home Hut (W:15 S:5) to unlock territory",
+                                text = "Tap any hex inside the 150m ring to set Home (W:15 S:5)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF5D4010),
@@ -1225,6 +1267,9 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TERRITORY_ORPHANS, GeoJsonBuilder.buildOrphanRingsGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_PREVIEW, GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius)))
     style.addSource(GeoJsonSource(SRC_MARKET_VALID, GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market")))
+    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.center } }
+    style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, GeoJsonBuilder.buildHomePlacementRingGeoJson(state.currentLat, state.currentLon, !state.territory.hasHome)))
+    style.addSource(GeoJsonSource(SRC_RELOCATE_RING, GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null)))
     style.addSource(GeoJsonSource(SRC_PLACES, URI("$tileBaseUrl/tiles/places.geojson")))
     style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now)))
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
@@ -1313,6 +1358,34 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineColor("#FFD54F"),
             lineWidth(2.2f),
             lineOpacity(0.90f),
+        ),
+    )
+    style.addLayer(
+        FillLayer("home-place-ring-fill", SRC_HOME_PLACE_RING).withProperties(
+            fillColor("#26A69A"),
+            fillOpacity(0.14f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("home-place-ring-line", SRC_HOME_PLACE_RING).withProperties(
+            lineColor("#FFD54F"),
+            lineWidth(2.6f),
+            lineDasharray(arrayOf(3.0f, 2.0f)),
+            lineOpacity(0.92f),
+        ),
+    )
+    style.addLayer(
+        FillLayer("relocate-ring-fill", SRC_RELOCATE_RING).withProperties(
+            fillColor("#FFB300"),
+            fillOpacity(0.16f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("relocate-ring-line", SRC_RELOCATE_RING).withProperties(
+            lineColor("#FF6F00"),
+            lineWidth(2.6f),
+            lineDasharray(arrayOf(2.5f, 2.0f)),
+            lineOpacity(0.92f),
         ),
     )
     style.addLayer(
@@ -1762,6 +1835,11 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius))
     style.getSourceAs<GeoJsonSource>(SRC_MARKET_VALID)
         ?.setGeoJson(GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market"))
+    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.center } }
+    style.getSourceAs<GeoJsonSource>(SRC_HOME_PLACE_RING)
+        ?.setGeoJson(GeoJsonBuilder.buildHomePlacementRingGeoJson(state.currentLat, state.currentLon, !state.territory.hasHome))
+    style.getSourceAs<GeoJsonSource>(SRC_RELOCATE_RING)
+        ?.setGeoJson(GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null))
     style.getSourceAs<GeoJsonSource>(SRC_RESOURCES)
         ?.setGeoJson(GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_SHROUD)

@@ -227,6 +227,10 @@ data class StructureDto(
     @SerialName("food_per_hour") val foodPerHour: Double = 0.0,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
+    @SerialName("is_for_sale") val isForSale: Boolean = false,
+    @SerialName("sale_price_coins") val salePriceCoins: Int? = null,
+    @SerialName("sale_resources") val saleResources: Resources? = null,
+    @SerialName("sole_funded") val soleFunded: Boolean = false,
     @SerialName("steward_id") val stewardId: String? = null,
     @SerialName("steward_username") val stewardUsername: String? = null,
     @SerialName("steward_score") val stewardScore: Double = 0.0,
@@ -331,6 +335,7 @@ data class BootstrapResponse(
     val regions: List<RegionDto>,
     val player: PlayerProfile,
     @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
+    @SerialName("home_place_h3") val homePlaceH3: List<String> = emptyList(),
     @SerialName("discovered_hexes") val discoveredHexes: List<HexDto>,
     val findings: List<FindingDto>,
     @SerialName("claimed_rare_relics") val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
@@ -358,6 +363,7 @@ data class LocationResponse(
     val player: PlayerProfile,
     @SerialName("current_h3") val currentH3: String,
     @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
+    @SerialName("home_place_h3") val homePlaceH3: List<String> = emptyList(),
     @SerialName("newly_discovered_h3") val newlyDiscoveredH3: List<String>,
     @SerialName("distance_gained_m") val distanceGainedM: Double = 0.0,
     @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
@@ -553,6 +559,49 @@ data class NPCTradeResponse(
     @SerialName("coins_delta") val coinsDelta: Int,
     @SerialName("till_remaining") val tillRemaining: Int,
     val message: String? = null,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class PlaceHomeRequest(
+    @SerialName("h3_index") val h3Index: String,
+)
+
+@Serializable
+data class RelocateStructureRequest(
+    @SerialName("new_h3_index") val newH3Index: String,
+)
+
+@Serializable
+data class CancelBlueprintResponse(
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("h3_index") val h3Index: String,
+    val refunded: Resources,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class DemolishStructureResponse(
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("h3_index") val h3Index: String,
+    @SerialName("resources_refund") val resourcesRefund: Resources,
+    @SerialName("coins_refund") val coinsRefund: Int = 0,
+    @SerialName("relics_returned") val relicsReturned: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class BuyStructureResponse(
+    val structure: StructureDto,
+    @SerialName("paid_resources") val paidResources: Resources,
+    @SerialName("paid_coins") val paidCoins: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class RelocateStructureResponse(
+    val structure: StructureDto,
+    @SerialName("fee_coins") val feeCoins: Int = 0,
     val player: PlayerProfile,
 )
 

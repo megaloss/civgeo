@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.9.0",
+    "build": 13,
+    "date": "2026-12-20",
+    "title": "Structure Lifecycle & Flexible Shared Home Placement",
+    "highlights": [
+      "Flexible onboarding Home Hut placement: pick any non-water hex within 150m (k <= 2) of your GPS location, highlighted with a soft ring on the map. Multiple players can now share the same building hex with their own personal Home Hut, level, and Relic slots.",
+      "Added Cancel Blueprint (100% refund to every contributor) for unfinished structures inside k <= 1.",
+      "Added sole-funded Structure Lifecycle controls: Demolish (25% refund with automatic Relic return to Vault), Put on Sale / Cancel Sale / Buy Structure (50% buyout with [FOR SALE] map label), and Relocate within k <= 2 for 15 Coins (preserving level, Relics, and Market listings)."
+    ]
+  },
+  {
     "version": "0.8.1",
     "build": 12,
     "date": "2026-12-20",

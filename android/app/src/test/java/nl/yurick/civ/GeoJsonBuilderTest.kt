@@ -364,4 +364,47 @@ class GeoJsonBuilderTest {
         val inactiveFeatures = Json.parseToJsonElement(inactiveRaw).jsonObject["features"]!!.jsonArray
         assertEquals(0, inactiveFeatures.size)
     }
+
+    @Test
+    fun lifecycleSaleLabelSharedHutsAndRingsWork() {
+        assertTrue(GeoJsonBuilder.structureLabel("watchtower", "active", isForSale = true).endsWith("[FOR SALE]"))
+        assertTrue(GeoJsonBuilder.structureLabel("market", "active", isForSale = true).endsWith("[FOR SALE]"))
+
+        val hutA = StructureDto(
+            id = "h-a",
+            h3Index = sampleHex.h3Index,
+            factionId = "fac-1",
+            builderId = "p-1",
+            kind = "hut",
+            status = "active",
+            cost = Resources(wood = 15, stone = 5),
+            progress = Resources(wood = 15, stone = 5),
+            visionRadius = 5,
+            buildRadius = 8,
+            connected = true,
+            inTerritory = true,
+            createdAt = "2026-12-20T10:00:00Z",
+        )
+        val hutB = hutA.copy(id = "h-b", builderId = "p-2")
+        val sJson = GeoJsonBuilder.buildStructuresGeoJson(listOf(hutA, hutB), mapOf(sampleHex.h3Index to sampleHex))
+        val sFeatures = Json.parseToJsonElement(sJson).jsonObject["features"]!!.jsonArray
+        assertEquals(2, sFeatures.size)
+        val c0 = sFeatures[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        val c1 = sFeatures[1].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        val lon0 = c0[0].jsonPrimitive.double
+        val lat0 = c0[1].jsonPrimitive.double
+        val lon1 = c1[0].jsonPrimitive.double
+        val lat1 = c1[1].jsonPrimitive.double
+        assertTrue(lon0 != lon1 || lat0 != lat1)
+
+        val homeRingActive = GeoJsonBuilder.buildHomePlacementRingGeoJson(52.016, 4.383, active = true)
+        assertEquals(1, Json.parseToJsonElement(homeRingActive).jsonObject["features"]!!.jsonArray.size)
+        val homeRingInactive = GeoJsonBuilder.buildHomePlacementRingGeoJson(52.016, 4.383, active = false)
+        assertEquals(0, Json.parseToJsonElement(homeRingInactive).jsonObject["features"]!!.jsonArray.size)
+
+        val relocateActive = GeoJsonBuilder.buildRelocateRingGeoJson(sampleHex.center, active = true)
+        assertEquals(1, Json.parseToJsonElement(relocateActive).jsonObject["features"]!!.jsonArray.size)
+        val relocateInactive = GeoJsonBuilder.buildRelocateRingGeoJson(sampleHex.center, active = false)
+        assertEquals(0, Json.parseToJsonElement(relocateInactive).jsonObject["features"]!!.jsonArray.size)
+    }
 }

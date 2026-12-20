@@ -295,6 +295,24 @@ Deposits player Food into the faction's shared Granary at any active faction str
 
 ---
 
+### Structure Lifecycle Endpoints *(Auth, require `k <= 1` proximity)*
+
+* **`POST /api/v1/structures/{id}/cancel-blueprint`**: Cancels an `under_construction` blueprint (caller must be builder at `k <= 1`), refunds **100%** of each contributor's exact resources from `structure_shares`, and deletes the blueprint to free the hex. Returns `200 OK` (`{"structure_id", "h3_index", "refunded": Resources, "player": PlayerProfile}`).
+* **`POST /api/v1/structures/{id}/demolish`**: Demolishes an `active` structure when caller is owner/steward, `sole_funded == true` (or `hut`), `tax_coins_pending == 0`, and zero active `market_listings` exist. Returns any slotted Relics to the owner's Vault (`consumed_for = NULL`), refunds **25%** of build cost (logging 25% of `market_charter_coins` as `'demolish_refund'`), frees the hex (and releases orphaned outpost hexes). Returns `200 OK` (`{"structure_id", "h3_index", "resources_refund": Resources, "coins_refund", "relics_returned", "player": PlayerProfile}`).
+* **`POST /api/v1/structures/{id}/for-sale`** & **`POST /api/v1/structures/{id}/cancel-sale`**: Same eligibility checks as Demolish (`kind != "hut"`). Sets `is_for_sale = true` with a **50%** buyout snapshot (`sale_resources` + `sale_price_coins` for `market`), or cancels the listing. Returns `200 OK` (`StructureDTO`).
+* **`POST /api/v1/structures/{id}/buy-structure`**: Buyer at `k <= 1` atomically pays the 50% buyout to the seller (`FOR UPDATE`), replaces `structure_shares` with buyer equity, transfers `builder_id` to buyer, and clears `is_for_sale`. Returns `200 OK` (`{"structure": StructureDTO, "paid_resources": Resources, "paid_coins", "player": PlayerProfile}`).
+* **`POST /api/v1/structures/{id}/relocate`**: Moves a sole-funded active structure (not for sale) to `{"new_h3_index": "..."}` within **`k <= 2`** of its current hex (validating non-water, destination terrain/connected territory, and Market spacing excluding self). Charges `economy_config.structure_relocate_coins` (`15 Coins`, logged as `'structure_relocate'`); keeps level, slotted Relics, and active listings intact. Returns `200 OK` (`{"structure": StructureDTO, "fee_coins", "player": PlayerProfile}`).
+
+---
+
+### `POST /api/v1/home/place` *(Auth)*
+Flexible onboarding Home Hut placement allowing a player without `home_structure_id` to pick **any non-water hex within `k <= 2` rings OR `<= 150 m`** of their reported GPS location. Multiple players **may share the same `home_hex_id`**, each keeping their own `hut` instance, level, and Relic slots.
+* **Request**: `{"h3_index": "8a1968b654c7fff"}`
+* **201 Created**: `StructureDTO`
+* **Errors**: `400 location_required | invalid_h3 | invalid_terrain | insufficient_resources`, `403 too_far`, `404 hex_not_found`, `409 home_already_exists | hex_occupied`
+
+---
+
 ### `POST /api/v1/home/upgrade` *(Auth)*
 Upgrades the authenticated player's active Home Hut (`kind == "hut"`, `level` `1 -> 4`) when standing within `INTERACTION_RADIUS` (`k <= 1`). Deducts `Science` and consumes required unspent `finding_claims` (`consumed_for = 'home_upgrade'`), sets `build_radius = 12` at Level 3, and awards `+25 Era Score`.
 * **200 OK**:
@@ -334,11 +352,13 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * `steward_id`, `steward_username`, `steward_score`: Highest `maintenance_score` (`wood + stone + food + (granary_food_fed * 1.5)`) on the structure (ties broken by earlier `updated_at`, then ascending `player_id`).
 * `my_share_score`, `my_share_percent`: Authenticated caller's current equity on that structure.
 * `tax_coins_pending`: Accumulated P2P Steward tax coins waiting on a `market` structure.
+* `is_for_sale`, `sale_price_coins`, `sale_resources`, `sole_funded`: Structure lifecycle state for 50% buyouts, relocation, and 25% demolishes.
 * `contributors`: Array of `StructureShareDTO` (`player_id`, `username`, `wood`, `stone`, `food`, `granary_food_fed`, `maintenance_score`, `share_percent`).
 
-## Coins & Market Fields (`PlayerProfile`, `HexDTO`, `LocationResponse`)
+## Coins, Market & Home Placement Fields (`PlayerProfile`, `HexDTO`, `BootstrapResponse`, `LocationResponse`)
 * `PlayerProfile.coins`: Current Coin balance (starts at `100`).
 * `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Flags driving Market placement validation (`k <= 2` from commercial hex, `k > 3` from existing Market).
+* `BootstrapResponse.home_place_h3` / `LocationResponse.home_place_h3`: Non-water H3 hexes within `k <= 2` / `<= 150 m` eligible for onboarding Home Hut placement.
 * `LocationResponse.coins_gained`: Coins minted from `2 km Expedition` milestones (`+5` each).
 
 ---

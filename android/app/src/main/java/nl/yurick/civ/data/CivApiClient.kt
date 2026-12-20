@@ -140,6 +140,56 @@ class CivApiClient(
     ): NPCTradeResponse =
         post(baseUrl, "/api/v1/markets/$structureId/npc/buy", NPCTradeRequest(resource, batches), token)
 
+    suspend fun placeHome(
+        baseUrl: String,
+        token: String,
+        h3Index: String,
+    ): StructureDto =
+        post(baseUrl, "/api/v1/home/place", PlaceHomeRequest(h3Index), token)
+
+    suspend fun cancelBlueprint(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): CancelBlueprintResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/cancel-blueprint", token)
+
+    suspend fun demolishStructure(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): DemolishStructureResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/demolish", token)
+
+    suspend fun putStructureForSale(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): StructureDto =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/for-sale", token)
+
+    suspend fun cancelStructureSale(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): StructureDto =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/cancel-sale", token)
+
+    suspend fun buyStructure(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): BuyStructureResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/buy-structure", token)
+
+    suspend fun relocateStructure(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        newH3Index: String,
+    ): RelocateStructureResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/relocate", RelocateStructureRequest(newH3Index), token)
+
     suspend fun upgradeHome(
         baseUrl: String,
         token: String,

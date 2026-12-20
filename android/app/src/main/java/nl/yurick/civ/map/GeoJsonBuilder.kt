@@ -77,7 +77,7 @@ object GeoJsonBuilder {
         }
     }
 
-    fun structureLabel(kind: String, status: String, storedFood: Double = 0.0, level: Int = 1): String {
+    fun structureLabel(kind: String, status: String, storedFood: Double = 0.0, level: Int = 1, isForSale: Boolean = false): String {
         val name = when (kind) {
             "hut" -> when {
                 level >= 4 -> "Citadel (Lv.4)"
@@ -89,9 +89,12 @@ object GeoJsonBuilder {
             "market" -> "Market"
             else -> kind.replaceFirstChar { it.uppercase() }
         }
-        if (status != "active") return "$name (Building)"
-        val ready = storedFood.toInt()
-        return if (kind == "farm" && ready >= 1) "$name (${ready}F)" else name
+        val base = when {
+            status != "active" -> "$name (Building)"
+            kind == "farm" && storedFood.toInt() >= 1 -> "$name (${storedFood.toInt()}F)"
+            else -> name
+        }
+        return if (isForSale) "$base [FOR SALE]" else base
     }
 
     fun buildFogGeoJson(regions: List<RegionDto>, discoveredHexes: Collection<HexDto>): String {
@@ -343,29 +346,42 @@ object GeoJsonBuilder {
         structures: Collection<StructureDto>,
         hexesById: Map<String, HexDto>,
     ): String {
+        val byHex = structures.groupBy { it.h3Index }
         val features = buildJsonArray {
-            for (s in structures) {
-                val center = hexesById[s.h3Index]?.center ?: continue
-                add(
-                    pointFeature(
-                        lon = center.lon,
-                        lat = center.lat,
-                        properties = buildJsonObject {
-                            put("id", s.id)
-                            put("h3_index", s.h3Index)
-                            put("kind", s.kind)
-                            put("status", s.status)
-                            put("level", s.level)
-                            put("is_beacon", s.kind == "hut" && s.status == "active" && s.level >= 4)
-                            put("connected", s.connected)
-                            put("build_radius", s.buildRadius)
-                            put("in_territory", s.inTerritory)
-                            put("label", structureLabel(s.kind, s.status, s.storedFood, s.level))
-                            put("color", structureColor(s.status, s.kind, s.connected, s.level))
-                            put("icon", structureIcon(s.kind, s.status, s.level))
-                        },
-                    ),
-                )
+            for ((_, group) in byHex) {
+                val sorted = group.sortedBy { it.createdAt }
+                val count = sorted.size
+                for ((idx, s) in sorted.withIndex()) {
+                    val center = hexesById[s.h3Index]?.center ?: continue
+                    var lon = center.lon
+                    var lat = center.lat
+                    if (count > 1) {
+                        val angle = (2.0 * PI * idx) / count
+                        lon += 0.00010 * cos(angle)
+                        lat += 0.00007 * sin(angle)
+                    }
+                    add(
+                        pointFeature(
+                            lon = lon,
+                            lat = lat,
+                            properties = buildJsonObject {
+                                put("id", s.id)
+                                put("h3_index", s.h3Index)
+                                put("kind", s.kind)
+                                put("status", s.status)
+                                put("level", s.level)
+                                put("is_beacon", s.kind == "hut" && s.status == "active" && s.level >= 4)
+                                put("is_for_sale", s.isForSale)
+                                put("connected", s.connected)
+                                put("build_radius", s.buildRadius)
+                                put("in_territory", s.inTerritory)
+                                put("label", structureLabel(s.kind, s.status, s.storedFood, s.level, s.isForSale))
+                                put("color", structureColor(s.status, s.kind, s.connected, s.level))
+                                put("icon", structureIcon(s.kind, s.status, s.level))
+                            },
+                        ),
+                    )
+                }
             }
         }
         return featureCollection(features)
@@ -494,6 +510,46 @@ object GeoJsonBuilder {
                         ),
                     )
                 }
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildHomePlacementRingGeoJson(lat: Double?, lon: Double?, active: Boolean): String {
+        val features = buildJsonArray {
+            if (active && lat != null && lon != null) {
+                val ring = circleRing(lat, lon, 150.0)
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("home_place_ring", true)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildRelocateRingGeoJson(center: LatLngDto?, active: Boolean): String {
+        val features = buildJsonArray {
+            if (active && center != null) {
+                val ring = circleRing(center.lat, center.lon, 226.0)
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                        },
+                        properties = buildJsonObject {
+                            put("relocate_ring", true)
+                        },
+                    ),
+                )
             }
         }
         return featureCollection(features)
