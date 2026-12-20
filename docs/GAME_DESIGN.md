@@ -221,6 +221,27 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 * **Expansion Trigger**: Completing (`under_construction` → `active`) a **Watchtower** or **Outpost** on an `is_frontier` hex computes the average `(dLat, dLon)` vector pointing toward missing neighbors and queues a ~2×2 km sector import (`±0.009°` lat, `±0.0145°` lon) in `map_expansion_jobs` while emitting `FrontierChartingStarted` (skipping if an overlapping pending/running job already exists).
 * **Background Worker (`expansion-worker`)**: Polls under PostgreSQL advisory lock (`pg_try_advisory_lock`), clips the new sector from cached `zuid-holland-latest.osm.pbf`, appends non-existing H3 hexes and findings, widens `regions` bounds with `LEAST`/`GREATEST`, renders Minish Cap XYZ tiles (`z=11..17`) + merges `places.geojson`, recomputes `is_frontier` flags, awards **`+50 Era Score`** to the triggering structure's contributors, and emits `FrontierExpanded`.
 
+### Coins, Supermarkets (`market`), Treasury & P2P Trade
+* **Currency (`players.coins`) & Single-Row Tuning (`economy_config`)**:
+  * Every player starts with **`100 Coins`** (logged to `coin_ledger` as `'seed'`).
+  * Economy knobs live in the single-row `economy_config` table (`id = 1`): `market_tax_pct = 0.10`, `market_charter_wood = 50`, `market_charter_stone = 40`, `market_charter_coins = 50`, `expedition_coin_reward = 5`, `rare_relic_coin_reward = 15`, `caravan_coin_reward = 10`, `npc_sell_rate = 8` (per 10 units), `npc_buy_rate = 15` (per 10 units), `npc_daily_till_cap = 60`, `listing_ttl_hours = 72`.
+  * All coin flows are recorded in `coin_ledger` (`'seed'`, `'expedition'`, `'granary_deposit'`, `'rare_relic'`, `'coop_caravan'`, `'market_charter'`, `'p2p_buy'`, `'p2p_sell'`, `'market_tax'`, `'npc_buy'`, `'npc_sell'`).
+* **Throttled Coin Minting (No "Daily Limit Reached" Errors)**:
+  * **2 km Expedition**: **`+5 Coins`** (`expedition_coin_reward`) per unlocked milestone alongside Science & Era.
+  * **Granary Deposit (per 20 Food)**: Soft daily UTC taper tracked in `daily_coin_mint` (`5 -> 3 -> 1 -> 0` Coins per 20-Food chunk). Once exhausted, deposits still succeed and award full Era Score & Stewardship with diegetic flavor text (*"The Granary is well-stocked today—extra Food still earns Era & Stewardship"*).
+  * **Rare Relic First Discovery**: **`+15 Coins`** (`rare_relic_coin_reward`) when claiming an exclusive `rare_relic`.
+  * **Co-op Caravan / Completed Structure**: **`+10 Coins`** (`caravan_coin_reward`) awarded to each contributor when a co-op structure transitions to `active`.
+* **Market Structure (`kind = 'market'`) Placement & Charter**:
+  * Requires connected player territory, non-water hex, **`GridDisk(h3, 2)` containing at least one commercial/supermarket hex (`hexes.is_commercial = TRUE`)**, and **`GridDisk(h3, 3)` containing no existing `market` (`under_construction` or `active`)**.
+  * Deducts the charter up front (**`50 Wood, 40 Stone, 50 Coins`**, logged as `'market_charter'`) and activates immediately (`vision_radius = 2`, `build_radius = 4`, `+25 Era Score`, founder recorded as initial Steward).
+* **P2P Listings & Steward Tax (`k <= 1` proximity to active `market`)**:
+  * Sellers escrow `wood`, `stone`, or `food` for **`72h`** (`listing_ttl_hours`). Buyers pay `price_coins`; **`tax = max(1, floor(price_coins * market_tax_pct))`** routes to `structures.tax_coins_pending`, seller receives `price_coins - tax`, and buyer receives the escrowed resource.
+  * The Market's current **Steward** collects accumulated `tax_coins_pending` into `players.coins` via `collect-tax`.
+  * A periodic background expiry worker marks listings `'expired'` after `expires_at` and refunds escrowed resources to sellers.
+* **Town Vendor (NPC, `k <= 1` proximity)**:
+  * **Buy 10 units** of `wood`, `stone`, or `food` for **`15 Coins`** (spread burns coins from the economy).
+  * **Sell 10 units** for **`8 Coins`**, clamped to the player's remaining **`npc_daily_till_cap` (`60 Coins/day`)** in `daily_coin_mint` (`source = 'npc_sell'`). When empty, returns `200 OK` with diegetic copy (*"The merchant's till is empty—more carts arrive at dawn"*).
+
 ---
 
 ## 9. Progression & Scoring Reference
@@ -229,15 +250,16 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | :--- | :--- | :---: |
 | First player in world to discover a hex | `+2 Science` per hex | **`+5`** per hex |
 | **500m Supply Cart** milestone | `+5 Food, +5 Wood, +3 Stone` | **`+5`** |
-| **2 km Expedition** milestone | `+10 Science` | **`+20`** |
+| **2 km Expedition** milestone | `+10 Science, +5 Coins` | **`+20`** |
 | **Harvest Resource Node** (6h cooldown, ~1 in 9 hexes) | Node yield (`+20%` rounded up if Steward covers hex) | **`+2`** (`+1..+8` fishing) |
 | **Harvest Polder Farm Silo** (`k <= 1`, `farmland`) | Up to `120 Food` (`2.0/hr` passive, `+20%` if covered Steward) | `0` |
-| **Deposit Food to Faction Granary** (any active structure, `k <= 1`) | Feeds Citizens, clears Famine & adds `1.5×` Maintenance Score | **`+1` per `5 Food`** (min `+1`) |
+| **Deposit Food to Faction Granary** (any active structure, `k <= 1`) | Feeds Citizens, clears Famine, `1.5×` Maintenance Score, soft-tapered Coins (`5→3→1→0` per 20F/day) | **`+1` per `5 Food`** (min `+1`) |
 | **Well-Fed Citizen Output** (hourly tick while Granary > 0) | `+0.10 Science / Citizen / hr` (`50%` Stewards / `50%` 72h pool) | **`+0.25` / Citizen / hr** (72h pool) |
-| Claim a **Resource Cache** / **Ancient Ruin** / **Rare Relic** | Finding `reward` | **`+10`** |
+| Claim a **Resource Cache** / **Ancient Ruin** / **Rare Relic** | Finding `reward` (`+15 Coins` on `rare_relic`) | **`+10`** |
 | Place a structure blueprint | `0` (blueprint only) | `0` |
+| Charter a **Market** (`k <= 2` commercial, `k > 3` spacing) | `-50 Wood, -40 Stone, -50 Coins` (activates immediately) | **`+25`** |
 | Contribute resources to structure | Deducts clamped `(Food / Wood / Stone)` | `0` |
-| Complete a co-op structure (or Home Hut) | — | **`+25`** |
+| Complete a co-op structure (or Home Hut) | `+10 Coins` per contributor on co-op completion | **`+25`** |
 | Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + Minish tiles | **`+50`** |
 
 ---
@@ -256,11 +278,11 @@ The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?
 | **Frontier Edge Outline (`hex-frontier-outline`)** | `#26A69A` dashed (`2.4px`) | Outer region boundary where Watchtower/Outpost completion expands the map |
 | **Corner Harvest Pip (`harvest-pip-symbol`)** | Zoom-scaled `res_harvest_ready` pip | In-range hex ready to harvest |
 | **Findings & First Discoverer Plaques (`findings-*`, `claimed-relics-symbol`)** | Standardized category pins (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest`) over map-aligned `#FFFDF4` halos + faded (`40%`) claimed `rare_relic` plaque markers showing `★ <username>` | Clear outdoor category pins for claimable sightings + First Discoverer plaques on claimed exclusives |
-| **Player Territory (`territory-*`, `hex-outside-territory-tint`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring | Controlled buildable territory vs. outer area, disconnected structures, and blueprint reach preview |
-| **Structures (`structures-halo-layer`, `structures-symbol`)** | Map-aligned `#FFFDF4`-rimmed faction halos (`circle-pitch-alignment: map`) centered under plinth-seated `struct_{hut,hut_lv2,hut_lv3,hut_lv4,farm,watchtower,outpost,monument,building}` (`icon-offset`) + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active 4-tier Home Hut, Polder Farms & active/under-construction faction structures |
+| **Player Territory (`territory-*`, `hex-outside-territory-tint`, `market-valid-*`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring, teal/gold Market-eligible hex highlights when previewing `market` | Controlled buildable territory vs. outer area, disconnected structures, blueprint reach preview, and valid commercial Market sites |
+| **Structures (`structures-halo-layer`, `structures-symbol`)** | Map-aligned `#FFFDF4`-rimmed faction halos (`circle-pitch-alignment: map`) centered under plinth-seated `struct_{hut,hut_lv2,hut_lv3,hut_lv4,farm,market,watchtower,outpost,monument,building}` (`icon-offset`) + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active 4-tier Home Hut, Polder Farms, Markets & active/under-construction faction structures |
 | **Nearby Teammate (`players-symbol`)** | `player_ally` hooded pawn sprite + username label | Active player snapped to hex center (hidden in shrouded hexes) |
 | **You + Compass (`self-pulse-ring`, `self-circle`, `self-heading-symbol`)** | Pulsing blue beacon ring + cobalt orb & golden heading arrow rendered atop structures | Your live GPS position & compass heading |
-| **Map Controls & HUD** | Tightened collapsible top HUD (`hud_*` resources, clickable **Relic Vault** counter pill, Era & Granary `cap/cap (+overflow)` surplus format; expands to show Supply Cart, 2 km Expedition, full Economy, slotted Relics & live Wayfarer's Beacon countdown), bottom-right **Compass Pill** with red North tip, **Home Quick-Jump FAB**, **Center on Me** FAB, **One-Tap Reachable Action Pill**, Claim Celebration modal, and illustrated action sheets | Maximum vertical map space, tactile relic collection, and one-handed field controls |
+| **Map Controls & HUD** | Tightened collapsible top HUD (`hud_*` resources incl. `hud_coin`, clickable **Relic Vault** counter pill, Era & Granary `cap/cap (+overflow)` surplus format; expands to show Supply Cart, 2 km Expedition, full Economy, slotted Relics & live Wayfarer's Beacon countdown), bottom-right **Compass Pill** with red North tip, **Home Quick-Jump FAB**, **Center on Me** FAB, **One-Tap Reachable Action Pill**, Claim Celebration modal, Market P2P/Vendor sheet, and illustrated action sheets | Maximum vertical map space, tactile relic collection, trading, and one-handed field controls |
 | **App Identity & Update Check** | Minish Cap adaptive launcher icon (`mipmap-*`: golden-rimmed H3 hex crest with Home Hut, Watchtower, canal & compass star over sunlit polder/sky) + startup `GET /api/v1/app/version` comparison against `BuildConfig.VERSION_CODE` | Distinctive Android app identity & one-tap **Download Update** prompt (plus **Check for Updates** in Settings) |
 
 ---

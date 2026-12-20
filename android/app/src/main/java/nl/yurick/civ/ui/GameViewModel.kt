@@ -24,6 +24,7 @@ import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.HomeTierInfoDto
 import nl.yurick.civ.data.LocationRequest
 import nl.yurick.civ.data.LocationResponse
+import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.RegionDto
@@ -61,6 +62,9 @@ data class GameUiState(
     val collectedRelics: List<CollectedRelicDto> = emptyList(),
     val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
     val homeTier: HomeTierInfoDto? = null,
+    val marketDetails: MarketDetailsResponse? = null,
+    val isMarketLoading: Boolean = false,
+    val marketError: String? = null,
     val pendingClaimCelebration: ClaimFindingResponse? = null,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     val currentH3: String? = null,
@@ -372,7 +376,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (expandedDir != null) "New lands charted to the $expandedDir! (+50 Era Score)"
                 else "New lands charted beyond the frontier! (+50 Era Score)"
             res.milestonesUnlocked.contains("expedition_2km") ->
-                "Expedition 2 km milestone! (+10 Science, +20 Era Score)"
+                if (res.coinsGained > 0) "Expedition 2 km milestone! (+10 Science, +20 Era, +${res.coinsGained} Coins)"
+                else "Expedition 2 km milestone! (+10 Science, +20 Era Score)"
             res.milestonesUnlocked.contains("supply_cart_500m") ->
                 "Supply Cart arrived! (+5 Food, +5 Wood, +3 Stone)"
             res.beaconActivated ->
@@ -480,10 +485,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val created = api.createStructure(url, token, h3Index, kind)
                 _state.update { prev ->
-                    val msg = if (created.kind == "hut" && created.status == "active") {
-                        "Home Hut built! 5-hex vision & 8-hex territory unlocked."
-                    } else {
-                        "Started ${created.kind}! Contribute resources to finish it."
+                    val msg = when {
+                        created.kind == "hut" && created.status == "active" ->
+                            "Home Hut built! 5-hex vision & 8-hex territory unlocked."
+                        created.kind == "market" && created.status == "active" ->
+                            "Market chartered! P2P Listings & Town Vendor are now open."
+                        else ->
+                            "Started ${created.kind}! Contribute resources to finish it."
                     }
                     prev.copy(
                         isSyncing = false,
@@ -495,6 +503,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (created.status == "active") {
                     refreshBootstrap()
+                    if (created.kind == "market") {
+                        loadMarket(created.id)
+                    }
                 }
             } catch (err: Exception) {
                 _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
@@ -519,7 +530,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val res = api.contributeStructure(url, token, structureId, offer)
                 _state.update { prev ->
                     val msg = if (res.completed) {
-                        "${res.structure.kind.replaceFirstChar { it.uppercase() }} completed! (+25 Era Score)"
+                        val coinPart = if (res.coinsGained > 0) ", +${res.coinsGained} Coins" else ""
+                        "${res.structure.kind.replaceFirstChar { it.uppercase() }} completed! (+25 Era$coinPart)"
                     } else {
                         "Contributed resources to ${res.structure.kind}"
                     }
@@ -573,12 +585,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.depositFood(url, token, structureId, amount)
+                val depositMsg = when {
+                    res.coinsGained > 0 ->
+                        "Deposited ${res.foodDeposited} Food! (+${res.eraScoreGained} Era, +${res.coinsGained} Coins)"
+                    res.coinTaperExhausted ->
+                        "Deposited ${res.foodDeposited} Food (+${res.eraScoreGained} Era). The Granary is well-stocked today—extra Food still earns Era & Stewardship."
+                    else ->
+                        "Deposited ${res.foodDeposited} Food to Granary! (+${res.eraScoreGained} Era Score)"
+                }
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
                         factionEconomy = res.factionEconomy,
-                        bannerMessage = "Deposited ${res.foodDeposited} Food to Granary! (+${res.eraScoreGained} Era Score)",
+                        bannerMessage = depositMsg,
                     )
                 }
                 refreshBootstrap()
@@ -757,9 +777,174 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadMarket(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isMarketLoading = true, marketError = null) }
+            try {
+                val details = api.getMarket(url, token, structureId)
+                _state.update { prev ->
+                    val currentStruct = (prev.selectedSheet as? SelectedSheet.Structure)?.structure
+                    if (currentStruct?.id == structureId) {
+                        prev.copy(marketDetails = details, isMarketLoading = false, marketError = null)
+                    } else {
+                        prev.copy(isMarketLoading = false)
+                    }
+                }
+            } catch (err: Exception) {
+                _state.update {
+                    it.copy(isMarketLoading = false, marketError = formatError(err))
+                }
+            }
+        }
+    }
+
+    fun createMarketListing(structureId: String, resource: String, qty: Int, priceCoins: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.createMarketListing(url, token, structureId, resource, qty, priceCoins)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Listed ${res.listing.qty} ${res.listing.resource} for ${res.listing.priceCoins} Coins.",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun buyMarketListing(structureId: String, listingId: Long) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.buyMarketListing(url, token, structureId, listingId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Bought ${res.listing.qty} ${res.listing.resource} for ${res.listing.priceCoins} Coins (tax: ${res.taxCoins}c).",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelMarketListing(structureId: String, listingId: Long) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.cancelMarketListing(url, token, structureId, listingId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Cancelled listing — ${res.listing.qty} ${res.listing.resource} refunded.",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun collectMarketTax(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.collectMarketTax(url, token, structureId)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Collected ${res.coinsCollected} tax Coins!",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun npcSell(structureId: String, resource: String, batches: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.npcSell(url, token, structureId, resource, batches)
+                val msg = when {
+                    !res.message.isNullOrBlank() && res.unitsTraded == 0 -> res.message
+                    !res.message.isNullOrBlank() -> "Sold ${res.unitsTraded} ${res.resource} for +${res.coinsDelta} Coins. ${res.message}"
+                    else -> "Sold ${res.unitsTraded} ${res.resource} for +${res.coinsDelta} Coins."
+                }
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        marketDetails = prev.marketDetails?.copy(npcTillRemaining = res.tillRemaining),
+                        bannerMessage = msg,
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun npcBuy(structureId: String, resource: String, batches: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.npcBuy(url, token, structureId, resource, batches)
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        marketDetails = prev.marketDetails?.copy(npcTillRemaining = res.tillRemaining),
+                        bannerMessage = "Bought ${res.unitsTraded} ${res.resource} for ${-res.coinsDelta} Coins.",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     fun selectStructure(id: String) {
         _state.value.structuresById[id]?.let { s ->
-            _state.update { it.copy(selectedSheet = SelectedSheet.Structure(s)) }
+            val inRange = s.h3Index in _state.value.inRangeH3
+            _state.update {
+                it.copy(
+                    selectedSheet = SelectedSheet.Structure(s),
+                    marketDetails = null,
+                    marketError = null,
+                    isMarketLoading = false,
+                )
+            }
+            if (s.kind == "market" && s.status == "active" && inRange) {
+                loadMarket(s.id)
+            }
         }
     }
 
@@ -782,7 +967,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissSheet() {
-        _state.update { it.copy(selectedSheet = null, previewBuildKind = null) }
+        _state.update {
+            it.copy(
+                selectedSheet = null,
+                previewBuildKind = null,
+                marketDetails = null,
+                marketError = null,
+                isMarketLoading = false,
+            )
+        }
     }
 
     fun dismissClaimCelebration() {

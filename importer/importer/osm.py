@@ -225,6 +225,14 @@ def generate_offline_demo_osm(region: RegionConfig) -> dict[str, Any]:
             "lon": 4.3860,
             "tags": {"historic": "windmill", "name": "Oude Poldermolen"},
         },
+        # Supermarket node for commercial hex marking (must NOT become a finding)
+        {
+            "type": "node",
+            "id": 910010,
+            "lat": 52.0180,
+            "lon": 4.4360,
+            "tags": {"shop": "supermarket", "name": "Pijnacker Markt"},
+        },
         # Should be filtered out because access=private
         {
             "type": "node",

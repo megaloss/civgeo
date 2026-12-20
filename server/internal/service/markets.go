@@ -1,0 +1,1049 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	MarketCommercialRadius = 2
+	MarketSpacingRadius    = 3
+	NPCTradeBatchSize      = 10
+	DiegeticTillEmptyMsg   = "The merchant's till is empty—more carts arrive at dawn"
+	DiegeticGranaryFullMsg = "The Granary is well-stocked today—extra Food still earns Era & Stewardship"
+)
+
+var granaryCoinTiers = []int{5, 3, 1}
+
+// MarketService handles P2P escrow listings, NPC vendor trades, and Steward tax collection.
+type MarketService struct {
+	pool *pgxpool.Pool
+	cfg  config.Config
+	bus  eventbus.Bus
+}
+
+// NewMarketService creates a MarketService.
+func NewMarketService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *MarketService {
+	return &MarketService{pool: pool, cfg: cfg, bus: bus}
+}
+
+// CreateListingResponse is returned after placing resources into Market escrow.
+type CreateListingResponse struct {
+	Listing domain.MarketListingDTO `json:"listing"`
+	Player  domain.PlayerProfile    `json:"player"`
+}
+
+// BuyListingResponse is returned after completing a P2P Market purchase.
+type BuyListingResponse struct {
+	Listing    domain.MarketListingDTO `json:"listing"`
+	TaxCoins   int                     `json:"tax_coins"`
+	SellerPaid int                     `json:"seller_paid"`
+	Player     domain.PlayerProfile    `json:"player"`
+}
+
+// CancelListingResponse is returned after cancelling an active listing and refunding escrow.
+type CancelListingResponse struct {
+	Listing domain.MarketListingDTO `json:"listing"`
+	Player  domain.PlayerProfile    `json:"player"`
+}
+
+// CollectTaxResponse is returned when a Market Steward withdraws pending tax coins.
+type CollectTaxResponse struct {
+	StructureID    string               `json:"structure_id"`
+	CoinsCollected int                  `json:"coins_collected"`
+	Player         domain.PlayerProfile `json:"player"`
+}
+
+// NPCTradeResponse is returned for Town Vendor buy and sell actions.
+type NPCTradeResponse struct {
+	Resource      string               `json:"resource"`
+	UnitsTraded   int                  `json:"units_traded"`
+	CoinsDelta    int                  `json:"coins_delta"`
+	TillRemaining int                  `json:"till_remaining"`
+	Message       string               `json:"message,omitempty"`
+	Player        domain.PlayerProfile `json:"player"`
+}
+
+// ComputeMarketTax computes Steward tax for a P2P sale: max(1, floor(price * taxPct)).
+func ComputeMarketTax(priceCoins int, taxPct float64) int {
+	if priceCoins <= 0 {
+		return 0
+	}
+	tax := int(math.Floor(float64(priceCoins)*taxPct + 1e-9))
+	if tax < 1 {
+		return 1
+	}
+	return tax
+}
+
+// ComputeGranaryCoinTaper computes soft-tapered daily coins (5 -> 3 -> 1 -> 0 per 20 Food chunk).
+func ComputeGranaryCoinTaper(depositedFood, alreadyMintedToday int) (coinsGained, nextMinted int, taperExhausted bool) {
+	fullCap := 0
+	for _, tier := range granaryCoinTiers {
+		fullCap += tier
+	}
+	if alreadyMintedToday < 0 {
+		alreadyMintedToday = 0
+	}
+	nextMinted = alreadyMintedToday
+
+	chunks := depositedFood / 20
+	if chunks <= 0 {
+		return 0, nextMinted, nextMinted >= fullCap
+	}
+
+	// Determine how many tiers are already consumed by today's minted sum.
+	for i := 0; i < chunks; i++ {
+		if nextMinted >= fullCap {
+			break
+		}
+		award := 0
+		cum := 0
+		for _, t := range granaryCoinTiers {
+			cum += t
+			if nextMinted < cum {
+				award = cum - nextMinted
+				break
+			}
+		}
+		coinsGained += award
+		nextMinted += award
+	}
+	return coinsGained, nextMinted, nextMinted >= fullCap
+}
+
+// ComputeNPCSellPayout clamps an NPC sale's coin payout to the player's remaining daily till cap.
+func ComputeNPCSellPayout(batches, sellRate, dailyCap, alreadyMinted int) (coinsEarned, tillRemainingAfter int) {
+	if alreadyMinted < 0 {
+		alreadyMinted = 0
+	}
+	remaining := dailyCap - alreadyMinted
+	if remaining <= 0 {
+		return 0, 0
+	}
+	desired := batches * sellRate
+	if desired <= 0 {
+		return 0, remaining
+	}
+	if desired > remaining {
+		return remaining, 0
+	}
+	return desired, remaining - desired
+}
+
+func defaultEconomyConfig() domain.EconomyConfig {
+	return domain.EconomyConfig{
+		MarketTaxPct:         0.10,
+		MarketCharterWood:    50,
+		MarketCharterStone:   40,
+		MarketCharterCoins:   50,
+		ExpeditionCoinReward: 5,
+		RareRelicCoinReward:  15,
+		CaravanCoinReward:    10,
+		NPCSellRate:          8,
+		NPCBuyRate:           15,
+		NPCDailyTillCap:      60,
+		ListingTTLHours:      72,
+	}
+}
+
+// LoadEconomyConfig reads the single-row economy_config table.
+func LoadEconomyConfig(ctx context.Context, q querier) (domain.EconomyConfig, error) {
+	cfg := defaultEconomyConfig()
+	err := q.QueryRow(ctx, `
+		SELECT market_tax_pct::double precision, market_charter_wood, market_charter_stone, market_charter_coins,
+		       expedition_coin_reward, rare_relic_coin_reward, caravan_coin_reward,
+		       npc_sell_rate, npc_buy_rate, npc_daily_till_cap, listing_ttl_hours
+		FROM economy_config
+		WHERE id = 1
+	`).Scan(
+		&cfg.MarketTaxPct, &cfg.MarketCharterWood, &cfg.MarketCharterStone, &cfg.MarketCharterCoins,
+		&cfg.ExpeditionCoinReward, &cfg.RareRelicCoinReward, &cfg.CaravanCoinReward,
+		&cfg.NPCSellRate, &cfg.NPCBuyRate, &cfg.NPCDailyTillCap, &cfg.ListingTTLHours,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return defaultEconomyConfig(), nil
+		}
+		return cfg, fmt.Errorf("load economy config: %w", err)
+	}
+	return cfg, nil
+}
+
+func recordCoinLedger(ctx context.Context, q querier, playerID string, delta int, source string, refID *string) error {
+	if delta == 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `
+		INSERT INTO coin_ledger (player_id, delta, source, ref_id)
+		VALUES ($1, $2, $3, $4)
+	`, playerID, delta, source, refID)
+	return err
+}
+
+func getDailyCoinMint(ctx context.Context, q querier, playerID, source string) (int, error) {
+	var minted int
+	err := q.QueryRow(ctx, `
+		SELECT coins_minted
+		FROM daily_coin_mint
+		WHERE day = (now() AT TIME ZONE 'UTC')::date
+		  AND player_id = $1
+		  AND source = $2
+	`, playerID, source).Scan(&minted)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("query daily_coin_mint: %w", err)
+	}
+	return minted, nil
+}
+
+func addDailyCoinMint(ctx context.Context, q querier, playerID, source string, delta int) error {
+	if delta <= 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `
+		INSERT INTO daily_coin_mint (day, player_id, source, coins_minted)
+		VALUES ((now() AT TIME ZONE 'UTC')::date, $1, $2, $3)
+		ON CONFLICT (day, player_id, source) DO UPDATE
+		SET coins_minted = daily_coin_mint.coins_minted + EXCLUDED.coins_minted
+	`, playerID, source, delta)
+	return err
+}
+
+func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain.HexDTO) error {
+	if len(hexes) == 0 {
+		return nil
+	}
+
+	commRows, err := q.Query(ctx, `SELECT h3_index FROM hexes WHERE is_commercial = TRUE`)
+	if err != nil {
+		return fmt.Errorf("query commercial hexes: %w", err)
+	}
+	commReach := make(map[string]struct{})
+	for commRows.Next() {
+		var h3Idx string
+		if err := commRows.Scan(&h3Idx); err != nil {
+			commRows.Close()
+			return err
+		}
+		disk, dErr := geo.GridDisk(h3Idx, MarketCommercialRadius)
+		if dErr != nil {
+			continue
+		}
+		for _, c := range disk {
+			commReach[c] = struct{}{}
+		}
+	}
+	commRows.Close()
+	if err := commRows.Err(); err != nil {
+		return err
+	}
+
+	mktRows, err := q.Query(ctx, `
+		SELECT h3_index
+		FROM structures
+		WHERE kind = 'market' AND status IN ('under_construction', 'active')
+	`)
+	if err != nil {
+		return fmt.Errorf("query existing markets: %w", err)
+	}
+	mktBlocked := make(map[string]struct{})
+	for mktRows.Next() {
+		var h3Idx string
+		if err := mktRows.Scan(&h3Idx); err != nil {
+			mktRows.Close()
+			return err
+		}
+		disk, dErr := geo.GridDisk(h3Idx, MarketSpacingRadius)
+		if dErr != nil {
+			continue
+		}
+		for _, c := range disk {
+			mktBlocked[c] = struct{}{}
+		}
+	}
+	mktRows.Close()
+	if err := mktRows.Err(); err != nil {
+		return err
+	}
+
+	for i := range hexes {
+		_, okComm := commReach[hexes[i].H3Index]
+		_, blocked := mktBlocked[hexes[i].H3Index]
+		hexes[i].MarketCommercialOK = okComm
+		hexes[i].MarketSpacingBlocked = blocked
+	}
+	return nil
+}
+
+func validateMarketResource(resource string) (string, error) {
+	r := strings.ToLower(strings.TrimSpace(resource))
+	switch r {
+	case "wood", "stone", "food":
+		return r, nil
+	default:
+		return "", newAppError(http.StatusBadRequest, "invalid_resource", "resource must be wood, stone, or food")
+	}
+}
+
+func getResourceAmount(res domain.Resources, name string) int {
+	switch name {
+	case "wood":
+		return res.Wood
+	case "stone":
+		return res.Stone
+	case "food":
+		return res.Food
+	default:
+		return 0
+	}
+}
+
+func addResourceAmount(res domain.Resources, name string, delta int) domain.Resources {
+	switch name {
+	case "wood":
+		res.Wood += delta
+	case "stone":
+		res.Stone += delta
+	case "food":
+		res.Food += delta
+	}
+	return res
+}
+
+func (s *MarketService) loadMarketAndCheckAccess(
+	ctx context.Context,
+	q querier,
+	playerID, structureID string,
+	forUpdate bool,
+) (st domain.StructureDTO, playerFactionID string, lastH3 *string, err error) {
+	if _, parseErr := uuid.Parse(structureID); parseErr != nil {
+		return st, "", nil, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+
+	lockClause := ""
+	if forUpdate {
+		lockClause = " FOR UPDATE"
+	}
+	var costRaw, progRaw []byte
+	err = q.QueryRow(ctx, `
+		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
+		       tax_coins_pending, created_at, completed_at
+		FROM structures
+		WHERE id = $1`+lockClause, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
+		&st.StoredFood, &st.LastProducedAt, &st.TaxCoinsPending, &st.CreatedAt, &st.CompletedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return st, "", nil, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return st, "", nil, fmt.Errorf("load market structure: %w", err)
+	}
+	if err := json.Unmarshal(costRaw, &st.Cost); err != nil {
+		return st, "", nil, err
+	}
+	if err := json.Unmarshal(progRaw, &st.Progress); err != nil {
+		return st, "", nil, err
+	}
+	if st.Kind != "market" {
+		return st, "", nil, newAppError(http.StatusBadRequest, "not_a_market", "this structure is not a Market")
+	}
+	if st.Status != "active" {
+		return st, "", nil, newAppError(http.StatusConflict, "structure_not_active", "this Market is not active yet")
+	}
+
+	err = q.QueryRow(ctx, `
+		SELECT faction_id::text, last_h3
+		FROM players
+		WHERE id = $1
+	`, playerID).Scan(&playerFactionID, &lastH3)
+	if err != nil {
+		return st, "", nil, fmt.Errorf("load player for market: %w", err)
+	}
+	if st.FactionID != playerFactionID {
+		return st, "", nil, newAppError(http.StatusForbidden, "wrong_faction", "you can only trade at your faction's Markets")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return st, "", nil, newAppError(http.StatusBadRequest, "location_required", "report your location before visiting Markets")
+	}
+	if dist, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || dist > s.cfg.InteractionRadius {
+		return st, "", nil, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to trade at this Market")
+	}
+	return st, playerFactionID, lastH3, nil
+}
+
+// GetMarket returns active P2P listings, NPC vendor rates & remaining till, and Steward tax status.
+func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID string) (domain.MarketDetailsResponse, error) {
+	st, _, _, err := s.loadMarketAndCheckAccess(ctx, s.pool, playerID, structureID, false)
+	if err != nil {
+		return domain.MarketDetailsResponse{}, err
+	}
+	single := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, s.pool, playerID, single); err != nil {
+		return domain.MarketDetailsResponse{}, err
+	}
+	st = single[0]
+
+	econCfg, err := LoadEconomyConfig(ctx, s.pool)
+	if err != nil {
+		return domain.MarketDetailsResponse{}, err
+	}
+	mintedToday, err := getDailyCoinMint(ctx, s.pool, playerID, "npc_sell")
+	if err != nil {
+		return domain.MarketDetailsResponse{}, err
+	}
+	tillRem := econCfg.NPCDailyTillCap - mintedToday
+	if tillRem < 0 {
+		tillRem = 0
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, p.username,
+		       ml.resource, ml.qty, ml.price_coins, ml.status, ml.expires_at, ml.created_at
+		FROM market_listings ml
+		JOIN players p ON p.id = ml.seller_id
+		WHERE ml.structure_id = $1
+		  AND ml.status = 'active'
+		  AND ml.expires_at > now()
+		ORDER BY ml.created_at DESC
+	`, structureID)
+	if err != nil {
+		return domain.MarketDetailsResponse{}, fmt.Errorf("query market listings: %w", err)
+	}
+	defer rows.Close()
+
+	listings := []domain.MarketListingDTO{}
+	for rows.Next() {
+		var l domain.MarketListingDTO
+		if err := rows.Scan(
+			&l.ID, &l.StructureID, &l.SellerID, &l.SellerUsername,
+			&l.Resource, &l.Qty, &l.PriceCoins, &l.Status, &l.ExpiresAt, &l.CreatedAt,
+		); err != nil {
+			return domain.MarketDetailsResponse{}, err
+		}
+		l.IsMine = l.SellerID == playerID
+		listings = append(listings, l)
+	}
+	if err := rows.Err(); err != nil {
+		return domain.MarketDetailsResponse{}, err
+	}
+
+	isSteward := st.StewardID != nil && *st.StewardID == playerID
+	taxPending := 0
+	if isSteward {
+		taxPending = st.TaxCoinsPending
+	}
+
+	return domain.MarketDetailsResponse{
+		StructureID:      st.ID,
+		StewardUsername:  st.StewardUsername,
+		IsSteward:        isSteward,
+		TaxCoinsPending:  taxPending,
+		MarketTaxPct:     econCfg.MarketTaxPct,
+		ListingTTLHours:  econCfg.ListingTTLHours,
+		NPCSellRate:      econCfg.NPCSellRate,
+		NPCBuyRate:       econCfg.NPCBuyRate,
+		NPCDailyTillCap:  econCfg.NPCDailyTillCap,
+		NPCTillRemaining: tillRem,
+		Listings:         listings,
+	}, nil
+}
+
+// CreateListing escrows player resources and creates a time-limited P2P Market listing.
+func (s *MarketService) CreateListing(ctx context.Context, playerID, structureID, resource string, qty, priceCoins int) (CreateListingResponse, error) {
+	resName, err := validateMarketResource(resource)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	if qty <= 0 {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_qty", "quantity must be greater than zero")
+	}
+	if priceCoins <= 0 {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_price", "price must be greater than zero")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return CreateListingResponse{}, fmt.Errorf("begin create listing tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true); err != nil {
+		return CreateListingResponse{}, err
+	}
+	econCfg, err := LoadEconomyConfig(ctx, tx)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+
+	var username string
+	var resRaw []byte
+	err = tx.QueryRow(ctx, `SELECT username, resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&username, &resRaw)
+	if err != nil {
+		return CreateListingResponse{}, fmt.Errorf("lock seller: %w", err)
+	}
+	var res domain.Resources
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		return CreateListingResponse{}, err
+	}
+	if getResourceAmount(res, resName) < qty {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", fmt.Sprintf("not enough %s to list", resName))
+	}
+
+	newRes := addResourceAmount(res, resName, -qty)
+	newResRaw, err := json.Marshal(newRes)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newResRaw, playerID); err != nil {
+		return CreateListingResponse{}, fmt.Errorf("escrow seller resources: %w", err)
+	}
+
+	var listing domain.MarketListingDTO
+	ttl := econCfg.ListingTTLHours
+	if ttl <= 0 {
+		ttl = 72
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO market_listings (structure_id, seller_id, resource, qty, price_coins, status, expires_at)
+		VALUES ($1, $2, $3, $4, $5, 'active', now() + make_interval(hours => $6))
+		RETURNING id, structure_id::text, seller_id::text, resource, qty, price_coins, status, expires_at, created_at
+	`, structureID, playerID, resName, qty, priceCoins, ttl).Scan(
+		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
+		&listing.Qty, &listing.PriceCoins, &listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
+	)
+	if err != nil {
+		return CreateListingResponse{}, fmt.Errorf("insert market listing: %w", err)
+	}
+	listing.SellerUsername = username
+	listing.IsMine = true
+
+	if err := tx.Commit(ctx); err != nil {
+		return CreateListingResponse{}, fmt.Errorf("commit create listing tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	return CreateListingResponse{Listing: listing, Player: profile}, nil
+}
+
+// BuyListing executes an atomic P2P trade, routing Steward tax to structures.tax_coins_pending.
+func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID string, listingID int64) (BuyListingResponse, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return BuyListingResponse{}, fmt.Errorf("begin buy listing tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	st, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, buyerID, structureID, true)
+	if err != nil {
+		return BuyListingResponse{}, err
+	}
+	econCfg, err := LoadEconomyConfig(ctx, tx)
+	if err != nil {
+		return BuyListingResponse{}, err
+	}
+
+	// Lock listing after structure.
+	var listing domain.MarketListingDTO
+	err = tx.QueryRow(ctx, `
+		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins, status, expires_at, created_at
+		FROM market_listings
+		WHERE id = $1 AND structure_id = $2
+		FOR UPDATE
+	`, listingID, structureID).Scan(
+		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
+		&listing.Qty, &listing.PriceCoins, &listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return BuyListingResponse{}, newAppError(http.StatusNotFound, "listing_not_found", "listing does not exist at this Market")
+		}
+		return BuyListingResponse{}, fmt.Errorf("lock market listing: %w", err)
+	}
+	if listing.Status != "active" || !listing.ExpiresAt.After(time.Now().UTC()) {
+		return BuyListingResponse{}, newAppError(http.StatusConflict, "listing_unavailable", "listing is no longer active")
+	}
+	if listing.SellerID == buyerID {
+		return BuyListingResponse{}, newAppError(http.StatusBadRequest, "cannot_buy_own_listing", "you cannot buy your own listing — cancel it instead")
+	}
+
+	// Lock buyer and seller in deterministic UUID order to prevent deadlocks.
+	ids := []string{buyerID, listing.SellerID}
+	sort.Strings(ids)
+	type lockedPlayer struct {
+		username string
+		coins    int
+		res      domain.Resources
+	}
+	locked := make(map[string]lockedPlayer, 2)
+	for _, pid := range ids {
+		var lp lockedPlayer
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT username, coins, resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&lp.username, &lp.coins, &raw); err != nil {
+			return BuyListingResponse{}, fmt.Errorf("lock player %s: %w", pid, err)
+		}
+		if err := json.Unmarshal(raw, &lp.res); err != nil {
+			return BuyListingResponse{}, err
+		}
+		locked[pid] = lp
+	}
+
+	buyer := locked[buyerID]
+	seller := locked[listing.SellerID]
+	if buyer.coins < listing.PriceCoins {
+		return BuyListingResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", "not enough Coins to buy this listing")
+	}
+
+	tax := ComputeMarketTax(listing.PriceCoins, econCfg.MarketTaxPct)
+	sellerPaid := listing.PriceCoins - tax
+	if sellerPaid < 0 {
+		sellerPaid = 0
+	}
+
+	buyerRes := addResourceAmount(buyer.res, listing.Resource, listing.Qty)
+	buyerResRaw, err := json.Marshal(buyerRes)
+	if err != nil {
+		return BuyListingResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins - $1, resources = $2 WHERE id = $3`, listing.PriceCoins, buyerResRaw, buyerID); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("debit buyer: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, sellerPaid, listing.SellerID); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("credit seller: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = tax_coins_pending + $1 WHERE id = $2`, tax, structureID); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("add market tax: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'sold' WHERE id = $1`, listingID); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("mark listing sold: %w", err)
+	}
+
+	ref := fmt.Sprintf("listing:%d", listingID)
+	if err := recordCoinLedger(ctx, tx, buyerID, -listing.PriceCoins, "p2p_buy", &ref); err != nil {
+		return BuyListingResponse{}, err
+	}
+	if err := recordCoinLedger(ctx, tx, listing.SellerID, sellerPaid, "p2p_sell", &ref); err != nil {
+		return BuyListingResponse{}, err
+	}
+
+	single := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, tx, buyerID, single); err != nil {
+		return BuyListingResponse{}, err
+	}
+	taxOwner := st.BuilderID
+	if single[0].StewardID != nil && *single[0].StewardID != "" {
+		taxOwner = *single[0].StewardID
+	}
+	if err := recordCoinLedger(ctx, tx, taxOwner, tax, "market_tax", &ref); err != nil {
+		return BuyListingResponse{}, err
+	}
+
+	listing.Status = "sold"
+	listing.SellerUsername = seller.username
+
+	if err := tx.Commit(ctx); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("commit buy listing tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, buyerID)
+	if err != nil {
+		return BuyListingResponse{}, err
+	}
+	return BuyListingResponse{
+		Listing:    listing,
+		TaxCoins:   tax,
+		SellerPaid: sellerPaid,
+		Player:     profile,
+	}, nil
+}
+
+// CancelListing lets the seller cancel an active listing and refunds escrowed resources.
+func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID string, listingID int64) (CancelListingResponse, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return CancelListingResponse{}, fmt.Errorf("begin cancel listing tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, sellerID, structureID, true); err != nil {
+		return CancelListingResponse{}, err
+	}
+
+	var listing domain.MarketListingDTO
+	err = tx.QueryRow(ctx, `
+		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins, status, expires_at, created_at
+		FROM market_listings
+		WHERE id = $1 AND structure_id = $2
+		FOR UPDATE
+	`, listingID, structureID).Scan(
+		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
+		&listing.Qty, &listing.PriceCoins, &listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CancelListingResponse{}, newAppError(http.StatusNotFound, "listing_not_found", "listing does not exist at this Market")
+		}
+		return CancelListingResponse{}, fmt.Errorf("lock listing for cancel: %w", err)
+	}
+	if listing.SellerID != sellerID {
+		return CancelListingResponse{}, newAppError(http.StatusForbidden, "not_listing_owner", "you can only cancel your own listings")
+	}
+	if listing.Status != "active" {
+		return CancelListingResponse{}, newAppError(http.StatusConflict, "listing_unavailable", "listing is no longer active")
+	}
+
+	var username string
+	var resRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT username, resources FROM players WHERE id = $1 FOR UPDATE`, sellerID).Scan(&username, &resRaw); err != nil {
+		return CancelListingResponse{}, fmt.Errorf("lock seller for cancel: %w", err)
+	}
+	var res domain.Resources
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		return CancelListingResponse{}, err
+	}
+	newResRaw, err := json.Marshal(addResourceAmount(res, listing.Resource, listing.Qty))
+	if err != nil {
+		return CancelListingResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newResRaw, sellerID); err != nil {
+		return CancelListingResponse{}, fmt.Errorf("refund cancelled listing: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE id = $1`, listingID); err != nil {
+		return CancelListingResponse{}, fmt.Errorf("mark listing cancelled: %w", err)
+	}
+	listing.Status = "cancelled"
+	listing.SellerUsername = username
+	listing.IsMine = true
+
+	if err := tx.Commit(ctx); err != nil {
+		return CancelListingResponse{}, fmt.Errorf("commit cancel listing tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, sellerID)
+	if err != nil {
+		return CancelListingResponse{}, err
+	}
+	return CancelListingResponse{Listing: listing, Player: profile}, nil
+}
+
+// CollectTax transfers accumulated tax_coins_pending to the Market's active Steward.
+func (s *MarketService) CollectTax(ctx context.Context, playerID, structureID string) (CollectTaxResponse, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return CollectTaxResponse{}, fmt.Errorf("begin collect tax tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	st, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true)
+	if err != nil {
+		return CollectTaxResponse{}, err
+	}
+	single := []domain.StructureDTO{st}
+	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
+		return CollectTaxResponse{}, err
+	}
+	if single[0].StewardID == nil || *single[0].StewardID != playerID {
+		return CollectTaxResponse{}, newAppError(http.StatusForbidden, "not_steward", "only this Market's Steward can collect tax")
+	}
+
+	pending := st.TaxCoinsPending
+	if pending <= 0 {
+		profile, pErr := loadPlayerProfile(ctx, tx, playerID)
+		if pErr != nil {
+			return CollectTaxResponse{}, pErr
+		}
+		return CollectTaxResponse{StructureID: structureID, CoinsCollected: 0, Player: profile}, nil
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = 0 WHERE id = $1`, structureID); err != nil {
+		return CollectTaxResponse{}, fmt.Errorf("reset tax pending: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, pending, playerID); err != nil {
+		return CollectTaxResponse{}, fmt.Errorf("credit steward tax: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return CollectTaxResponse{}, fmt.Errorf("commit collect tax tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return CollectTaxResponse{}, err
+	}
+	return CollectTaxResponse{StructureID: structureID, CoinsCollected: pending, Player: profile}, nil
+}
+
+// NPCSell sells batches of 10 resources to the Town Vendor, clamped to the daily till cap.
+func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, resource string, batches int) (NPCTradeResponse, error) {
+	resName, err := validateMarketResource(resource)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if batches <= 0 {
+		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "invalid_batches", "batches must be at least 1")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("begin npc sell tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, false); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	econCfg, err := LoadEconomyConfig(ctx, tx)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+
+	var resRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&resRaw); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("lock player for npc sell: %w", err)
+	}
+	mintedToday, err := getDailyCoinMint(ctx, tx, playerID, "npc_sell")
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+
+	coinsEarned, tillAfter := ComputeNPCSellPayout(batches, econCfg.NPCSellRate, econCfg.NPCDailyTillCap, mintedToday)
+	if coinsEarned <= 0 {
+		profile, pErr := loadPlayerProfile(ctx, tx, playerID)
+		if pErr != nil {
+			return NPCTradeResponse{}, pErr
+		}
+		return NPCTradeResponse{
+			Resource:      resName,
+			UnitsTraded:   0,
+			CoinsDelta:    0,
+			TillRemaining: 0,
+			Message:       DiegeticTillEmptyMsg,
+			Player:        profile,
+		}, nil
+	}
+
+	units := batches * NPCTradeBatchSize
+	var res domain.Resources
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if getResourceAmount(res, resName) < units {
+		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", fmt.Sprintf("need %d %s to sell", units, resName))
+	}
+
+	newResRaw, err := json.Marshal(addResourceAmount(res, resName, -units))
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, newResRaw, coinsEarned, playerID); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("update player npc sell: %w", err)
+	}
+	if err := addDailyCoinMint(ctx, tx, playerID, "npc_sell", coinsEarned); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	ref := fmt.Sprintf("market:%s", structureID)
+	if err := recordCoinLedger(ctx, tx, playerID, coinsEarned, "npc_sell", &ref); err != nil {
+		return NPCTradeResponse{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("commit npc sell tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	msg := ""
+	if tillAfter == 0 {
+		msg = DiegeticTillEmptyMsg
+	} else if coinsEarned < batches*econCfg.NPCSellRate {
+		msg = fmt.Sprintf("The merchant paid their last %d Coins for today—more carts arrive at dawn", coinsEarned)
+	}
+	return NPCTradeResponse{
+		Resource:      resName,
+		UnitsTraded:   units,
+		CoinsDelta:    coinsEarned,
+		TillRemaining: tillAfter,
+		Message:       msg,
+		Player:        profile,
+	}, nil
+}
+
+// NPCBuy buys batches of 10 resources from the Town Vendor, burning coins via the spread.
+func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resource string, batches int) (NPCTradeResponse, error) {
+	resName, err := validateMarketResource(resource)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if batches <= 0 {
+		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "invalid_batches", "batches must be at least 1")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("begin npc buy tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, false); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	econCfg, err := LoadEconomyConfig(ctx, tx)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+
+	var coins int
+	var resRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT coins, resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&coins, &resRaw); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("lock player for npc buy: %w", err)
+	}
+	costCoins := batches * econCfg.NPCBuyRate
+	if coins < costCoins {
+		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", fmt.Sprintf("need %d Coins to buy", costCoins))
+	}
+
+	units := batches * NPCTradeBatchSize
+	var res domain.Resources
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	newResRaw, err := json.Marshal(addResourceAmount(res, resName, units))
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins - $1, resources = $2 WHERE id = $3`, costCoins, newResRaw, playerID); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("update player npc buy: %w", err)
+	}
+	ref := fmt.Sprintf("market:%s", structureID)
+	if err := recordCoinLedger(ctx, tx, playerID, -costCoins, "npc_buy", &ref); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	mintedToday, err := getDailyCoinMint(ctx, tx, playerID, "npc_sell")
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	tillRem := econCfg.NPCDailyTillCap - mintedToday
+	if tillRem < 0 {
+		tillRem = 0
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("commit npc buy tx: %w", err)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	return NPCTradeResponse{
+		Resource:      resName,
+		UnitsTraded:   units,
+		CoinsDelta:    -costCoins,
+		TillRemaining: tillRem,
+		Player:        profile,
+	}, nil
+}
+
+// ExpireMarketListings marks overdue active listings expired and refunds escrowed resources to sellers.
+func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time) (int, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin expire listings tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, seller_id::text, resource, qty
+		FROM market_listings
+		WHERE status = 'active' AND expires_at <= $1
+		FOR UPDATE SKIP LOCKED
+	`, now)
+	if err != nil {
+		return 0, fmt.Errorf("query expired listings: %w", err)
+	}
+	type expRow struct {
+		id       int64
+		sellerID string
+		resource string
+		qty      int
+	}
+	var expired []expRow
+	sellerSet := make(map[string]struct{})
+	for rows.Next() {
+		var r expRow
+		if err := rows.Scan(&r.id, &r.sellerID, &r.resource, &r.qty); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		expired = append(expired, r)
+		sellerSet[r.sellerID] = struct{}{}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(expired) == 0 {
+		return 0, nil
+	}
+
+	// Lock sellers in deterministic order.
+	sellerIDs := make([]string, 0, len(sellerSet))
+	for id := range sellerSet {
+		sellerIDs = append(sellerIDs, id)
+	}
+	sort.Strings(sellerIDs)
+
+	refunds := make(map[string]domain.Resources, len(sellerIDs))
+	for _, r := range expired {
+		refunds[r.sellerID] = addResourceAmount(refunds[r.sellerID], r.resource, r.qty)
+	}
+	for _, sid := range sellerIDs {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, sid).Scan(&raw); err != nil {
+			return 0, fmt.Errorf("lock seller %s for expiry refund: %w", sid, err)
+		}
+		var res domain.Resources
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return 0, err
+		}
+		newRaw, err := json.Marshal(res.Add(refunds[sid]))
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newRaw, sid); err != nil {
+			return 0, fmt.Errorf("refund expired listings for %s: %w", sid, err)
+		}
+	}
+
+	expIDs := make([]int64, len(expired))
+	for i, r := range expired {
+		expIDs[i] = r.id
+	}
+	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'expired' WHERE id = ANY($1)`, expIDs); err != nil {
+		return 0, fmt.Errorf("mark listings expired: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit expire listings tx: %w", err)
+	}
+	return len(expired), nil
+}

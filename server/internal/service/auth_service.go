@@ -48,14 +48,20 @@ func (s *AuthService) Register(ctx context.Context, username, password string) (
 		return AuthResult{}, fmt.Errorf("hash password: %w", err)
 	}
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("begin register tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	var factionID string
-	err = s.pool.QueryRow(ctx, `SELECT id::text FROM factions WHERE slug = 'settlers'`).Scan(&factionID)
+	err = tx.QueryRow(ctx, `SELECT id::text FROM factions WHERE slug = 'settlers'`).Scan(&factionID)
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("lookup default faction: %w", err)
 	}
 
 	var playerID string
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO players (username, password_hash, faction_id)
 		VALUES ($1, $2, $3)
 		RETURNING id::text
@@ -65,6 +71,13 @@ func (s *AuthService) Register(ctx context.Context, username, password string) (
 			return AuthResult{}, newAppError(http.StatusConflict, "username_taken", "username is already registered")
 		}
 		return AuthResult{}, fmt.Errorf("insert player: %w", err)
+	}
+
+	if err := recordCoinLedger(ctx, tx, playerID, 100, "seed", nil); err != nil {
+		return AuthResult{}, fmt.Errorf("seed coin ledger: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return AuthResult{}, fmt.Errorf("commit register tx: %w", err)
 	}
 
 	profile, err := loadPlayerProfile(ctx, s.pool, playerID)

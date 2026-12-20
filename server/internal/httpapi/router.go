@@ -30,6 +30,7 @@ type Dependencies struct {
 	WorldService     *service.WorldService
 	FindingService   *service.FindingService
 	StructureService *service.StructureService
+	MarketService    *service.MarketService
 }
 
 type errorBody struct {
@@ -88,6 +89,13 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Post("/structures/{id}/contribute", handleContributeStructure(deps.StructureService, deps.Logger))
 				r.Post("/structures/{id}/harvest", handleHarvestFarm(deps.StructureService, deps.Logger))
 				r.Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
+				r.Get("/markets/{structure_id}", handleGetMarket(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/listings", handleCreateMarketListing(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/listings/{listing_id}/buy", handleBuyMarketListing(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/listings/{listing_id}/cancel", handleCancelMarketListing(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/collect-tax", handleCollectMarketTax(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/npc/sell", handleNPCSell(deps.MarketService, deps.Logger))
+				r.Post("/markets/{structure_id}/npc/buy", handleNPCBuy(deps.MarketService, deps.Logger))
 				r.Post("/home/upgrade", handleUpgradeHome(deps.StructureService, deps.Logger))
 				r.Post("/home/relics/slot", handleSlotRelic(deps.StructureService, deps.Logger))
 				r.Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))

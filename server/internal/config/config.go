@@ -20,6 +20,7 @@ type Config struct {
 	TilesDir              string
 	BuildRadiusHut        int
 	BuildRadiusFarm       int
+	BuildRadiusMarket     int
 	BuildRadiusWatchtower int
 	BuildRadiusOutpost    int
 	BuildRadiusMonument   int
@@ -40,6 +41,7 @@ func Load() (Config, error) {
 		TilesDir:              os.Getenv("TILES_DIR"),
 		BuildRadiusHut:        getEnvInt("BUILD_RADIUS_HUT", 8),
 		BuildRadiusFarm:       getEnvInt("BUILD_RADIUS_FARM", 4),
+		BuildRadiusMarket:     getEnvInt("BUILD_RADIUS_MARKET", 4),
 		BuildRadiusWatchtower: getEnvInt("BUILD_RADIUS_WATCHTOWER", 8),
 		BuildRadiusOutpost:    getEnvInt("BUILD_RADIUS_OUTPOST", 12),
 		BuildRadiusMonument:   getEnvInt("BUILD_RADIUS_MONUMENT", 25),
@@ -66,6 +68,11 @@ func (c Config) BuildRadiusFor(kind string) int {
 	case "farm":
 		if c.BuildRadiusFarm > 0 {
 			return c.BuildRadiusFarm
+		}
+		return 4
+	case "market":
+		if c.BuildRadiusMarket > 0 {
+			return c.BuildRadiusMarket
 		}
 		return 4
 	case "watchtower":

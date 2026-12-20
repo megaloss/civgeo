@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.8.0",
+    "build": 11,
+    "date": "2026-12-20",
+    "title": "Coins, Supermarkets, Treasury & P2P Trade",
+    "highlights": [
+      "Added Coins currency (100 starting Coins) with top HUD balance chip and throttled minting across 2 km Expeditions (+5), Granary deposits (soft daily taper 5->3->1->0 per 20 Food), Rare Relic discoveries (+15), and co-op structure completions (+10 per contributor).",
+      "Added Market structures (charter cost: 50 Wood, 40 Stone, 50 Coins) buildable within 2 hexes of supermarkets/commercial tiles and spaced >3 hexes from other Markets, with live teal/gold map highlights and inline placement feedback.",
+      "Opened P2P escrow listings (72h TTL with automatic expiry refunds), 10% Steward tax treasury with Collect Tax button, and Town Vendor NPC buy/sell (10-unit batches with diegetic empty-till messaging)."
+    ]
+  },
+  {
     "version": "0.7.0",
     "build": 10,
     "date": "2026-12-19",

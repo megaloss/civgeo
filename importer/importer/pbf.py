@@ -12,6 +12,7 @@ from importer.hexgen import (
     EXCLUDED_HIGHWAYS,
     WATERWAY_TYPES,
     classify_terrain,
+    is_commercial_tags,
 )
 
 LANDMARK_TOURISM = {"attraction", "viewpoint", "museum", "artwork", "monument"}
@@ -108,7 +109,8 @@ def load_pbf_features(
             lon = float(obj.location.lon)
             if not _in_bbox(lat, lon, region):
                 continue
-            if _is_candidate_poi(tags, is_area=False):
+            want_comm = is_commercial_tags(tags)
+            if _is_candidate_poi(tags, is_area=False) or want_comm:
                 poi_elements.append(
                     {
                         "type": "node",
@@ -134,7 +136,8 @@ def load_pbf_features(
         if obj.is_area():
             terrain = classify_terrain(tags)
             want_poi = _is_candidate_poi(tags, is_area=True)
-            if not terrain and not want_poi:
+            want_comm = is_commercial_tags(tags)
+            if not terrain and not want_poi and not want_comm:
                 continue
             try:
                 wkb_hex = wkbfab.create_multipolygon(obj)
@@ -158,6 +161,20 @@ def load_pbf_features(
                             "lat": float(pt.y),
                             "lon": float(pt.x),
                             "tags": tags,
+                            **({"geom": geom} if want_comm else {}),
+                        }
+                    )
+            elif want_comm:
+                pt = geom.representative_point()
+                if _in_bbox(pt.y, pt.x, region):
+                    poi_elements.append(
+                        {
+                            "type": "commercial_area",
+                            "id": obj.orig_id(),
+                            "lat": float(pt.y),
+                            "lon": float(pt.x),
+                            "tags": tags,
+                            "geom": geom,
                         }
                     )
 

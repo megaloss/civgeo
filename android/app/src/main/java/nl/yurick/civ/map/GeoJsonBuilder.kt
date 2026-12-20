@@ -56,6 +56,7 @@ object GeoJsonBuilder {
             else -> "#E6A832"
         }
         kind == "farm" -> "#43A047"
+        kind == "market" -> "#D84438"
         else -> "#1565C0"
     }
 
@@ -69,6 +70,7 @@ object GeoJsonBuilder {
                 else -> "struct_hut"
             }
             "farm" -> "struct_farm"
+            "market" -> "struct_market"
             "outpost" -> "struct_outpost"
             "monument" -> "struct_monument"
             else -> "struct_watchtower"
@@ -84,6 +86,7 @@ object GeoJsonBuilder {
                 else -> "Home Hut"
             }
             "farm" -> "Polder Farm"
+            "market" -> "Market"
             else -> kind.replaceFirstChar { it.uppercase() }
         }
         if (status != "active") return "$name (Building)"
@@ -460,6 +463,37 @@ object GeoJsonBuilder {
                         },
                     ),
                 )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildMarketPlacementGeoJson(
+        hexes: Collection<HexDto>,
+        occupiedH3: Set<String>,
+        active: Boolean,
+    ): String {
+        val features = buildJsonArray {
+            if (active) {
+                for (hex in hexes) {
+                    if (hex.boundary.size < 3) continue
+                    if (hex.terrainType == "water") continue
+                    if (!hex.inTerritory) continue
+                    if (!hex.marketCommercialOk || hex.marketSpacingBlocked) continue
+                    if (hex.h3Index in occupiedH3) continue
+                    val ring = ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = false)
+                    add(
+                        feature(
+                            geometry = buildJsonObject {
+                                put("type", "Polygon")
+                                put("coordinates", buildJsonArray { add(ringToJson(ring)) })
+                            },
+                            properties = buildJsonObject {
+                                put("h3_index", hex.h3Index)
+                            },
+                        ),
+                    )
+                }
             }
         }
         return featureCollection(features)

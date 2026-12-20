@@ -61,6 +61,7 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_hut_lv3", "Home Lodge (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#2A7A5E", "#46A882", "#5CE4FF"), True, "draw_struct_hut_lv3"),
     SpriteSpec("struct_hut_lv4", "Home Citadel (Lv.4)", "4. Co-op Faction Structures", "STRUCTURE", ("#F4EEE0", "#286EE0", "#FFD448"), True, "draw_struct_hut_lv4"),
     SpriteSpec("struct_farm", "Polder Farm (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84E3C", "#52B242", "#F4C244"), True, "draw_struct_farm"),
+    SpriteSpec("struct_market", "Market / Trading Stall", "4. Co-op Faction Structures", "STRUCTURE", ("#D84438", "#FAF0D2", "#FFD448"), True, "draw_struct_market"),
     SpriteSpec("struct_watchtower", "Watchtower (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#246CE0", "#68A8FF", "#DFD6C2"), True, "draw_struct_watchtower"),
     SpriteSpec("struct_outpost", "Outpost (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#D83838", "#FFD448", "#9E6636"), True, "draw_struct_outpost"),
     SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
@@ -71,6 +72,7 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("hud_wood", "Wood - Logs (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#965E32", "#E8BE82", "#58C848"), False, "draw_hud_wood"),
     SpriteSpec("hud_stone", "Stone (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#566474", "#8A9CAE", "#D2DEE8"), False, "draw_hud_stone"),
     SpriteSpec("hud_science", "Science (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#2488F0", "#5CE4FF", "#FFFFFF"), False, "draw_hud_science"),
+    SpriteSpec("hud_coin", "Coins (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#FFD448", "#E09A1E", "#FFF8D8"), False, "draw_hud_coin"),
     SpriteSpec("hud_era", "Era Score (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#FFD448", "#E09A1E", "#FFF8D8"), False, "draw_hud_era"),
 
     # 6. Players & Beacons
@@ -1325,6 +1327,65 @@ def draw_struct_farm() -> Image.Image:
     return _compose_pop((72, 410, 440, 468), (256, 236, 218, 168, (244, 194, 68)), paint)
 
 
+def draw_struct_market() -> Image.Image:
+    def paint(_, d):
+        # Fortified cobblestone trading plinth with crimson-gold guild trim
+        _draw_stone_plinth(d, 74, 438, 372, 426, (216, 68, 56, 255))
+
+        # Back timber stall wall & warm shaded interior
+        d.rectangle([114, 216, 398, 384], fill=(122, 74, 38, 255), outline=OUTLINE, width=9)
+        d.rectangle([130, 230, 382, 340], fill=(82, 48, 26, 255))
+
+        # Timber corner support posts
+        for px in (110, 382):
+            d.rectangle([px, 160, px + 22, 386], fill=(172, 114, 60, 255), outline=OUTLINE, width=7)
+
+        # Front counter bench
+        d.rectangle([104, 304, 408, 386], fill=(186, 128, 68, 255), outline=OUTLINE, width=8)
+        d.rectangle([104, 304, 408, 326], fill=(232, 178, 108, 255), outline=OUTLINE, width=7)
+
+        # Crates & goods on counter (apple basket, golden wheat loaf, blue-slate stone brick)
+        d.ellipse([142, 266, 206, 310], fill=(228, 62, 62, 255), outline=OUTLINE, width=6)
+        d.ellipse([156, 272, 174, 290], fill=(255, 134, 118, 255))
+        d.rounded_rectangle([222, 274, 290, 310], radius=16, fill=(242, 182, 66, 255), outline=OUTLINE, width=6)
+        d.polygon([(310, 310), (318, 272), (366, 272), (374, 310)], fill=(138, 156, 174, 255))
+        d.line([(310, 310), (318, 272), (366, 272), (374, 310), (310, 310)], fill=OUTLINE, width=6)
+
+        # Crimson & cream striped peaked market awning
+        stripes = 6
+        x0, x1 = 82, 430
+        top_y, bot_y = 112, 202
+        sw = (x1 - x0) / stripes
+        for i in range(stripes):
+            sx0 = x0 + i * sw
+            sx1 = sx0 + sw
+            tx0 = 116 + i * ((396 - 116) / stripes)
+            tx1 = tx0 + ((396 - 116) / stripes)
+            col = (216, 68, 56, 255) if i % 2 == 0 else (250, 240, 210, 255)
+            poly = [(tx0, top_y), (tx1, top_y), (sx1, bot_y), (sx0, bot_y)]
+            d.polygon(poly, fill=col)
+            # Scalloped valance flap
+            d.chord([sx0, bot_y - 22, sx1, bot_y + 24], start=0, end=180, fill=col, outline=OUTLINE, width=6)
+        d.line([(116, top_y), (396, top_y), (x1, bot_y)], fill=OUTLINE, width=9)
+        d.line([(116, top_y), (x0, bot_y)], fill=OUTLINE, width=9)
+        d.line([(x0, bot_y), (x1, bot_y)], fill=OUTLINE, width=8)
+
+        # Roof gable ridge & hanging golden coin medallion crest
+        ridge = [(116, top_y), (256, 66), (396, top_y)]
+        d.polygon(ridge, fill=(186, 52, 44, 255))
+        d.polygon([(116, top_y), (256, 66), (256, top_y)], fill=(232, 88, 72, 255))
+        d.line(ridge + [ridge[0]], fill=OUTLINE, width=8)
+
+        d.ellipse([212, 28, 300, 116], fill=(224, 154, 30, 255), outline=OUTLINE, width=8)
+        d.ellipse([224, 40, 288, 104], fill=(255, 212, 72, 255), outline=(176, 112, 18, 255), width=4)
+        star = [(256, 50), (266, 66), (282, 72), (266, 78), (256, 94), (246, 78), (230, 72), (246, 66)]
+        d.polygon(star, fill=(255, 248, 216, 255))
+        _draw_sparkle(d, 146, 66, 16, fill=(255, 242, 148, 255))
+        _draw_sparkle(d, 366, 66, 16, fill=(255, 242, 148, 255))
+
+    return _compose_pop((66, 410, 446, 468), (256, 238, 224, 168, (255, 202, 76)), paint)
+
+
 def draw_struct_watchtower() -> Image.Image:
     def paint(_, d):
         # High-contrast drop base & tall cobalt lookout fortress towering over regular cottages
@@ -1533,6 +1594,23 @@ def draw_hud_science() -> Image.Image:
         d.ellipse([236, 306, 272, 342], fill=(255, 255, 255, 255))
 
     return _compose_res((72, 366, 440, 444), paint)
+
+
+def draw_hud_coin() -> Image.Image:
+    def paint(_, d):
+        # Warm embossed gold coin with inner ring & diamond shine
+        d.ellipse([88, 92, 424, 428], fill=(196, 126, 22, 255), outline=OUTLINE, width=13)
+        d.ellipse([88, 84, 424, 414], fill=(255, 212, 72, 255), outline=OUTLINE, width=13)
+        d.ellipse([126, 122, 386, 376], fill=(238, 174, 38, 255), outline=(176, 112, 18, 255), width=8)
+        d.ellipse([144, 140, 368, 358], fill=(255, 224, 96, 255))
+        # Central diamond mint mark
+        mark = [(256, 174), (310, 249), (256, 324), (202, 249)]
+        d.polygon(mark, fill=(255, 248, 216, 255))
+        d.line(mark + [mark[0]], fill=(184, 118, 20, 255), width=7)
+        # Top-left cel highlight arc
+        d.arc([114, 108, 396, 388], start=198, end=278, fill=(255, 252, 232, 255), width=14)
+
+    return _compose_res((76, 372, 436, 444), paint)
 
 
 def draw_hud_era() -> Image.Image:

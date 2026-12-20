@@ -44,6 +44,7 @@ import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.HomeTierInfoDto
+import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.RelicItemDto
 import nl.yurick.civ.data.Resources
@@ -65,6 +66,9 @@ fun ActionSheetHost(
     availableRelics: List<RelicItemDto>,
     slottedRelics: List<SlottedRelicDto>,
     homeTier: HomeTierInfoDto?,
+    marketDetails: MarketDetailsResponse?,
+    isMarketLoading: Boolean,
+    marketError: String?,
     previewBuildKind: String?,
     isBusy: Boolean,
     onDismiss: () -> Unit,
@@ -78,6 +82,13 @@ fun ActionSheetHost(
     onDepositFood: (String, Int) -> Unit,
     onUpgradeHome: () -> Unit,
     onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
+    onRefreshMarket: (String) -> Unit,
+    onCreateMarketListing: (structureId: String, resource: String, qty: Int, priceCoins: Int) -> Unit,
+    onBuyMarketListing: (structureId: String, listingId: Long) -> Unit,
+    onCancelMarketListing: (structureId: String, listingId: Long) -> Unit,
+    onCollectMarketTax: (structureId: String) -> Unit,
+    onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
+    onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
 ) {
     if (sheet == null) return
 
@@ -104,6 +115,9 @@ fun ActionSheetHost(
                     availableRelics = availableRelics,
                     slottedRelics = slottedRelics,
                     homeTier = homeTier,
+                    marketDetails = marketDetails,
+                    isMarketLoading = isMarketLoading,
+                    marketError = marketError,
                     isInRange = sheet.structure.h3Index in inRangeH3,
                     isBusy = isBusy,
                     onContribute = { onContributeStructure(sheet.structure.id) },
@@ -111,6 +125,13 @@ fun ActionSheetHost(
                     onDepositFood = { amt -> onDepositFood(sheet.structure.id, amt) },
                     onUpgradeHome = onUpgradeHome,
                     onSlotRelic = onSlotRelic,
+                    onRefreshMarket = onRefreshMarket,
+                    onCreateMarketListing = onCreateMarketListing,
+                    onBuyMarketListing = onBuyMarketListing,
+                    onCancelMarketListing = onCancelMarketListing,
+                    onCollectMarketTax = onCollectMarketTax,
+                    onNpcSell = onNpcSell,
+                    onNpcBuy = onNpcBuy,
                 )
                 is SelectedSheet.Hex -> HexSheetContent(
                     hex = sheet.hex,
@@ -184,6 +205,9 @@ private fun StructureSheetContent(
     availableRelics: List<RelicItemDto>,
     slottedRelics: List<SlottedRelicDto>,
     homeTier: HomeTierInfoDto?,
+    marketDetails: MarketDetailsResponse?,
+    isMarketLoading: Boolean,
+    marketError: String?,
     isInRange: Boolean,
     isBusy: Boolean,
     onContribute: () -> Unit,
@@ -191,6 +215,13 @@ private fun StructureSheetContent(
     onDepositFood: (Int) -> Unit,
     onUpgradeHome: () -> Unit,
     onSlotRelic: (slotIndex: Int, findingClaimId: String) -> Unit,
+    onRefreshMarket: (String) -> Unit,
+    onCreateMarketListing: (structureId: String, resource: String, qty: Int, priceCoins: Int) -> Unit,
+    onBuyMarketListing: (structureId: String, listingId: Long) -> Unit,
+    onCancelMarketListing: (structureId: String, listingId: Long) -> Unit,
+    onCollectMarketTax: (structureId: String) -> Unit,
+    onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
+    onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
@@ -202,6 +233,7 @@ private fun StructureSheetContent(
             else -> "Home Hut (Lv.1)"
         }
         "farm" -> "Polder Farm"
+        "market" -> "Market"
         else -> structure.kind.replaceFirstChar { it.uppercase() }
     }
     Row(
@@ -586,6 +618,25 @@ private fun StructureSheetContent(
         }
     }
 
+    if (structure.kind == "market" && structure.status == "active") {
+        MarketTradingSection(
+            structureId = structure.id,
+            player = player,
+            isInRange = isInRange,
+            market = marketDetails,
+            isLoading = isMarketLoading,
+            error = marketError,
+            isBusy = isBusy,
+            onRefreshMarket = onRefreshMarket,
+            onCreateListing = onCreateMarketListing,
+            onBuyListing = onBuyMarketListing,
+            onCancelListing = onCancelMarketListing,
+            onCollectTax = onCollectMarketTax,
+            onNpcSell = onNpcSell,
+            onNpcBuy = onNpcBuy,
+        )
+    }
+
     if (structure.status == "active" && factionEconomy != null && player != null) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
@@ -791,6 +842,7 @@ private fun HexSheetContent(
         val structTitle = when (existingStructure.kind) {
             "hut" -> "Home Hut"
             "farm" -> "Polder Farm"
+            "market" -> "Market"
             else -> existingStructure.kind.replaceFirstChar { it.uppercase() }
         }
         Text("Structure present: $structTitle (${existingStructure.status.replace('_', ' ')})")
@@ -800,12 +852,15 @@ private fun HexSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                if (existingStructure.status == "under_construction") {
-                    "Inspect / Contribute to $structTitle"
-                } else if (existingStructure.kind == "farm") {
-                    "Manage $structTitle / Silo & Granary"
-                } else {
-                    "Manage $structTitle / Granary"
+                when {
+                    existingStructure.status == "under_construction" ->
+                        "Inspect / Contribute to $structTitle"
+                    existingStructure.kind == "farm" ->
+                        "Manage $structTitle / Silo & Granary"
+                    existingStructure.kind == "market" ->
+                        "Open $structTitle (Trade & Vendor)"
+                    else ->
+                        "Manage $structTitle / Granary"
                 },
             )
         }
@@ -855,12 +910,23 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     } else {
-        val allowedKinds = listOf("watchtower", "outpost", "monument", "farm")
+        val allowedKinds = listOf("watchtower", "outpost", "monument", "farm", "market")
         val isFarmland = hex.terrainType == "farmland"
         val selectedKind = previewBuildKind
             ?.takeIf { it in allowedKinds && (it != "farm" || isFarmland) }
             ?: if (isFarmland) "farm" else "watchtower"
         val selectedSpec = StructureBlueprints.specs.getValue(selectedKind)
+        val isMarketSelected = selectedKind == "market"
+        val marketBlockedReason = when {
+            !isMarketSelected -> null
+            hex.marketSpacingBlocked -> "Too close: another Market already exists within 3 hexes."
+            !hex.marketCommercialOk -> "Requires a supermarket or commercial tile within 2 hexes (highlighted on map)."
+            else -> null
+        }
+        val canAffordMarket = !isMarketSelected || (
+            player?.resources?.canAfford(selectedSpec.cost) == true &&
+                (player.coins >= selectedSpec.coinCost)
+            )
         Text(
             text = if (isInRange) "Start Co-op Structure" else "Start Co-op Structure (Move closer to build)",
             style = MaterialTheme.typography.titleMedium,
@@ -874,6 +940,7 @@ private fun HexSheetContent(
         val rows = listOf(
             listOf("watchtower", "outpost"),
             listOf("monument", "farm"),
+            listOf("market"),
         )
         for (rowKinds in rows) {
             Row(
@@ -884,6 +951,7 @@ private fun HexSheetContent(
                     val spec = StructureBlueprints.specs.getValue(kind)
                     val cardEnabled = kind != "farm" || isFarmland
                     val selected = spec.kind == selectedKind && cardEnabled
+                    val marketOk = kind != "market" || (hex.marketCommercialOk && !hex.marketSpacingBlocked)
                     Card(
                         onClick = { onPreviewBuildKind(spec.kind) },
                         enabled = cardEnabled,
@@ -914,28 +982,55 @@ private fun HexSheetContent(
                                 Text(spec.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                             }
                             Text(
-                                text = "W:${spec.cost.wood} S:${spec.cost.stone}" + if (spec.cost.food > 0) " F:${spec.cost.food}" else "",
+                                text = "W:${spec.cost.wood} S:${spec.cost.stone}" +
+                                    (if (spec.cost.food > 0) " F:${spec.cost.food}" else "") +
+                                    (if (spec.coinCost > 0) " C:${spec.coinCost}" else ""),
                                 style = MaterialTheme.typography.labelSmall,
                             )
                             Text(
-                                text = if (!cardEnabled) "Farmland only" else "Radius ${spec.buildRadius}",
+                                text = when {
+                                    !cardEnabled -> "Farmland only"
+                                    kind == "market" && hex.marketSpacingBlocked -> "Too close (<4 hexes)"
+                                    kind == "market" && !hex.marketCommercialOk -> "Near shop (k<=2)"
+                                    kind == "market" -> "Charter (instant)"
+                                    else -> "Radius ${spec.buildRadius}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (!cardEnabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                color = if (!cardEnabled || !marketOk) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
                 }
             }
         }
+        if (marketBlockedReason != null) {
+            Text(
+                text = marketBlockedReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onBuild(selectedKind)
             },
-            enabled = !isBusy && isInRange && (selectedKind != "farm" || isFarmland),
+            enabled = !isBusy && isInRange &&
+                (selectedKind != "farm" || isFarmland) &&
+                marketBlockedReason == null &&
+                canAffordMarket,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (isInRange) "Start ${selectedSpec.label} (Radius ${selectedSpec.buildRadius})" else "Move closer to build")
+            Text(
+                when {
+                    !isInRange -> "Move closer to build"
+                    isMarketSelected && marketBlockedReason != null -> "Cannot charter Market here"
+                    isMarketSelected && !canAffordMarket -> "Need ${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins"
+                    isMarketSelected -> "Charter Market (${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins)"
+                    else -> "Start ${selectedSpec.label} (Radius ${selectedSpec.buildRadius})"
+                },
+            )
         }
     }
 }
@@ -998,6 +1093,7 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
             else -> R.drawable.struct_hut
         }
         "farm" -> R.drawable.struct_farm
+        "market" -> R.drawable.struct_market
         "outpost" -> R.drawable.struct_outpost
         "monument" -> R.drawable.struct_monument
         else -> R.drawable.struct_watchtower

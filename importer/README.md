@@ -49,7 +49,14 @@ docker compose --profile tools run --rm --entrypoint python osm-importer -m impo
 
 # Run continuous frontier map expansion worker (polled every 30s in docker-compose.yml)
 docker compose up -d --build expansion-worker
+
+# Non-destructively backfill hexes.is_commercial from cached .osm.pbf
+docker exec civ-expansion-worker-1 python3 -m importer.backfill_commercial --pbf-file /app/cache/zuid-holland-latest.osm.pbf
 ```
+
+## Commercial / Supermarket Hex Flagging (`hexes.is_commercial`)
+
+`is_commercial_tags()` in `importer/hexgen.py` flags hexes intersecting `shop` (`supermarket`, `convenience`, `mall`, `department_store`, `bakery`, etc.), `building` (`retail`, `supermarket`, `commercial`), `landuse` (`commercial`, `retail`), or `amenity=marketplace` POIs/polygons so the API can validate Market placement (`k <= 2`). Pure shop/marketplace POIs never generate findings.
 
 ## Dynamic Frontier Worker (`importer/worker.py`)
 

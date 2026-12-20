@@ -182,6 +182,7 @@ fun ClaimCelebrationDialog(
                     if (claim.reward.wood > 0) add(R.drawable.hud_wood to "+${claim.reward.wood}")
                     if (claim.reward.stone > 0) add(R.drawable.hud_stone to "+${claim.reward.stone}")
                     if (claim.reward.science > 0) add(R.drawable.hud_science to "+${claim.reward.science}")
+                    if (claim.coinsGained > 0) add(R.drawable.hud_coin to "+${claim.coinsGained} Coins")
                     if (claim.eraScoreGained > 0) add(R.drawable.hud_era to "+${claim.eraScoreGained} Era")
                 }
                 if (rewardChips.isNotEmpty()) {

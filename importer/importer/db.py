@@ -119,11 +119,11 @@ def persist_world(
                         """
                         INSERT INTO hexes (
                             h3_index, parent_h3, region_id, terrain_type, base_yields, resource_node,
-                            center_lat, center_lon, geom
+                            is_commercial, center_lat, center_lon, geom
                         )
                         VALUES (
                             %s, %s, %s, %s, %s::jsonb, %s,
-                            %s, %s, ST_GeomFromText(%s, 4326)
+                            %s, %s, %s, ST_GeomFromText(%s, 4326)
                         )
                         ON CONFLICT (h3_index) DO NOTHING
                         """,
@@ -134,6 +134,7 @@ def persist_world(
                             h.terrain_type,
                             json.dumps(h.base_yields),
                             h.resource_node,
+                            h.is_commercial,
                             h.center_lat,
                             h.center_lon,
                             h.wkt_polygon,
@@ -146,11 +147,11 @@ def persist_world(
                     """
                     INSERT INTO hexes (
                         h3_index, parent_h3, region_id, terrain_type, base_yields, resource_node,
-                        center_lat, center_lon, geom
+                        is_commercial, center_lat, center_lon, geom
                     )
                     VALUES (
                         %s, %s, %s, %s, %s::jsonb, %s,
-                        %s, %s, ST_GeomFromText(%s, 4326)
+                        %s, %s, %s, ST_GeomFromText(%s, 4326)
                     )
                     ON CONFLICT (h3_index) DO UPDATE SET
                         parent_h3 = EXCLUDED.parent_h3,
@@ -158,6 +159,7 @@ def persist_world(
                         terrain_type = EXCLUDED.terrain_type,
                         base_yields = EXCLUDED.base_yields,
                         resource_node = EXCLUDED.resource_node,
+                        is_commercial = EXCLUDED.is_commercial,
                         center_lat = EXCLUDED.center_lat,
                         center_lon = EXCLUDED.center_lon,
                         geom = EXCLUDED.geom
@@ -170,6 +172,7 @@ def persist_world(
                             h.terrain_type,
                             json.dumps(h.base_yields),
                             h.resource_node,
+                            h.is_commercial,
                             h.center_lat,
                             h.center_lon,
                             h.wkt_polygon,

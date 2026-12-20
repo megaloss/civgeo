@@ -98,6 +98,12 @@ var StructureBlueprints = map[string]StructureBlueprint{
 		VisionRadius: 1,
 		BuildRadius:  4,
 	},
+	"market": {
+		Kind:         "market",
+		Cost:         Resources{Wood: 50, Stone: 40},
+		VisionRadius: 2,
+		BuildRadius:  4,
+	},
 	"watchtower": {
 		Kind:         "watchtower",
 		Cost:         Resources{Wood: 30, Stone: 15},
@@ -142,6 +148,7 @@ type PlayerProfile struct {
 	FactionID           string     `json:"faction_id"`
 	Faction             string     `json:"faction_name"`
 	Resources           Resources  `json:"resources"`
+	Coins               int        `json:"coins"`
 	EraScore            int        `json:"era_score"`
 	WalkedMeters        float64    `json:"walked_meters"`
 	HomeStructureID     *string    `json:"home_structure_id,omitempty"`
@@ -162,10 +169,13 @@ type HexDTO struct {
 	ResourceNode      *string    `json:"resource_node,omitempty"`
 	OwnerFactionID    *string    `json:"owner_faction_id,omitempty"`
 	FirstDiscoveredBy *string    `json:"first_discovered_by,omitempty"`
-	Visibility        string     `json:"visibility"`
-	InTerritory       bool       `json:"in_territory"`
-	IsFrontier        bool       `json:"is_frontier,omitempty"`
-	NextHarvestAt     *time.Time `json:"next_harvest_at,omitempty"`
+	Visibility           string     `json:"visibility"`
+	InTerritory          bool       `json:"in_territory"`
+	IsFrontier           bool       `json:"is_frontier,omitempty"`
+	IsCommercial         bool       `json:"is_commercial,omitempty"`
+	MarketCommercialOK   bool       `json:"market_commercial_ok,omitempty"`
+	MarketSpacingBlocked bool       `json:"market_spacing_blocked,omitempty"`
+	NextHarvestAt        *time.Time `json:"next_harvest_at,omitempty"`
 	Center            LatLng     `json:"center"`
 	Boundary          []LatLng   `json:"boundary"`
 }
@@ -286,6 +296,7 @@ type StructureDTO struct {
 	FoodCap         int                 `json:"food_cap,omitempty"`
 	FoodPerHour     float64             `json:"food_per_hour,omitempty"`
 	LastProducedAt  *time.Time          `json:"last_produced_at,omitempty"`
+	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`
 	StewardID       *string             `json:"steward_id,omitempty"`
 	StewardUsername *string             `json:"steward_username,omitempty"`
 	StewardScore    float64             `json:"steward_score,omitempty"`
@@ -351,4 +362,49 @@ type RegionEventDTO struct {
 	EventType string         `json:"event_type"`
 	Payload   map[string]any `json:"payload"`
 	CreatedAt time.Time      `json:"created_at"`
+}
+
+// EconomyConfig mirrors the single-row economy_config table.
+type EconomyConfig struct {
+	MarketTaxPct         float64 `json:"market_tax_pct"`
+	MarketCharterWood    int     `json:"market_charter_wood"`
+	MarketCharterStone   int     `json:"market_charter_stone"`
+	MarketCharterCoins   int     `json:"market_charter_coins"`
+	ExpeditionCoinReward int     `json:"expedition_coin_reward"`
+	RareRelicCoinReward  int     `json:"rare_relic_coin_reward"`
+	CaravanCoinReward    int     `json:"caravan_coin_reward"`
+	NPCSellRate          int     `json:"npc_sell_rate"`
+	NPCBuyRate           int     `json:"npc_buy_rate"`
+	NPCDailyTillCap      int     `json:"npc_daily_till_cap"`
+	ListingTTLHours      int     `json:"listing_ttl_hours"`
+}
+
+// MarketListingDTO exposes an active P2P escrow listing at a Market structure.
+type MarketListingDTO struct {
+	ID             int64     `json:"id"`
+	StructureID    string    `json:"structure_id"`
+	SellerID       string    `json:"seller_id"`
+	SellerUsername string    `json:"seller_username"`
+	Resource       string    `json:"resource"`
+	Qty            int       `json:"qty"`
+	PriceCoins     int       `json:"price_coins"`
+	Status         string    `json:"status"`
+	IsMine         bool      `json:"is_mine"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// MarketDetailsResponse returns active listings, NPC vendor rates/till status, and Steward tax info.
+type MarketDetailsResponse struct {
+	StructureID      string             `json:"structure_id"`
+	StewardUsername  *string            `json:"steward_username,omitempty"`
+	IsSteward        bool               `json:"is_steward"`
+	TaxCoinsPending  int                `json:"tax_coins_pending"`
+	MarketTaxPct     float64            `json:"market_tax_pct"`
+	ListingTTLHours  int                `json:"listing_ttl_hours"`
+	NPCSellRate      int                `json:"npc_sell_rate"`
+	NPCBuyRate       int                `json:"npc_buy_rate"`
+	NPCDailyTillCap  int                `json:"npc_daily_till_cap"`
+	NPCTillRemaining int                `json:"npc_till_remaining"`
+	Listings         []MarketListingDTO `json:"listings"`
 }

@@ -195,9 +195,11 @@ Atomically claims a finding within `INTERACTION_RADIUS` (default `1` hex). Credi
     "landmark_name": "Koningshof",
     "reward": {"food": 5, "wood": 5, "stone": 15, "science": 20},
     "era_score_gained": 10,
+    "coins_gained": 15,
     "player": PlayerProfile
   }
   ```
+*(Note: `coins_gained` is awarded on `rare_relic` claims from `economy_config.rare_relic_coin_reward`.)*
 * **Errors**: `400 invalid_finding_id | location_required`, `403 too_far`, `404 finding_not_found`, `409 already_claimed`, `410 finding_expired`
 
 ---
@@ -211,11 +213,12 @@ Builds an active **Home Hut** (`hut`) on the player's current/adjacent hex, or s
 * **Blueprints**:
   * `hut`: cost `{wood: 15, stone: 5}`, `vision_radius: 5`, `build_radius: 8` (completed immediately, `+25 era_score`, sets `home_structure_id`)
   * `farm`: cost `{wood: 45, stone: 25}`, `vision_radius: 1`, `build_radius: 4` (`farmland` hexes only; produces `2.0 Food/hr` up to `120` cap once active)
+  * `market`: charter cost `{wood: 50, stone: 40, coins: 50}` (from `economy_config`), `vision_radius: 2`, `build_radius: 4`. Requires `GridDisk(h3, 2)` containing a commercial/supermarket tile (`hexes.is_commercial = TRUE`) and `GridDisk(h3, 3)` containing no existing `market` (`under_construction` or `active`). Activates immediately, awards `+25 era_score`, logs `-50` `'market_charter'` in `coin_ledger`, and records the founder as initial Steward.
   * `watchtower`: cost `{wood: 30, stone: 15}`, `vision_radius: 2`, `build_radius: 8`
   * `outpost`: cost `{wood: 50, stone: 40, food: 30}`, `vision_radius: 3`, `build_radius: 12` (claims `k=1` unowned hexes and adds `+150` granary cap on completion)
   * `monument`: cost `{wood: 60, stone: 80, food: 40}`, `vision_radius: 2`, `build_radius: 25` (adds `+250` granary cap; no Science perk)
 * **201 Created**: `StructureDTO`
-* **Errors**: `400 invalid_structure_kind | location_required | invalid_h3 | invalid_terrain | insufficient_resources`, `403 too_far | home_required | outside_territory`, `404 hex_not_found`, `409 hex_occupied | home_already_exists`
+* **Errors**: `400 invalid_structure_kind | location_required | invalid_h3 | invalid_terrain | insufficient_resources | insufficient_coins | market_requires_commercial`, `403 too_far | home_required | outside_territory`, `404 hex_not_found`, `409 hex_occupied | home_already_exists | market_too_close`
 
 ---
 
@@ -231,9 +234,11 @@ Contributes player resources toward an `under_construction` faction structure in
     "structure": StructureDTO,
     "applied": {"food": 0, "wood": 10, "stone": 5, "science": 0},
     "completed": true,
+    "coins_gained": 10,
     "player": PlayerProfile
   }
   ```
+*(Note: When a co-op structure completes, all contributors receive `+caravan_coin_reward` (`10`) Coins logged as `'coop_caravan'`.)*
 * **Errors**: `400 invalid_structure_id | invalid_contribution | insufficient_resources`, `403 wrong_faction | home_required | outside_territory | too_far`, `404 structure_not_found`, `409 already_completed`
 *(Requires physical proximity `k <= 1` unless covered by Level 2+ Home Hut **Remote Logistics**.)*
 
@@ -267,10 +272,25 @@ Deposits player Food into the faction's shared Granary at any active faction str
     "structure_id": "uuid",
     "food_deposited": 25,
     "era_score_gained": 5,
+    "coins_gained": 5,
+    "coin_taper_exhausted": false,
     "faction_economy": FactionEconomyDTO,
     "player": PlayerProfile
   }
   ```
+*(Note: Grants soft-tapered Coins per 20-Food chunk per UTC day: `5 -> 3 -> 1 -> 0` in `daily_coin_mint`. Never throws a daily-limit error.)*
+
+---
+
+### Market, Treasury & P2P Trade Endpoints *(Auth, require `k <= 1` to active `market`)*
+
+* **`GET /api/v1/markets/{structure_id}`**: Returns active non-expired `listings` (`MarketListingDTO`), `npc_sell_rate`, `npc_buy_rate`, `npc_daily_till_cap`, `npc_till_remaining`, `market_tax_pct`, `listing_ttl_hours`, `steward_username`, `is_steward`, and `tax_coins_pending` (`0` for non-Stewards).
+* **`POST /api/v1/markets/{structure_id}/listings`**: Request `{"resource": "wood|stone|food", "qty": 20, "price_coins": 25}`. Atomically deducts `qty` into escrow with `expires_at = now() + listing_ttl_hours`. Returns `201 Created` (`{"listing": MarketListingDTO, "player": PlayerProfile}`).
+* **`POST /api/v1/markets/{structure_id}/listings/{listing_id}/buy`**: Atomically verifies buyer coins, computes `tax = max(1, floor(price_coins * market_tax_pct))`, credits `price_coins - tax` to seller, adds `tax` to `structures.tax_coins_pending`, grants escrowed goods to buyer, marks listing `'sold'`, and logs `'p2p_buy'`, `'p2p_sell'`, and `'market_tax'` in `coin_ledger`.
+* **`POST /api/v1/markets/{structure_id}/listings/{listing_id}/cancel`**: Seller cancels their active listing and receives refunded escrowed goods.
+* **`POST /api/v1/markets/{structure_id}/collect-tax`**: Steward (`steward_id == caller`) withdraws `structures.tax_coins_pending` into `players.coins` and resets pending tax to `0`.
+* **`POST /api/v1/markets/{structure_id}/npc/sell`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Sells batches of `10` units for `npc_sell_rate`, clamped to remaining `npc_daily_till_cap` (`daily_coin_mint` source `'npc_sell'`). When till is empty, returns `200 OK` with `units_traded: 0`, `coins_delta: 0`, `till_remaining: 0`, and diegetic `message` (no limit error).
+* **`POST /api/v1/markets/{structure_id}/npc/buy`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Buys batches of `10` units for `npc_buy_rate` Coins (spread burns coins from the economy).
 * **Errors**: `400 invalid_structure_id | invalid_deposit | location_required | insufficient_resources`, `403 wrong_faction | too_far`, `404 structure_not_found`, `409 structure_not_active | granary_full`
 
 ---
@@ -313,7 +333,13 @@ Mounts an unconsumed `ancient_ruin` or `rare_relic` claim into Home Hut Relic Di
 Every `StructureDTO` returned by bootstrap, location updates, builds, contributions, and farm harvests includes:
 * `steward_id`, `steward_username`, `steward_score`: Highest `maintenance_score` (`wood + stone + food + (granary_food_fed * 1.5)`) on the structure (ties broken by earlier `updated_at`, then ascending `player_id`).
 * `my_share_score`, `my_share_percent`: Authenticated caller's current equity on that structure.
+* `tax_coins_pending`: Accumulated P2P Steward tax coins waiting on a `market` structure.
 * `contributors`: Array of `StructureShareDTO` (`player_id`, `username`, `wood`, `stone`, `food`, `granary_food_fed`, `maintenance_score`, `share_percent`).
+
+## Coins & Market Fields (`PlayerProfile`, `HexDTO`, `LocationResponse`)
+* `PlayerProfile.coins`: Current Coin balance (starts at `100`).
+* `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Flags driving Market placement validation (`k <= 2` from commercial hex, `k > 3` from existing Market).
+* `LocationResponse.coins_gained`: Coins minted from `2 km Expedition` milestones (`+5` each).
 
 ---
 

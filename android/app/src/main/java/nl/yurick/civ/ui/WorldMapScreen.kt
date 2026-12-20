@@ -150,6 +150,7 @@ private const val SRC_HEXES = "civ-hexes-src"
 private const val SRC_TERRITORY = "civ-territory-src"
 private const val SRC_TERRITORY_ORPHANS = "civ-territory-orphans-src"
 private const val SRC_TERRITORY_PREVIEW = "civ-territory-preview-src"
+private const val SRC_MARKET_VALID = "civ-market-valid-src"
 private const val SRC_PLACES = "civ-places-src"
 private const val SRC_RESOURCES = "civ-resources-src"
 private const val SRC_SHROUD = "civ-shroud-src"
@@ -650,6 +651,9 @@ fun WorldMapScreen(
             availableRelics = state.availableRelics,
             slottedRelics = state.slottedRelics,
             homeTier = state.homeTier,
+            marketDetails = state.marketDetails,
+            isMarketLoading = state.isMarketLoading,
+            marketError = state.marketError,
             previewBuildKind = state.previewBuildKind,
             isBusy = state.isSyncing,
             onDismiss = viewModel::dismissSheet,
@@ -663,6 +667,13 @@ fun WorldMapScreen(
             onDepositFood = viewModel::depositFood,
             onUpgradeHome = viewModel::upgradeHome,
             onSlotRelic = viewModel::slotRelic,
+            onRefreshMarket = viewModel::loadMarket,
+            onCreateMarketListing = viewModel::createMarketListing,
+            onBuyMarketListing = viewModel::buyMarketListing,
+            onCancelMarketListing = viewModel::cancelMarketListing,
+            onCollectMarketTax = viewModel::collectMarketTax,
+            onNpcSell = viewModel::npcSell,
+            onNpcBuy = viewModel::npcBuy,
         )
 
         if (showRelicVault) {
@@ -868,7 +879,9 @@ private fun HudCard(
                         .padding(top = 2.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -877,12 +890,13 @@ private fun HudCard(
                         ResourceChip(R.drawable.hud_wood, "Wood", r.wood)
                         ResourceChip(R.drawable.hud_stone, "Stone", r.stone)
                         ResourceChip(R.drawable.hud_science, "Science", r.science)
+                        ResourceChip(R.drawable.hud_coin, "Coins", player.coins)
                         Surface(
                             onClick = onOpenRelicVault,
                             color = Color(0xFFE0D2B4),
                             shape = MaterialTheme.shapes.small,
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)) {
                                 ResourceChip(
                                     drawableRes = R.drawable.relic_golden_crown_pin,
                                     label = "Relic Vault",
@@ -928,7 +942,7 @@ private fun HudCard(
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                                 Text(
-                                    text = "+10 Sci / +20 Era",
+                                    text = "+10 Sci / +20 Era / +5 Coins",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -1195,6 +1209,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_hut_lv3", decodeSprite(context, R.drawable.struct_hut_lv3))
     style.addImage("struct_hut_lv4", decodeSprite(context, R.drawable.struct_hut_lv4))
     style.addImage("struct_farm", decodeSprite(context, R.drawable.struct_farm))
+    style.addImage("struct_market", decodeSprite(context, R.drawable.struct_market))
     style.addImage("struct_watchtower", decodeSprite(context, R.drawable.struct_watchtower))
     style.addImage("struct_outpost", decodeSprite(context, R.drawable.struct_outpost))
     style.addImage("struct_monument", decodeSprite(context, R.drawable.struct_monument))
@@ -1209,6 +1224,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TERRITORY, GeoJsonBuilder.buildTerritoryGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_ORPHANS, GeoJsonBuilder.buildOrphanRingsGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_PREVIEW, GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius)))
+    style.addSource(GeoJsonSource(SRC_MARKET_VALID, GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market")))
     style.addSource(GeoJsonSource(SRC_PLACES, URI("$tileBaseUrl/tiles/places.geojson")))
     style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now)))
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
@@ -1284,6 +1300,19 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineWidth(2.6f),
             lineDasharray(arrayOf(2.5f, 2.0f)),
             lineOpacity(0.92f),
+        ),
+    )
+    style.addLayer(
+        FillLayer("market-valid-fill", SRC_MARKET_VALID).withProperties(
+            fillColor("#26A69A"),
+            fillOpacity(0.24f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("market-valid-line", SRC_MARKET_VALID).withProperties(
+            lineColor("#FFD54F"),
+            lineWidth(2.2f),
+            lineOpacity(0.90f),
         ),
     )
     style.addLayer(
@@ -1731,6 +1760,8 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildOrphanRingsGeoJson(state.territory))
     style.getSourceAs<GeoJsonSource>(SRC_TERRITORY_PREVIEW)
         ?.setGeoJson(GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius))
+    style.getSourceAs<GeoJsonSource>(SRC_MARKET_VALID)
+        ?.setGeoJson(GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market"))
     style.getSourceAs<GeoJsonSource>(SRC_RESOURCES)
         ?.setGeoJson(GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_SHROUD)

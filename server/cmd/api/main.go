@@ -69,6 +69,7 @@ func main() {
 		WorldService:     service.NewWorldService(pool, cfg, bus),
 		FindingService:   service.NewFindingService(pool, cfg, bus),
 		StructureService: service.NewStructureService(pool, cfg, bus),
+		MarketService:    service.NewMarketService(pool, cfg, bus),
 	})
 
 	srv := &http.Server{

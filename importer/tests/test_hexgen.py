@@ -4,7 +4,7 @@ import h3
 from shapely.geometry import Polygon
 
 from importer.config import REGIONS
-from importer.hexgen import classify_terrain, generate_world, generate_world_from_features
+from importer.hexgen import classify_terrain, generate_world, generate_world_from_features, is_commercial_tags
 from importer.osm import generate_offline_demo_osm
 
 
@@ -83,6 +83,22 @@ class TestHexGen(unittest.TestCase):
                 )
             for h2 in node_hexes[i + 1:]:
                 self.assertGreaterEqual(h3.grid_distance(h1.h3_index, h2.h3_index), 2)
+
+        # Commercial hexes marked from landuse=commercial and shop=supermarket, without turning supermarket into finding
+        self.assertNotIn("node/910010", osm_ids)
+        supermarket_h3 = h3.latlng_to_cell(52.0180, 4.4360, region.h3_resolution)
+        comm_by_h3 = {h.h3_index: h.is_commercial for h in hexes}
+        self.assertTrue(comm_by_h3.get(supermarket_h3, False))
+        self.assertGreater(sum(1 for h in hexes if h.is_commercial), 1)
+
+    def test_commercial_tag_classification(self) -> None:
+        self.assertTrue(is_commercial_tags({"shop": "supermarket"}))
+        self.assertTrue(is_commercial_tags({"shop": "bakery"}))
+        self.assertTrue(is_commercial_tags({"building": "retail"}))
+        self.assertTrue(is_commercial_tags({"landuse": "commercial"}))
+        self.assertTrue(is_commercial_tags({"amenity": "marketplace"}))
+        self.assertFalse(is_commercial_tags({"landuse": "residential"}))
+        self.assertFalse(is_commercial_tags({"amenity": "library"}))
 
     def test_dutch_terrain_classification(self) -> None:
         self.assertEqual(classify_terrain({"landuse": "basin"}), "water")

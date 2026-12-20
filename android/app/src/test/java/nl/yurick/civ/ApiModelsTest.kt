@@ -13,10 +13,13 @@ import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.HarvestFarmResponse
 import nl.yurick.civ.data.HarvestHexResponse
 import nl.yurick.civ.data.LocationResponse
+import nl.yurick.civ.data.MarketDetailsResponse
+import nl.yurick.civ.data.NPCTradeResponse
 import nl.yurick.civ.data.ResetProgressRequest
 import nl.yurick.civ.data.Resources
 import nl.yurick.civ.data.SlotRelicResponse
 import nl.yurick.civ.data.StatusResponse
+import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.data.UpgradeHomeResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -471,5 +474,108 @@ class ApiModelsTest {
         assertEquals("relic_copper_kettle", bootWithRelics.collectedRelics.first().spriteKey)
         assertEquals(1, bootWithRelics.claimedRareRelics.size)
         assertEquals("yurick", bootWithRelics.claimedRareRelics.first().claimedByUsername)
+    }
+
+    @Test
+    fun decodesMarketCoinsAndBlueprints() {
+        val marketSpec = StructureBlueprints.specs.getValue("market")
+        assertEquals(50, marketSpec.cost.wood)
+        assertEquals(40, marketSpec.cost.stone)
+        assertEquals(50, marketSpec.coinCost)
+        assertEquals(2, marketSpec.visionRadius)
+        assertEquals(4, marketSpec.buildRadius)
+
+        val marketRaw = """
+            {
+              "structure_id": "m-1",
+              "steward_username": "yurick",
+              "is_steward": true,
+              "tax_coins_pending": 12,
+              "market_tax_pct": 0.10,
+              "listing_ttl_hours": 72,
+              "npc_sell_rate": 8,
+              "npc_buy_rate": 15,
+              "npc_daily_till_cap": 60,
+              "npc_till_remaining": 44,
+              "listings": [{
+                "id": 7,
+                "structure_id": "m-1",
+                "seller_id": "p-2",
+                "seller_username": "alice",
+                "resource": "wood",
+                "qty": 20,
+                "price_coins": 25,
+                "status": "active",
+                "is_mine": false,
+                "expires_at": "2099-01-01T00:00:00Z",
+                "created_at": "2026-12-20T10:00:00Z"
+              }]
+            }
+        """.trimIndent()
+        val market = json.decodeFromString<MarketDetailsResponse>(marketRaw)
+        assertTrue(market.isSteward)
+        assertEquals(12, market.taxCoinsPending)
+        assertEquals(44, market.npcTillRemaining)
+        assertEquals(1, market.listings.size)
+        assertEquals("wood", market.listings[0].resource)
+        assertEquals(25, market.listings[0].priceCoins)
+        assertTrue(market.listings[0].remainingHours() > 0L)
+
+        val npcRaw = """
+            {
+              "resource": "stone",
+              "units_traded": 0,
+              "coins_delta": 0,
+              "till_remaining": 0,
+              "message": "The merchant's till is empty—more carts arrive at dawn",
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 20, "wood": 20, "stone": 10, "science": 0},
+                "coins": 140,
+                "era_score": 10
+              }
+            }
+        """.trimIndent()
+        val npc = json.decodeFromString<NPCTradeResponse>(npcRaw)
+        assertEquals(0, npc.unitsTraded)
+        assertEquals(140, npc.player.coins)
+        assertEquals("The merchant's till is empty—more carts arrive at dawn", npc.message)
+
+        val depositRaw = """
+            {
+              "structure_id": "s-1",
+              "food_deposited": 20,
+              "era_score_gained": 4,
+              "coins_gained": 0,
+              "coin_taper_exhausted": true,
+              "faction_economy": {
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "population": 5,
+                "unique_vision_hexes": 60,
+                "granary_food": 50.0,
+                "granary_cap": 100,
+                "upkeep_per_hour": 0.75,
+                "science_per_hour": 0.5,
+                "era_per_hour": 1.25
+              },
+              "player": {
+                "id": "p-1",
+                "username": "yurick",
+                "faction_id": "f-1",
+                "faction_name": "Settlers",
+                "resources": {"food": 0, "wood": 20, "stone": 10, "science": 0},
+                "coins": 109,
+                "era_score": 14
+              }
+            }
+        """.trimIndent()
+        val dep = json.decodeFromString<DepositFoodResponse>(depositRaw)
+        assertEquals(0, dep.coinsGained)
+        assertTrue(dep.coinTaperExhausted)
+        assertEquals(109, dep.player.coins)
     }
 }

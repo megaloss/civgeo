@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"time"
 
 	"civ-server/internal/config"
@@ -33,10 +34,11 @@ func NewStructureService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus
 
 // ContributeResponse returns updated structure state, applied contribution, and player profile.
 type ContributeResponse struct {
-	Structure domain.StructureDTO  `json:"structure"`
-	Applied   domain.Resources     `json:"applied"`
-	Completed bool                 `json:"completed"`
-	Player    domain.PlayerProfile `json:"player"`
+	Structure   domain.StructureDTO  `json:"structure"`
+	Applied     domain.Resources     `json:"applied"`
+	Completed   bool                 `json:"completed"`
+	CoinsGained int                  `json:"coins_gained,omitempty"`
+	Player      domain.PlayerProfile `json:"player"`
 }
 
 // HarvestFarmResponse is returned after harvesting Food from an active Polder Farm silo.
@@ -50,11 +52,13 @@ type HarvestFarmResponse struct {
 
 // DepositFoodResponse is returned after depositing Food into the shared Faction Granary.
 type DepositFoodResponse struct {
-	StructureID    string                   `json:"structure_id"`
-	FoodDeposited  int                      `json:"food_deposited"`
-	EraScoreGained int                      `json:"era_score_gained"`
-	FactionEconomy domain.FactionEconomyDTO `json:"faction_economy"`
-	Player         domain.PlayerProfile     `json:"player"`
+	StructureID        string                   `json:"structure_id"`
+	FoodDeposited      int                      `json:"food_deposited"`
+	EraScoreGained     int                      `json:"era_score_gained"`
+	CoinsGained        int                      `json:"coins_gained,omitempty"`
+	CoinTaperExhausted bool                     `json:"coin_taper_exhausted,omitempty"`
+	FactionEconomy     domain.FactionEconomyDTO `json:"faction_economy"`
+	Player             domain.PlayerProfile     `json:"player"`
 }
 
 // Create places a new under-construction co-op structure on a nearby non-water hex.
@@ -185,6 +189,139 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		st.InTerritory = true
 		st.InHomeRange = true
 
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureCompleted", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"faction_id":   st.FactionID,
+			"player_id":    player.ID,
+			"username":     player.Username,
+		})
+	} else if kind == "market" {
+		terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, player.FactionID, player.HomeStructureID, false)
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+		if !terr.HasHome {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "home_required", "build your Home Hut first before chartering a Market")
+		}
+		if !terr.ContainsHex(h3Index) {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "outside_territory", "this hex is outside your connected territory")
+		}
+
+		commDisk, err := geo.GridDisk(h3Index, MarketCommercialRadius)
+		if err != nil {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_h3", "invalid h3_index")
+		}
+		var hasCommercial bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE h3_index = ANY($1) AND is_commercial = TRUE)`, commDisk).Scan(&hasCommercial); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("check commercial proximity: %w", err)
+		}
+		if !hasCommercial {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "market_requires_commercial", "Markets must be placed within 2 hexes of a supermarket or commercial tile")
+		}
+
+		spaceDisk, err := geo.GridDisk(h3Index, MarketSpacingRadius)
+		if err != nil {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_h3", "invalid h3_index")
+		}
+		var nearbyMarket bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM structures
+				WHERE h3_index = ANY($1)
+				  AND kind = 'market'
+				  AND status IN ('under_construction', 'active')
+			)
+		`, spaceDisk).Scan(&nearbyMarket); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("check market spacing: %w", err)
+		}
+		if nearbyMarket {
+			return domain.StructureDTO{}, newAppError(http.StatusConflict, "market_too_close", "another Market already exists within 3 hexes")
+		}
+
+		econCfg, err := LoadEconomyConfig(ctx, tx)
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+		charterCost := domain.Resources{Wood: econCfg.MarketCharterWood, Stone: econCfg.MarketCharterStone}
+		charterCoins := econCfg.MarketCharterCoins
+		charterCostRaw, err := json.Marshal(charterCost)
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+
+		var playerResRaw []byte
+		var playerCoins int
+		var beaconExpiresAt *time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT resources, coins, beacon_buff_expires_at
+			FROM players
+			WHERE id = $1
+			FOR UPDATE
+		`, playerID).Scan(&playerResRaw, &playerCoins, &beaconExpiresAt)
+		if err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("lock player for market charter: %w", err)
+		}
+		var playerRes domain.Resources
+		if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+			return domain.StructureDTO{}, err
+		}
+		if !playerRes.CanAfford(charterCost) {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "insufficient_resources", fmt.Sprintf("Market charter requires %d Wood and %d Stone", charterCost.Wood, charterCost.Stone))
+		}
+		if playerCoins < charterCoins {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "insufficient_coins", fmt.Sprintf("Market charter requires %d Coins", charterCoins))
+		}
+
+		newPlayerResRaw, err := json.Marshal(playerRes.Sub(charterCost))
+		if err != nil {
+			return domain.StructureDTO{}, err
+		}
+		err = tx.QueryRow(ctx, `
+			INSERT INTO structures (
+				h3_index, faction_id, builder_id, kind, status,
+				cost, progress, vision_radius, build_radius, level, completed_at
+			)
+			VALUES ($1, $2, $3, 'market', 'active', $4, $4, $5, $6, 1, now())
+			RETURNING id::text, h3_index, faction_id::text, builder_id::text, kind, status,
+			          cost, progress, vision_radius, build_radius, level, tax_coins_pending, created_at, completed_at
+		`, h3Index, player.FactionID, playerID, charterCostRaw, blueprint.VisionRadius, buildRadius).Scan(
+			&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+			&resCostRaw, &resProgRaw, &st.VisionRadius, &st.BuildRadius, &st.Level, &st.TaxCoinsPending, &st.CreatedAt, &st.CompletedAt,
+		)
+		if err != nil {
+			if isUniqueViolation(err) {
+				return domain.StructureDTO{}, newAppError(http.StatusConflict, "hex_occupied", "a structure already exists on this hex")
+			}
+			return domain.StructureDTO{}, fmt.Errorf("insert market: %w", err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO structure_contributions (structure_id, player_id, resources)
+			VALUES ($1, $2, $3)
+		`, st.ID, playerID, charterCostRaw); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("record market contribution: %w", err)
+		}
+		beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
+		eraGain := ApplyBeaconEraBonus(25, beaconActive)
+		if _, err := tx.Exec(ctx, `
+			UPDATE players
+			SET resources = $1, coins = coins - $2, era_score = era_score + $3
+			WHERE id = $4
+		`, newPlayerResRaw, charterCoins, eraGain, playerID); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("deduct market charter: %w", err)
+		}
+		ref := st.ID
+		if err := recordCoinLedger(ctx, tx, playerID, -charterCoins, "market_charter", &ref); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("record market charter coin ledger: %w", err)
+		}
+		if err := upsertStructureShare(ctx, tx, st.ID, playerID, charterCost, 0); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("record market share: %w", err)
+		}
+
+		st.Connected = true
+		st.InTerritory = true
 		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureCompleted", map[string]any{
 			"structure_id": st.ID,
 			"h3_index":     st.H3Index,
@@ -411,6 +548,7 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	}
 
 	var ev eventbus.Event
+	callerCaravanCoins := 0
 	if completed {
 		if st.Kind == "farm" {
 			err = tx.QueryRow(ctx, `
@@ -455,6 +593,53 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 			"player_id":    playerID,
 			"username":     username,
 		})
+		if err == nil {
+			econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
+			if cfgErr != nil {
+				return ContributeResponse{}, cfgErr
+			}
+			if econCfg.CaravanCoinReward > 0 {
+				cRows, qErr := tx.Query(ctx, `
+					SELECT player_id::text
+					FROM structure_shares
+					WHERE structure_id = $1 AND (wood + stone + food) > 0
+				`, structureID)
+				if qErr != nil {
+					return ContributeResponse{}, fmt.Errorf("query caravan contributors: %w", qErr)
+				}
+				var contribIDs []string
+				for cRows.Next() {
+					var cid string
+					if sErr := cRows.Scan(&cid); sErr != nil {
+						cRows.Close()
+						return ContributeResponse{}, sErr
+					}
+					contribIDs = append(contribIDs, cid)
+				}
+				cRows.Close()
+				if rErr := cRows.Err(); rErr != nil {
+					return ContributeResponse{}, rErr
+				}
+				sort.Strings(contribIDs)
+				ref := structureID
+				for _, cid := range contribIDs {
+					if cid != playerID {
+						if _, lErr := tx.Exec(ctx, `SELECT 1 FROM players WHERE id = $1 FOR UPDATE`, cid); lErr != nil {
+							return ContributeResponse{}, fmt.Errorf("lock caravan contributor %s: %w", cid, lErr)
+						}
+					}
+					if _, uErr := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, econCfg.CaravanCoinReward, cid); uErr != nil {
+						return ContributeResponse{}, fmt.Errorf("award caravan coins: %w", uErr)
+					}
+					if lErr := recordCoinLedger(ctx, tx, cid, econCfg.CaravanCoinReward, "coop_caravan", &ref); lErr != nil {
+						return ContributeResponse{}, fmt.Errorf("record caravan coin ledger: %w", lErr)
+					}
+					if cid == playerID {
+						callerCaravanCoins = econCfg.CaravanCoinReward
+					}
+				}
+			}
+		}
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE structures SET progress = $1 WHERE id = $2`, newProgressRaw, structureID)
 		if err != nil {
@@ -507,10 +692,11 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	}
 
 	return ContributeResponse{
-		Structure: st,
-		Applied:   applied,
-		Completed: completed,
-		Player:    profile,
+		Structure:   st,
+		Applied:     applied,
+		Completed:   completed,
+		CoinsGained: callerCaravanCoins,
+		Player:      profile,
 	}, nil
 }
 
@@ -720,7 +906,7 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       created_at, completed_at
+		       tax_coins_pending, created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC
@@ -795,6 +981,11 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 
 	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
 	eraGain := ApplyBeaconEraBonus(GranaryDepositEraReward(deposited), beaconActive)
+	alreadyMinted, err := getDailyCoinMint(ctx, tx, playerID, "granary_deposit")
+	if err != nil {
+		return DepositFoodResponse{}, err
+	}
+	granaryCoins, _, coinTaperExhausted := ComputeGranaryCoinTaper(deposited, alreadyMinted)
 	newGranary := math.Min(float64(granaryCap), granaryFood+float64(deposited))
 	newPlayerResRaw, err := json.Marshal(playerRes.Sub(domain.Resources{Food: deposited}))
 	if err != nil {
@@ -810,10 +1001,19 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET resources = $1, era_score = era_score + $2
-		WHERE id = $3
-	`, newPlayerResRaw, eraGain, playerID); err != nil {
+		SET resources = $1, era_score = era_score + $2, coins = coins + $3
+		WHERE id = $4
+	`, newPlayerResRaw, eraGain, granaryCoins, playerID); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("deduct player deposited food: %w", err)
+	}
+	if granaryCoins > 0 {
+		if err := addDailyCoinMint(ctx, tx, playerID, "granary_deposit", granaryCoins); err != nil {
+			return DepositFoodResponse{}, fmt.Errorf("update granary daily coin mint: %w", err)
+		}
+		ref := target.ID
+		if err := recordCoinLedger(ctx, tx, playerID, granaryCoins, "granary_deposit", &ref); err != nil {
+			return DepositFoodResponse{}, fmt.Errorf("record granary coin ledger: %w", err)
+		}
 	}
 	if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("record granary feed share: %w", err)
@@ -847,10 +1047,12 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 		return DepositFoodResponse{}, err
 	}
 	return DepositFoodResponse{
-		StructureID:    structureID,
-		FoodDeposited:  deposited,
-		EraScoreGained: eraGain,
-		FactionEconomy: econ,
-		Player:         profile,
+		StructureID:        structureID,
+		FoodDeposited:      deposited,
+		EraScoreGained:     eraGain,
+		CoinsGained:        granaryCoins,
+		CoinTaperExhausted: coinTaperExhausted,
+		FactionEconomy:     econ,
+		Player:             profile,
 	}, nil
 }

@@ -335,4 +335,33 @@ class GeoJsonBuilderTest {
         assertEquals(1, previewFeatures.size)
         assertEquals(41, previewFeatures[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray[0].jsonArray.size)
     }
+
+    @Test
+    fun marketIconLabelAndPlacementHighlightFilterCorrectly() {
+        assertEquals("struct_market", GeoJsonBuilder.structureIcon("market", "active"))
+        assertEquals("Market", GeoJsonBuilder.structureLabel("market", "active"))
+
+        val eligible = sampleHex.copy(
+            h3Index = "m-ok",
+            terrainType = "urban",
+            inTerritory = true,
+            marketCommercialOk = true,
+            marketSpacingBlocked = false,
+        )
+        val spacingBlocked = eligible.copy(h3Index = "m-close", marketSpacingBlocked = true)
+        val notCommercial = eligible.copy(h3Index = "m-nocomm", marketCommercialOk = false)
+        val outsideTerr = eligible.copy(h3Index = "m-out", inTerritory = false)
+        val waterHex = eligible.copy(h3Index = "m-water", terrainType = "water")
+        val occupied = eligible.copy(h3Index = "m-occ")
+
+        val all = listOf(eligible, spacingBlocked, notCommercial, outsideTerr, waterHex, occupied)
+        val activeRaw = GeoJsonBuilder.buildMarketPlacementGeoJson(all, setOf("m-occ"), active = true)
+        val activeFeatures = Json.parseToJsonElement(activeRaw).jsonObject["features"]!!.jsonArray
+        assertEquals(1, activeFeatures.size)
+        assertEquals("m-ok", activeFeatures[0].jsonObject["properties"]!!.jsonObject["h3_index"]!!.jsonPrimitive.content)
+
+        val inactiveRaw = GeoJsonBuilder.buildMarketPlacementGeoJson(all, setOf("m-occ"), active = false)
+        val inactiveFeatures = Json.parseToJsonElement(inactiveRaw).jsonObject["features"]!!.jsonArray
+        assertEquals(0, inactiveFeatures.size)
+    }
 }

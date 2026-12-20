@@ -77,6 +77,69 @@ class CivApiClient(
     ): DepositFoodResponse =
         post(baseUrl, "/api/v1/structures/$structureId/deposit", DepositFoodRequest(amount), token)
 
+    suspend fun getMarket(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): MarketDetailsResponse =
+        get(baseUrl, "/api/v1/markets/$structureId", token)
+
+    suspend fun createMarketListing(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resource: String,
+        qty: Int,
+        priceCoins: Int,
+    ): CreateMarketListingResponse =
+        post(
+            baseUrl,
+            "/api/v1/markets/$structureId/listings",
+            CreateMarketListingRequest(resource, qty, priceCoins),
+            token,
+        )
+
+    suspend fun buyMarketListing(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        listingId: Long,
+    ): BuyMarketListingResponse =
+        postEmpty(baseUrl, "/api/v1/markets/$structureId/listings/$listingId/buy", token)
+
+    suspend fun cancelMarketListing(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        listingId: Long,
+    ): CancelMarketListingResponse =
+        postEmpty(baseUrl, "/api/v1/markets/$structureId/listings/$listingId/cancel", token)
+
+    suspend fun collectMarketTax(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+    ): CollectTaxResponse =
+        postEmpty(baseUrl, "/api/v1/markets/$structureId/collect-tax", token)
+
+    suspend fun npcSell(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resource: String,
+        batches: Int = 1,
+    ): NPCTradeResponse =
+        post(baseUrl, "/api/v1/markets/$structureId/npc/sell", NPCTradeRequest(resource, batches), token)
+
+    suspend fun npcBuy(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resource: String,
+        batches: Int = 1,
+    ): NPCTradeResponse =
+        post(baseUrl, "/api/v1/markets/$structureId/npc/buy", NPCTradeRequest(resource, batches), token)
+
     suspend fun upgradeHome(
         baseUrl: String,
         token: String,

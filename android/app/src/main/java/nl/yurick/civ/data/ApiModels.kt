@@ -50,6 +50,7 @@ data class PlayerProfile(
     @SerialName("faction_id") val factionId: String,
     @SerialName("faction_name") val factionName: String,
     val resources: Resources,
+    val coins: Int = 0,
     @SerialName("era_score") val eraScore: Int,
     @SerialName("walked_meters") val walkedMeters: Double = 0.0,
     @SerialName("home_structure_id") val homeStructureId: String? = null,
@@ -81,6 +82,9 @@ data class HexDto(
     val visibility: String = "active",
     @SerialName("in_territory") val inTerritory: Boolean = false,
     @SerialName("is_frontier") val isFrontier: Boolean = false,
+    @SerialName("is_commercial") val isCommercial: Boolean = false,
+    @SerialName("market_commercial_ok") val marketCommercialOk: Boolean = false,
+    @SerialName("market_spacing_blocked") val marketSpacingBlocked: Boolean = false,
     @SerialName("next_harvest_at") val nextHarvestAt: String? = null,
     val center: LatLngDto,
     val boundary: List<LatLngDto> = emptyList(),
@@ -222,6 +226,7 @@ data class StructureDto(
     @SerialName("food_cap") val foodCap: Int = 0,
     @SerialName("food_per_hour") val foodPerHour: Double = 0.0,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
+    @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
     @SerialName("steward_id") val stewardId: String? = null,
     @SerialName("steward_username") val stewardUsername: String? = null,
     @SerialName("steward_score") val stewardScore: Double = 0.0,
@@ -356,6 +361,7 @@ data class LocationResponse(
     @SerialName("newly_discovered_h3") val newlyDiscoveredH3: List<String>,
     @SerialName("distance_gained_m") val distanceGainedM: Double = 0.0,
     @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
+    @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("beacon_activated") val beaconActivated: Boolean = false,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
@@ -392,6 +398,7 @@ data class ClaimFindingResponse(
     @SerialName("landmark_name") val landmarkName: String = "",
     val reward: Resources,
     @SerialName("era_score_gained") val eraScoreGained: Int,
+    @SerialName("coins_gained") val coinsGained: Int = 0,
     val player: PlayerProfile,
 )
 
@@ -411,6 +418,7 @@ data class ContributeStructureResponse(
     val structure: StructureDto,
     val applied: Resources,
     val completed: Boolean,
+    @SerialName("coins_gained") val coinsGained: Int = 0,
     val player: PlayerProfile,
 )
 
@@ -455,7 +463,96 @@ data class DepositFoodResponse(
     @SerialName("structure_id") val structureId: String,
     @SerialName("food_deposited") val foodDeposited: Int,
     @SerialName("era_score_gained") val eraScoreGained: Int,
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("coin_taper_exhausted") val coinTaperExhausted: Boolean = false,
     @SerialName("faction_economy") val factionEconomy: FactionEconomyDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class MarketListingDto(
+    val id: Long,
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("seller_id") val sellerId: String,
+    @SerialName("seller_username") val sellerUsername: String = "",
+    val resource: String,
+    val qty: Int,
+    @SerialName("price_coins") val priceCoins: Int,
+    val status: String = "active",
+    @SerialName("is_mine") val isMine: Boolean = false,
+    @SerialName("expires_at") val expiresAt: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+) {
+    fun remainingHours(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 3_599_999L) / 3_600_000L
+    }
+}
+
+@Serializable
+data class MarketDetailsResponse(
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("steward_username") val stewardUsername: String? = null,
+    @SerialName("is_steward") val isSteward: Boolean = false,
+    @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
+    @SerialName("market_tax_pct") val marketTaxPct: Double = 0.10,
+    @SerialName("listing_ttl_hours") val listingTtlHours: Int = 72,
+    @SerialName("npc_sell_rate") val npcSellRate: Int = 8,
+    @SerialName("npc_buy_rate") val npcBuyRate: Int = 15,
+    @SerialName("npc_daily_till_cap") val npcDailyTillCap: Int = 60,
+    @SerialName("npc_till_remaining") val npcTillRemaining: Int = 0,
+    val listings: List<MarketListingDto> = emptyList(),
+)
+
+@Serializable
+data class CreateMarketListingRequest(
+    val resource: String,
+    val qty: Int,
+    @SerialName("price_coins") val priceCoins: Int,
+)
+
+@Serializable
+data class CreateMarketListingResponse(
+    val listing: MarketListingDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class BuyMarketListingResponse(
+    val listing: MarketListingDto,
+    @SerialName("tax_coins") val taxCoins: Int,
+    @SerialName("seller_paid") val sellerPaid: Int,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class CancelMarketListingResponse(
+    val listing: MarketListingDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class CollectTaxResponse(
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("coins_collected") val coinsCollected: Int,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class NPCTradeRequest(
+    val resource: String,
+    val batches: Int = 1,
+)
+
+@Serializable
+data class NPCTradeResponse(
+    val resource: String,
+    @SerialName("units_traded") val unitsTraded: Int,
+    @SerialName("coins_delta") val coinsDelta: Int,
+    @SerialName("till_remaining") val tillRemaining: Int,
+    val message: String? = null,
     val player: PlayerProfile,
 )
 
@@ -513,11 +610,13 @@ object StructureBlueprints {
         val cost: Resources,
         val visionRadius: Int,
         val buildRadius: Int,
+        val coinCost: Int = 0,
     )
 
     val specs: Map<String, Spec> = linkedMapOf(
         "hut" to Spec("hut", "Home Hut", Resources(wood = 15, stone = 5), visionRadius = 5, buildRadius = 8),
         "farm" to Spec("farm", "Polder Farm", Resources(wood = 45, stone = 25), visionRadius = 1, buildRadius = 4),
+        "market" to Spec("market", "Market", Resources(wood = 50, stone = 40), visionRadius = 2, buildRadius = 4, coinCost = 50),
         "watchtower" to Spec("watchtower", "Watchtower", Resources(wood = 30, stone = 15), visionRadius = 2, buildRadius = 8),
         "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
         "monument" to Spec("monument", "Monument", Resources(food = 40, wood = 60, stone = 80), visionRadius = 2, buildRadius = 25),

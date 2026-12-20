@@ -22,11 +22,11 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | **Civic Study Spots** *(Interactive)* | Study real civic archives to earn **Science** | Oak Lectern & Cyan-Cobalt Orb (`#2488F0` / `#5CE4FF`) | Open parchment codex on oak lectern under floating blue science orb |
 | **Rare Findings** *(3–5× sparser)* | Claim **Rare Relics**, **Ruins**, & **Treasure Chests** | Jewel **Magenta** (`#E01E68`), **Royal Violet** (`#7C38C8`), **Gold + Turquoise Chest** (`#FFD448` / `#2AD8E8`) | 3D RPG teardrop pin with `#FFFDF4` sticker rim, soft Gaussian aura, dark drop shadow, or cracked-open chest with golden sunbeams |
 | **Co-op Structures** | Build & anchor territory landmarks | **Straw Gold** (`#E6A832`), **Royal Cobalt** (`#246CE0`), **Crimson/Gold** (`#D83838`), **Ivory/Sapphire** (`#F6F2E4`/`#30A8FF`), **Amber** (`#F08020`) | Tall fortress or thatched Home Hut silhouette seated on a bright-rimmed stone plinth with ground halo & blurred drop shadow |
-| **HUD Resource Icons** | Top HUD & action sheets | Color-locked directly to map overlays | Baguette (`hud_food`), side-stacked logs (`hud_wood`), stone block (`hud_stone`), cyan flask (`hud_science`), gold star (`hud_era`) |
+| **HUD Resource Icons** | Top HUD & action sheets | Color-locked directly to map overlays | Baguette (`hud_food`), side-stacked logs (`hud_wood`), stone block (`hud_stone`), cyan flask (`hud_science`), gold coin (`hud_coin`), gold star (`hud_era`) |
 
 ---
 
-## Complete Sprite Inventory (40 Sprites)
+## Complete Sprite Inventory (42 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -59,6 +59,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `struct_hut_lv3` | Home Lodge (Lv.3) | Structure | Interactive overlay | `#2A7A5E`, `#46A882`, `#5CE4FF` | Approved & Integrated |
 | `struct_hut_lv4` | Home Citadel (Lv.4) | Structure | Interactive overlay | `#F4EEE0`, `#286EE0`, `#FFD448` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
+| `struct_market` | Market / Trading Stall | Structure | Interactive overlay | `#D84438`, `#FAF0D2`, `#FFD448` | Approved & Integrated |
 | `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
@@ -67,6 +68,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `hud_wood` | Wood - Logs (HUD) | HUD Micro-Icon (3 stacked side/3-4 logs + leaf) | Top bar & sheets | `#965E32`, `#E8BE82`, `#58C848` | Approved & Integrated |
 | `hud_stone` | Stone (HUD) | HUD Micro-Icon | Top bar & sheets | `#566474`, `#8A9CAE`, `#D2DEE8` | Approved & Integrated |
 | `hud_science` | Science (HUD) | HUD Micro-Icon | Top bar & sheets | `#2488F0`, `#5CE4FF`, `#FFFFFF` | Approved & Integrated |
+| `hud_coin` | Coins (HUD) | HUD Micro-Icon (embossed gold coin) | Top bar & market sheets | `#FFD448`, `#E09A1E`, `#FFF8D8` | Approved & Integrated |
 | `hud_era` | Era Score (HUD) | HUD Micro-Icon | Top bar & sheets | `#FFD448`, `#E09A1E`, `#FFF8D8` | Approved & Integrated |
 | `player_self` | Player Beacon & Compass | Player Marker | Top-most map overlay | `#1E88E5`, `#FFB300`, `#FFFFFF` | Approved & Integrated |
 | `player_ally` | Teammate Pawn | Player Marker | Map overlay | `#00B894`, `#4CE0B8`, `#FFE6A8` | Approved & Integrated |
@@ -75,7 +77,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ## Integration Summary
 
-All 40 sprites above are integrated into production:
+All 42 sprites above are integrated into production:
 1. **Tile-Baked Environment (`importer/tiles.py`)**: Front-up 3/4 houses (`tile_house_*` with open ~`4.6e-6` urban spacing at `32px`), ~2× larger real-POI civic/market/farm landmarks (`tile_bldg_*` at `62px` / `124px` max anchored on warm stone/golden courtyards), and greenery (`tile_bush_round`, `tile_tulips_mix`, `tile_wildflowers`) are baked directly into `z=15..17` map PNG tiles (`MARGIN = 64`), respecting road and water clearances (`?v=minish4`).
 2. **Fixed ~1-in-8–9 Neighborhood Harvest Overlays (`hexgen.py`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`)**: Render server-assigned `res_tree_*`, `res_rock_*`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` strictly on the `340` DB-backed resource node hexes (spaced `>= 2` hexes apart, with boosted choppable trees in woods/parks and 3D sticker-rimmed `res_rock_quarry`, `res_rock_boulder`, and braided `res_food_wheat`), and automatically hide them while the hex is on its 6-hour harvest cooldown.
 3. **Elevated 3D Findings & Fortified Co-op Structures (`WorldMapScreen.kt`, `generate_sprite_catalog.py`)**: Map pins render standardized category sprites (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest`) over blurred ground halos & bright rings; Co-op Structures render on fortified `#FFFDF4`-rimmed stone plinths at larger bottom-anchored zoom scales (`?v=minish4`).

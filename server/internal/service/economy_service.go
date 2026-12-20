@@ -252,6 +252,9 @@ func (s *EconomyService) RunTicker(ctx context.Context, interval time.Duration) 
 	if err := s.ProcessDueTicks(ctx, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Printf("economy initial tick error: %v\n", err)
 	}
+	if _, err := ExpireMarketListings(ctx, s.pool, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Printf("market expiry initial tick error: %v\n", err)
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -260,8 +263,12 @@ func (s *EconomyService) RunTicker(ctx context.Context, interval time.Duration) 
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			if err := s.ProcessDueTicks(ctx, now.UTC()); err != nil && !errors.Is(err, context.Canceled) {
+			utcNow := now.UTC()
+			if err := s.ProcessDueTicks(ctx, utcNow); err != nil && !errors.Is(err, context.Canceled) {
 				fmt.Printf("economy tick error: %v\n", err)
+			}
+			if _, err := ExpireMarketListings(ctx, s.pool, utcNow); err != nil && !errors.Is(err, context.Canceled) {
+				fmt.Printf("market expiry tick error: %v\n", err)
 			}
 		}
 	}
@@ -342,7 +349,7 @@ func (s *EconomyService) processFactionTicks(ctx context.Context, factionID stri
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       created_at, completed_at
+		       tax_coins_pending, created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC

@@ -46,7 +46,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	var p domain.PlayerProfile
 	var resRaw []byte
 	err := q.QueryRow(ctx, `
-		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.era_score,
+		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.coins, p.era_score,
 		       p.walked_meters, p.home_structure_id::text, COALESCE(h.level, 0), p.beacon_buff_expires_at,
 		       p.last_h3, p.last_lat, p.last_lon
 		FROM players p
@@ -54,7 +54,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 		LEFT JOIN structures h ON h.id = p.home_structure_id
 		WHERE p.id = $1
 	`, playerID).Scan(
-		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.EraScore,
+		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore,
 		&p.WalkedMeters, &p.HomeStructureID, &p.HomeLevel, &p.BeaconBuffExpiresAt,
 		&p.LastH3, &p.LastLat, &p.LastLon,
 	)
@@ -100,7 +100,7 @@ func scanHexRows(rows pgx.Rows) ([]domain.HexDTO, error) {
 		if err := rows.Scan(
 			&h.H3Index, &h.ParentH3, &h.RegionID, &h.TerrainType, &yieldsRaw,
 			&h.ResourceNode, &h.OwnerFactionID, &h.FirstDiscoveredBy, &h.Center.Lat, &h.Center.Lon,
-			&h.Visibility, &h.NextHarvestAt, &h.IsFrontier,
+			&h.Visibility, &h.NextHarvestAt, &h.IsFrontier, &h.IsCommercial,
 		); err != nil {
 			return nil, err
 		}
@@ -132,7 +132,7 @@ func scanStructureRows(rows pgx.Rows) ([]domain.StructureDTO, error) {
 		if err := rows.Scan(
 			&s.ID, &s.H3Index, &s.FactionID, &s.BuilderID, &s.Kind, &s.Status,
 			&costRaw, &progressRaw, &s.VisionRadius, &s.BuildRadius, &s.Level,
-			&s.StoredFood, &s.LastProducedAt, &s.CreatedAt, &s.CompletedAt,
+			&s.StoredFood, &s.LastProducedAt, &s.TaxCoinsPending, &s.CreatedAt, &s.CompletedAt,
 		); err != nil {
 			return nil, err
 		}

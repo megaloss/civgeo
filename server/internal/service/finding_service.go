@@ -39,6 +39,7 @@ type ClaimFindingResponse struct {
 	LandmarkName   string               `json:"landmark_name"`
 	Reward         domain.Resources     `json:"reward"`
 	EraScoreGained int                  `json:"era_score_gained"`
+	CoinsGained    int                  `json:"coins_gained,omitempty"`
 	Player         domain.PlayerProfile `json:"player"`
 }
 
@@ -154,6 +155,14 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 
 	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
 	eraBonus := ApplyBeaconEraBonus(10, beaconActive)
+	coinsGained := 0
+	if kind == "rare_relic" {
+		econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
+		if cfgErr != nil {
+			return ClaimFindingResponse{}, cfgErr
+		}
+		coinsGained = econCfg.RareRelicCoinReward
+	}
 	newRes := playerRes.Add(reward)
 	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
@@ -162,10 +171,16 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET resources = $1, era_score = era_score + $2
-		WHERE id = $3
-	`, newResRaw, eraBonus, playerID); err != nil {
+		SET resources = $1, era_score = era_score + $2, coins = coins + $3
+		WHERE id = $4
+	`, newResRaw, eraBonus, coinsGained, playerID); err != nil {
 		return ClaimFindingResponse{}, fmt.Errorf("credit player reward: %w", err)
+	}
+	if coinsGained > 0 {
+		ref := findingID
+		if err := recordCoinLedger(ctx, tx, playerID, coinsGained, "rare_relic", &ref); err != nil {
+			return ClaimFindingResponse{}, fmt.Errorf("record rare relic coin ledger: %w", err)
+		}
 	}
 
 	spriteKey := ResolveFindingSpriteKey(kind, storedSpriteKey, osmID, findingID)
@@ -214,6 +229,7 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		LandmarkName:   landmarkName,
 		Reward:         reward,
 		EraScoreGained: eraBonus,
+		CoinsGained:    coinsGained,
 		Player:         profile,
 	}, nil
 }

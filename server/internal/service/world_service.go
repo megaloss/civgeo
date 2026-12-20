@@ -66,6 +66,7 @@ type LocationResponse struct {
 	NewlyDiscoveredH3  []string                 `json:"newly_discovered_h3"`
 	DistanceGainedM    float64                  `json:"distance_gained_m"`
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
+	CoinsGained        int                      `json:"coins_gained,omitempty"`
 	BeaconActivated    bool                     `json:"beacon_activated"`
 	Hexes              []domain.HexDTO          `json:"hexes"`
 	Findings           []domain.FindingDTO      `json:"findings"`
@@ -269,7 +270,8 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		           THEN hh.last_harvested_at + interval '6 hours'
 		           ELSE NULL
 		       END AS next_harvest_at,
-		       h.is_frontier
+		       h.is_frontier,
+		       h.is_commercial
 		FROM hexes h
 		LEFT JOIN hex_discoveries d ON d.h3_index = h.h3_index AND d.player_id = $1
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
@@ -287,6 +289,9 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	}
 	for i := range hexes {
 		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
+	}
+	if err := annotateHexMarketEligibility(ctx, s.pool, hexes); err != nil {
+		return BootstrapResponse{}, err
 	}
 
 	activeCells := make([]string, 0, len(hexes))
@@ -362,7 +367,7 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	structRows, err := tx.Query(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
 		       cost, progress, vision_radius, build_radius, level, stored_food, last_produced_at,
-		       created_at, completed_at
+		       tax_coins_pending, created_at, completed_at
 		FROM structures
 		WHERE faction_id = $1
 		ORDER BY created_at ASC
@@ -393,6 +398,12 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM player_relic_slots WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete player relic slots: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE seller_id = $1 AND status = 'active'`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("cancel market listings on reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM daily_coin_mint WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("clear daily coin mint on reset: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM finding_claims WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete finding claims: %w", err)
@@ -529,9 +540,14 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		}
 	}
 
+	var prevCoins int
+	if err := tx.QueryRow(ctx, `SELECT coins FROM players WHERE id = $1`, playerID).Scan(&prevCoins); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("read player coins for reset: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
 		SET resources = '{"food":20,"wood":20,"stone":10,"science":0}'::jsonb,
+		    coins = 100,
 		    era_score = 0,
 		    walked_meters = 0,
 		    milestone_500m_count = 0,
@@ -547,6 +563,11 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		WHERE id = $1
 	`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("reset player profile: %w", err)
+	}
+	if delta := 100 - prevCoins; delta != 0 {
+		if err := recordCoinLedger(ctx, tx, playerID, delta, "seed", nil); err != nil {
+			return BootstrapResponse{}, fmt.Errorf("record reset coin delta: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -720,6 +741,14 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	newWalked := walkedMeters + distanceGained
 	new500, new2km, msReward, msEra, unlockedLabels := EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
 	msEra = ApplyBeaconEraBonus(msEra, beaconActive)
+	expeditionCoins := 0
+	if new2km > m2kmCount {
+		econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
+		if cfgErr != nil {
+			return LocationResponse{}, cfgErr
+		}
+		expeditionCoins = (new2km - m2kmCount) * econCfg.ExpeditionCoinReward
+	}
 	updatedRes := playerRes.Add(msReward)
 	updatedResRaw, err := json.Marshal(updatedRes)
 	if err != nil {
@@ -730,10 +759,15 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		UPDATE players
 		SET last_h3 = $1, last_lat = $2, last_lon = $3, last_location_at = now(),
 		    walked_meters = $4, milestone_500m_count = $5, milestone_2km_count = $6,
-		    resources = $7, era_score = era_score + $8, beacon_buff_expires_at = $9
-		WHERE id = $10
-	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, newBeaconExpiresAt, playerID); err != nil {
+		    resources = $7, era_score = era_score + $8, coins = coins + $9, beacon_buff_expires_at = $10
+		WHERE id = $11
+	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, expeditionCoins, newBeaconExpiresAt, playerID); err != nil {
 		return LocationResponse{}, fmt.Errorf("update player location: %w", err)
+	}
+	if expeditionCoins > 0 {
+		if err := recordCoinLedger(ctx, tx, playerID, expeditionCoins, "expedition", nil); err != nil {
+			return LocationResponse{}, fmt.Errorf("record expedition coin ledger: %w", err)
+		}
 	}
 
 	var eventsToPublish []eventbus.Event
@@ -860,7 +894,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		           THEN hh.last_harvested_at + interval '6 hours'
 		           ELSE NULL
 		       END AS next_harvest_at,
-		       h.is_frontier
+		       h.is_frontier,
+		       h.is_commercial
 		FROM hexes h
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $2
 		WHERE h.h3_index = ANY($1)
@@ -881,6 +916,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 	for i := range hexes {
 		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
+	}
+	if err := annotateHexMarketEligibility(ctx, s.pool, hexes); err != nil {
+		return LocationResponse{}, err
 	}
 
 	findings, err := s.queryClaimableFindings(ctx, playerID, visibleCells)
@@ -930,6 +968,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		NewlyDiscoveredH3:  newlyDiscovered,
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,
+		CoinsGained:        expeditionCoins,
 		BeaconActivated:    beaconActivated,
 		Hexes:              hexes,
 		Findings:           findings,

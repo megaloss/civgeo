@@ -25,6 +25,24 @@ RESOURCE_NODE_YIELDS: dict[str, dict[str, int]] = {
 CIVIC_STUDY_AMENITIES = {"library", "school", "university", "college", "place_of_worship"}
 EDUCATION_ONLY_AMENITIES = {"school", "university", "college"}
 
+COMMERCIAL_SHOPS = {
+    "supermarket", "convenience", "mall", "department_store",
+    "bakery", "greengrocer", "butcher", "chemist", "clothes", "books", "general",
+}
+COMMERCIAL_BUILDINGS = {"retail", "supermarket", "commercial"}
+COMMERCIAL_LANDUSE = {"commercial", "retail"}
+COMMERCIAL_AMENITIES = {"marketplace"}
+
+
+def is_commercial_tags(tags: dict[str, str]) -> bool:
+    """Return True if OSM tags indicate a supermarket, shop, marketplace, or commercial/retail zone."""
+    return (
+        tags.get("shop", "") in COMMERCIAL_SHOPS
+        or tags.get("building", "") in COMMERCIAL_BUILDINGS
+        or tags.get("landuse", "") in COMMERCIAL_LANDUSE
+        or tags.get("amenity", "") in COMMERCIAL_AMENITIES
+    )
+
 TERRAIN_YIELDS: dict[str, dict[str, int]] = {
     "forest": EMPTY_YIELDS,
     "water": EMPTY_YIELDS,
@@ -86,6 +104,7 @@ class HexRecord:
     center_lon: float
     wkt_polygon: str
     resource_node: str | None = None
+    is_commercial: bool = False
 
 
 @dataclass(frozen=True)
@@ -194,18 +213,50 @@ def generate_world(
     """Generate H3 hex records and findings from Overpass/demo JSON."""
     elements = osm_data.get("elements", [])
     terrain_features = _extract_terrain_features(elements)
-    return generate_world_from_features(region, terrain_features, elements)
+    commercial_geoms: list[Any] = []
+    for el in elements:
+        tags = el.get("tags") or {}
+        if not is_commercial_tags(tags):
+            continue
+        el_type = el.get("type")
+        if el_type == "way" and "geometry" in el:
+            geom = _geometry_from_coords(el["geometry"], closed_hint=True)
+            if geom is not None:
+                commercial_geoms.append(geom)
+        elif el_type == "relation" and "members" in el:
+            for member in el["members"]:
+                if member.get("role") == "inner" or "geometry" not in member:
+                    continue
+                geom = _geometry_from_coords(member["geometry"], closed_hint=True)
+                if geom is not None:
+                    commercial_geoms.append(geom)
+    return generate_world_from_features(region, terrain_features, elements, commercial_geoms=commercial_geoms)
 
 
 def generate_world_from_features(
     region: RegionConfig,
     terrain_features: list[tuple[Any, str]],
     poi_elements: list[dict[str, Any]],
+    commercial_geoms: list[Any] | None = None,
 ) -> tuple[list[HexRecord], list[FindingRecord]]:
     """Generate H3 hex records and safe public findings from parsed terrain and POI features."""
     geoms = [f[0] for f in terrain_features]
     terrains = [f[1] for f in terrain_features]
     tree = STRtree(geoms) if geoms else None
+
+    comm_geoms: list[Any] = list(commercial_geoms) if commercial_geoms else []
+    comm_cells: set[str] = set()
+    for el in poi_elements:
+        tags = el.get("tags") or {}
+        if not is_commercial_tags(tags):
+            continue
+        el_geom = el.get("geom")
+        if el_geom is not None:
+            comm_geoms.append(el_geom)
+        coords = _poi_coords(el)
+        if coords is not None:
+            comm_cells.add(h3.latlng_to_cell(coords[0], coords[1], region.h3_resolution))
+    comm_tree = STRtree(comm_geoms) if comm_geoms else None
 
     bbox_poly = h3.LatLngPoly([
         (region.min_lat, region.min_lon),
@@ -246,6 +297,13 @@ def generate_world_from_features(
                 )[0]
                 terrain_type = best_terrain
 
+        is_comm = cell in comm_cells
+        if not is_comm and comm_tree is not None:
+            for c_idx in comm_tree.query(cell_poly):
+                if cell_poly.intersects(comm_geoms[int(c_idx)]):
+                    is_comm = True
+                    break
+
         hex_terrain_map[cell] = terrain_type
         hex_records.append(
             HexRecord(
@@ -257,6 +315,7 @@ def generate_world_from_features(
                 center_lat=center_lat,
                 center_lon=center_lon,
                 wkt_polygon=wkt_poly,
+                is_commercial=is_comm,
             )
         )
 
@@ -293,6 +352,8 @@ def _generate_findings(
     landmark_counter = 0
 
     for el in elements:
+        if el.get("type") == "commercial_area":
+            continue
         tags = el.get("tags") or {}
         if tags.get("access") in EXCLUDED_ACCESS:
             continue
@@ -313,7 +374,7 @@ def _generate_findings(
         is_landmark = bool(tags.get("historic") or tags.get("tourism"))
         is_cache_poi = bool(
             tags.get("leisure") in {"park", "playground", "nature_reserve"}
-            or (amenity and amenity not in EDUCATION_ONLY_AMENITIES)
+            or (amenity and amenity not in EDUCATION_ONLY_AMENITIES and amenity not in COMMERCIAL_AMENITIES)
         )
         if not is_landmark and not is_cache_poi:
             continue
