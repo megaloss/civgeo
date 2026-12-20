@@ -974,7 +974,7 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 			return RelocateStructureResponse{}, err
 		}
 		if !hasComm {
-			return RelocateStructureResponse{}, newAppError(http.StatusBadRequest, "market_requires_commercial", "destination must be within 2 hexes of a supermarket or commercial tile")
+			return RelocateStructureResponse{}, newAppError(http.StatusBadRequest, "market_requires_commercial", "destination must be within 2 hexes of a shop tile")
 		}
 		spaceDisk, _ := geo.GridDisk(newH3Index, MarketSpacingRadius)
 		var otherMarket bool

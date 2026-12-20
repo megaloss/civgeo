@@ -213,7 +213,7 @@ Builds an active **Home Hut** (`hut`) on the player's current/adjacent hex, or s
 * **Blueprints**:
   * `hut`: cost `{wood: 15, stone: 5}`, `vision_radius: 5`, `build_radius: 8` (completed immediately, `+25 era_score`, sets `home_structure_id`)
   * `farm`: cost `{wood: 45, stone: 25}`, `vision_radius: 1`, `build_radius: 4` (`farmland` hexes only; produces `2.0 Food/hr` up to `120` cap once active)
-  * `market`: charter cost `{wood: 50, stone: 40, coins: 50}` (from `economy_config`), `vision_radius: 2`, `build_radius: 4`. Requires `GridDisk(h3, 2)` containing a commercial/supermarket tile (`hexes.is_commercial = TRUE`) and `GridDisk(h3, 3)` containing no existing `market` (`under_construction` or `active`). Activates immediately, awards `+25 era_score`, logs `-50` `'market_charter'` in `coin_ledger`, and records the founder as initial Steward.
+  * `market`: charter cost `{wood: 50, stone: 40, coins: 50}` (from `economy_config`), `vision_radius: 2`, `build_radius: 4`. Requires `GridDisk(h3, 2)` containing an eligible OSM `shop` hex (`hexes.is_commercial = TRUE`) and `GridDisk(h3, 3)` containing no existing `market` (`under_construction` or `active`). Activates immediately, awards `+25 era_score`, logs `-50` `'market_charter'` in `coin_ledger`, and records the founder as initial Steward.
   * `watchtower`: cost `{wood: 30, stone: 15}`, `vision_radius: 2`, `build_radius: 8`
   * `outpost`: cost `{wood: 50, stone: 40, food: 30}`, `vision_radius: 3`, `build_radius: 12` (claims `k=1` unowned hexes and adds `+150` granary cap on completion)
   * `monument`: cost `{wood: 60, stone: 80, food: 40}`, `vision_radius: 2`, `build_radius: 25` (adds `+250` granary cap; no Science perk)
@@ -357,7 +357,7 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ## Coins, Market & Home Placement Fields (`PlayerProfile`, `HexDTO`, `BootstrapResponse`, `LocationResponse`)
 * `PlayerProfile.coins`: Current Coin balance (starts at `100`).
-* `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Flags driving Market placement validation (`k <= 2` from commercial hex, `k > 3` from existing Market).
+* `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Flags driving Market placement validation (`k <= 2` from curated OSM `shop` hex, `k > 3` from existing Market).
 * `BootstrapResponse.home_place_h3` / `LocationResponse.home_place_h3`: Non-water H3 hexes within `k <= 2` / `<= 150 m` eligible for onboarding Home Hut placement.
 * `LocationResponse.coins_gained`: Coins minted from `2 km Expedition` milestones (`+5` each).
 

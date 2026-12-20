@@ -73,7 +73,7 @@ def collect_commercial_cells_from_pbf(
 
 
 def backfill_commercial_hexes(database_url: str, pbf_file: Path) -> int:
-    """Non-destructively set hexes.is_commercial = TRUE from a local .osm.pbf extract."""
+    """Re-sync hexes.is_commercial strictly from eligible OSM shop features in a local .osm.pbf extract."""
     with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -117,17 +117,28 @@ def backfill_commercial_hexes(database_url: str, pbf_file: Path) -> int:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                UPDATE hexes
-                SET is_commercial = TRUE
-                WHERE h3_index = ANY(%s)
-                  AND is_commercial = FALSE
+                SELECT COUNT(*) FILTER (WHERE is_commercial = FALSE AND h3_index = ANY(%s)),
+                       COUNT(*) FILTER (WHERE is_commercial = TRUE AND NOT (h3_index = ANY(%s)))
+                FROM hexes
                 """,
-                (matched,),
+                (matched, matched),
+            )
+            set_true, cleared_false = cur.fetchone()
+            cur.execute(
+                """
+                UPDATE hexes
+                SET is_commercial = (h3_index = ANY(%s))
+                WHERE is_commercial IS DISTINCT FROM (h3_index = ANY(%s))
+                """,
+                (matched, matched),
             )
             updated = cur.rowcount
         conn.commit()
 
-    print(f"Matched {len(matched)} commercial hexes; updated {updated} rows to is_commercial = TRUE.")
+    print(
+        f"Matched {len(matched)} shop hexes; updated {updated} rows "
+        f"(set TRUE: {set_true}, cleared FALSE: {cleared_false})."
+    )
     return len(matched)
 
 

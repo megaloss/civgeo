@@ -221,7 +221,7 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 			return domain.StructureDTO{}, fmt.Errorf("check commercial proximity: %w", err)
 		}
 		if !hasCommercial {
-			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "market_requires_commercial", "Markets must be placed within 2 hexes of a supermarket or commercial tile")
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "market_requires_commercial", "Markets must be placed within 2 hexes of a shop tile")
 		}
 
 		spaceDisk, err := geo.GridDisk(h3Index, MarketSpacingRadius)

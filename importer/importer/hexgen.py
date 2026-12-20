@@ -29,19 +29,12 @@ COMMERCIAL_SHOPS = {
     "supermarket", "convenience", "mall", "department_store",
     "bakery", "greengrocer", "butcher", "chemist", "clothes", "books", "general",
 }
-COMMERCIAL_BUILDINGS = {"retail", "supermarket", "commercial"}
-COMMERCIAL_LANDUSE = {"commercial", "retail"}
 COMMERCIAL_AMENITIES = {"marketplace"}
 
 
 def is_commercial_tags(tags: dict[str, str]) -> bool:
-    """Return True if OSM tags indicate a supermarket, shop, marketplace, or commercial/retail zone."""
-    return (
-        tags.get("shop", "") in COMMERCIAL_SHOPS
-        or tags.get("building", "") in COMMERCIAL_BUILDINGS
-        or tags.get("landuse", "") in COMMERCIAL_LANDUSE
-        or tags.get("amenity", "") in COMMERCIAL_AMENITIES
-    )
+    """Return True if OSM tags indicate an eligible shop for Market placement."""
+    return tags.get("shop", "") in COMMERCIAL_SHOPS
 
 TERRAIN_YIELDS: dict[str, dict[str, int]] = {
     "forest": EMPTY_YIELDS,
