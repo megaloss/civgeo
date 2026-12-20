@@ -405,7 +405,8 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "This clears all hexes you discovered, your 6h harvests, claimed findings, walked distance, and resets resources to 20 Food / 20 Wood / 10 Stone / 0 Science.",
+                        "This clears all hexes you discovered, 6h harvests, claimed and slotted Relics, walked distance, Era Score (0), personal Home Hut, active personal Market listings, and resets resources to 20 Food / 20 Wood / 10 Stone / 0 Science and 100 Coins.\n\n" +
+                            "Teammates' shares and escrowed Market listings are protected. Faction Granary food is adjusted by your fed share and clamped to capacity (or reset to 100 Food if solo).",
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -415,7 +416,7 @@ fun SettingsScreen(
                             onCheckedChange = { resetStructures = it },
                         )
                         Text(
-                            text = "Also remove co-op structures I built",
+                            text = "Also remove solo co-op structures I built",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }

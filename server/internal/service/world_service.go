@@ -360,7 +360,14 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 
 	// Lock order: factions -> structures -> players -> structure_shares
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM factions WHERE id = $1 FOR UPDATE`, factionID); err != nil {
+	var granaryFood float64
+	var famineStartedAt *time.Time
+	if err := tx.QueryRow(ctx, `
+		SELECT granary_food, famine_started_at
+		FROM factions
+		WHERE id = $1
+		FOR UPDATE
+	`, factionID).Scan(&granaryFood, &famineStartedAt); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("lock faction for reset: %w", err)
 	}
 
@@ -420,6 +427,19 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		return BootstrapResponse{}, fmt.Errorf("clear first discoveries: %w", err)
 	}
 
+	// Capture granary_food_fed across ALL faction structures (including Home Huts) before deletions.
+	var playerGranaryFed, otherGranaryFed int
+	if err := tx.QueryRow(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN ss.player_id = $2 THEN ss.granary_food_fed ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN ss.player_id <> $2 THEN ss.granary_food_fed ELSE 0 END), 0)
+		FROM structure_shares ss
+		JOIN structures st ON st.id = ss.structure_id
+		WHERE st.faction_id = $1
+	`, factionID, playerID).Scan(&playerGranaryFed, &otherGranaryFed); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("sum granary shares for reset: %w", err)
+	}
+
 	// Always remove the resetting player's personal Home Hut.
 	if _, err := tx.Exec(ctx, `DELETE FROM structures WHERE builder_id = $1 AND kind = 'hut'`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete player home hut: %w", err)
@@ -431,12 +451,15 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 			structIDs = append(structIDs, st.ID)
 		}
 	}
+	var surviving []domain.StructureDTO
 	if len(structIDs) > 0 {
 		shareRows, err := tx.Query(ctx, `
-			SELECT structure_id::text, player_id::text, wood, stone, food, granary_food_fed
-			FROM structure_shares
-			WHERE structure_id = ANY($1)
-			FOR UPDATE
+			SELECT ss.structure_id::text, ss.player_id::text, p.username,
+			       ss.wood, ss.stone, ss.food, ss.granary_food_fed, ss.updated_at
+			FROM structure_shares ss
+			JOIN players p ON p.id = ss.player_id
+			WHERE ss.structure_id = ANY($1)
+			FOR UPDATE OF ss
 		`, structIDs)
 		if err != nil {
 			return BootstrapResponse{}, fmt.Errorf("lock structure shares for reset: %w", err)
@@ -445,24 +468,25 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 			playerRes domain.Resources
 			hasPlayer bool
 			otherCnt  int
+			records   []ShareRecord
 		}
 		byStruct := make(map[string]*shareCounts)
 		for shareRows.Next() {
-			var sid, pid string
-			var w, stn, f, gf int
-			if err := shareRows.Scan(&sid, &pid, &w, &stn, &f, &gf); err != nil {
+			var r ShareRecord
+			if err := shareRows.Scan(&r.StructureID, &r.PlayerID, &r.Username, &r.Wood, &r.Stone, &r.Food, &r.GranaryFoodFed, &r.UpdatedAt); err != nil {
 				shareRows.Close()
 				return BootstrapResponse{}, err
 			}
-			sc := byStruct[sid]
+			sc := byStruct[r.StructureID]
 			if sc == nil {
 				sc = &shareCounts{}
-				byStruct[sid] = sc
+				byStruct[r.StructureID] = sc
 			}
-			if pid == playerID {
-				sc.playerRes = domain.Resources{Wood: w, Stone: stn, Food: f}
+			sc.records = append(sc.records, r)
+			if r.PlayerID == playerID {
+				sc.playerRes = domain.Resources{Wood: r.Wood, Stone: r.Stone, Food: r.Food}
 				sc.hasPlayer = true
-			} else if w+stn+f+gf > 0 {
+			} else if r.Wood+r.Stone+r.Food+r.GranaryFoodFed > 0 {
 				sc.otherCnt++
 			}
 		}
@@ -475,15 +499,44 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 			return BootstrapResponse{}, fmt.Errorf("delete player structure shares: %w", err)
 		}
 
-		var surviving []domain.StructureDTO
 		var decayedOutposts []string
 		for i := range factionStructs {
 			st := factionStructs[i]
-			if st.Kind == "hut" && st.BuilderID == playerID {
+			if st.Kind == "hut" {
+				if st.BuilderID != playerID {
+					surviving = append(surviving, st)
+				}
 				continue
 			}
 			sc := byStruct[st.ID]
-			isSoloBlueprint := st.Kind != "hut" && st.BuilderID == playerID && (sc == nil || sc.otherCnt == 0)
+			hasOthers := sc != nil && sc.otherCnt > 0
+
+			// Solo Markets are always removed on reset (after refunding any other players' escrowed listings)
+			// so they cannot regress to an unchartered wood/stone blueprint bypassing the 50-Coin charter.
+			if st.Kind == "market" {
+				if !hasOthers {
+					if err := refundMarketListingsForRemoval(ctx, tx, st.ID, playerID); err != nil {
+						return BootstrapResponse{}, err
+					}
+					if _, err := tx.Exec(ctx, `DELETE FROM structures WHERE id = $1`, st.ID); err != nil {
+						return BootstrapResponse{}, fmt.Errorf("delete solo market on reset: %w", err)
+					}
+					continue
+				}
+				// Shared Market stays active while teammates hold shares/Stewardship; transfer builder_id if needed.
+				if st.BuilderID == playerID {
+					if nextBuilder, ok := PickReplacementBuilder(sc.records, playerID); ok {
+						if _, err := tx.Exec(ctx, `UPDATE structures SET builder_id = $1 WHERE id = $2`, nextBuilder, st.ID); err != nil {
+							return BootstrapResponse{}, fmt.Errorf("transfer shared market builder: %w", err)
+						}
+						st.BuilderID = nextBuilder
+					}
+				}
+				surviving = append(surviving, st)
+				continue
+			}
+
+			isSoloBlueprint := st.BuilderID == playerID && !hasOthers
 			if req.ResetStructures && isSoloBlueprint {
 				if _, err := tx.Exec(ctx, `DELETE FROM structures WHERE id = $1`, st.ID); err != nil {
 					return BootstrapResponse{}, fmt.Errorf("delete unshared player structure: %w", err)
@@ -494,7 +547,16 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 				continue
 			}
 
-			if sc != nil && sc.hasPlayer && st.Kind != "hut" {
+			if hasOthers && st.BuilderID == playerID {
+				if nextBuilder, ok := PickReplacementBuilder(sc.records, playerID); ok {
+					if _, err := tx.Exec(ctx, `UPDATE structures SET builder_id = $1 WHERE id = $2`, nextBuilder, st.ID); err != nil {
+						return BootstrapResponse{}, fmt.Errorf("transfer shared structure builder: %w", err)
+					}
+					st.BuilderID = nextBuilder
+				}
+			}
+
+			if sc != nil && sc.hasPlayer {
 				newProg := domain.Resources{
 					Food:    max(0, st.Progress.Food-sc.playerRes.Food),
 					Wood:    max(0, st.Progress.Wood-sc.playerRes.Wood),
@@ -537,6 +599,61 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 			if err := releaseOrphanedOutpostHexes(ctx, tx, factionID, outpostH3, surviving); err != nil {
 				return BootstrapResponse{}, err
 			}
+		}
+	} else {
+		for _, st := range factionStructs {
+			if st.Kind != "hut" || st.BuilderID != playerID {
+				surviving = append(surviving, st)
+			}
+		}
+	}
+
+	var hasOtherActiveMembers bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM players
+			WHERE faction_id = $1 AND id <> $2 AND home_structure_id IS NOT NULL
+		) OR EXISTS(
+			SELECT 1 FROM structure_shares ss
+			JOIN structures st ON st.id = ss.structure_id
+			WHERE st.faction_id = $1 AND ss.player_id <> $2
+			  AND (ss.wood + ss.stone + ss.food + ss.granary_food_fed) > 0
+		)
+	`, factionID, playerID).Scan(&hasOtherActiveMembers); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("check remaining faction members on reset: %w", err)
+	}
+	for _, st := range surviving {
+		if st.BuilderID != playerID {
+			hasOtherActiveMembers = true
+			break
+		}
+	}
+	_, _, newGranaryCap := ComputeFactionMetrics(surviving)
+	gRes := ComputePostResetGranary(granaryFood, playerGranaryFed, otherGranaryFed, newGranaryCap, hasOtherActiveMembers)
+	switch {
+	case gRes.ClearFamine:
+		if _, err := tx.Exec(ctx, `
+			UPDATE factions
+			SET granary_food = $1, famine_started_at = NULL, last_decay_at = NULL
+			WHERE id = $2
+		`, gRes.GranaryFood, factionID); err != nil {
+			return BootstrapResponse{}, fmt.Errorf("reset faction granary: %w", err)
+		}
+	case gRes.StartFamine && famineStartedAt == nil:
+		if _, err := tx.Exec(ctx, `
+			UPDATE factions
+			SET granary_food = $1, famine_started_at = now()
+			WHERE id = $2
+		`, gRes.GranaryFood, factionID); err != nil {
+			return BootstrapResponse{}, fmt.Errorf("start famine after reset: %w", err)
+		}
+	default:
+		if _, err := tx.Exec(ctx, `
+			UPDATE factions
+			SET granary_food = $1
+			WHERE id = $2
+		`, gRes.GranaryFood, factionID); err != nil {
+			return BootstrapResponse{}, fmt.Errorf("update granary after reset: %w", err)
 		}
 	}
 

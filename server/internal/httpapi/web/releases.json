@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.8.1",
+    "build": 12,
+    "date": "2026-12-20",
+    "title": "Account Reset Safety: Granary, Market Escrow & Shared Stewards",
+    "highlights": [
+      "Account reset now proportionally adjusts shared Faction Granary Food by the resetting player's fed share (including Home Hut feeds) and clamps to surviving capacity, or resets cleanly to 100 Food for solo factions.",
+      "Solo Markets are safely removed after refunding 100% of other players' escrowed listings (preventing charter bypass), while shared Markets stay active.",
+      "Resetting a shared structure's original builder now transfers builder ownership to the top remaining Steward while protecting teammates' shares and progress.",
+      "Updated the in-app Restart Gameplay confirmation dialog to accurately list Coins, Era Score, Relics, Granary adjustments, and teammate protections."
+    ]
+  },
+  {
     "version": "0.8.0",
     "build": 11,
     "date": "2026-12-20",
