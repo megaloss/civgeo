@@ -56,9 +56,13 @@ Public endpoint (`Cache-Control: no-store`) reading `output-metadata.json` along
 
 ---
 
-### Removed public map endpoints
+### Map tiles & place labels (authenticated, server-side fog-masked)
 
-`GET` and `HEAD` requests to `/tiles/{z}/{x}/{y}` and `/tiles/places.geojson` return `404`. There is no public raster terrain, street, town-name, or place-label feed. Map details come only from authenticated bootstrap/location responses and the requester's active-cell set.
+Public `GET` / `HEAD` requests to `/tiles/{z}/{x}/{y}` and `/tiles/places.geojson` remain removed and return `404`.
+
+Authenticated clients fetch fog-masked Minish Cap tiles and active-cell place labels using a session-validated Bearer JWT:
+* **`GET /api/v1/tiles/{z}/{x}/{y}.png`** *(Auth + `tiles` rate limit + session epoch)*: Returns `image/png` with `Cache-Control: private, no-store` and `Vary: Authorization`. Every pixel outside the requesting player's active vision (`72h + shroud buff` personal visits + active connected faction vision) is overwritten server-side with opaque `#D8D2C4` fog (short-circuiting to a solid `#D8D2C4` PNG when zero visible cells intersect the tile).
+* **`GET /api/v1/tiles/places.geojson`** *(Auth + `tiles` rate limit + session epoch)*: Returns `application/geo+json` (`Cache-Control: private, no-store`, `Vary: Authorization`) containing only `Point` features whose H3 resolution-10 cell is currently active for the requester.
 
 ---
 

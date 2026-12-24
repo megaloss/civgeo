@@ -24,6 +24,7 @@ import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.HomeTierInfoDto
 import nl.yurick.civ.data.LocationRequest
 import nl.yurick.civ.data.LocationResponse
+import nl.yurick.civ.data.MapLibreAuth
 import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.PlayerProfile
@@ -168,6 +169,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialState(): GameUiState {
         val stored = sessionStore.load()
+        MapLibreAuth.setCredentials(stored.serverUrl, stored.token)
         return GameUiState(
             serverUrl = stored.serverUrl,
             token = stored.token,
@@ -200,6 +202,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (attempt != authAttempt) return@launch
                 sessionStore.saveAuth(cleanUrl, res.token, res.player.username)
+                MapLibreAuth.setCredentials(cleanUrl, res.token)
                 _state.update {
                     it.copy(
                         serverUrl = cleanUrl,
@@ -227,6 +230,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         ExplorationForegroundService.stop(getApplication())
         alertedFindingIds.clear()
         sessionStore.clearAuth()
+        MapLibreAuth.clear()
         _state.update {
             GameUiState(
                 serverUrl = it.serverUrl,
@@ -782,6 +786,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         ExplorationForegroundService.stop(getApplication())
         sessionStore.saveServerUrl(clean)
         sessionStore.clearAuth()
+        MapLibreAuth.setCredentials(clean, null)
         _state.update {
             GameUiState(
                 serverUrl = clean,
@@ -812,6 +817,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val res = api.changePassword(url, token, currentPass, newPass)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 sessionStore.saveAuth(url, res.token, res.player.username)
+                MapLibreAuth.setCredentials(url, res.token)
                 _state.update {
                     if (_state.value.token != token || _state.value.serverUrl != url) return@update it
                     it.copy(

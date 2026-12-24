@@ -20,6 +20,7 @@ from importer.db import persist_world
 from importer.era import grant_era_rewards
 from importer.hexgen import generate_world_from_features
 from importer.pbf import extract_bbox_pbf, load_pbf_features
+from importer.tiles import generate_tiles_for_region
 
 EXPANSION_LOCK_KEY = 884201
 DEFAULT_POLL_INTERVAL_SECONDS = 30
@@ -95,7 +96,7 @@ def award_expansion_era(cur: psycopg.Cursor[Any], structure_id: str | None, base
     return awarded
 
 
-def process_one_job(database_url: str, pbf_file: Path) -> bool:
+def process_one_job(database_url: str, pbf_file: Path, tiles_dir: Path | None = None) -> bool:
     """Acquire advisory lock, process at most one pending map_expansion_jobs row, and return True if processed."""
     job: dict[str, Any] | None = None
     with psycopg.connect(database_url) as conn:
@@ -174,6 +175,17 @@ def process_one_job(database_url: str, pbf_file: Path) -> bool:
             expand_region_bounds=True,
         )
 
+        if tiles_dir is not None:
+            generate_tiles_for_region(
+                pbf_file=pbf_file,
+                region=sector_region,
+                out_dir=tiles_dir,
+                min_zoom=11,
+                max_zoom=17,
+                workers=2,
+                merge_places=True,
+            )
+
         with psycopg.connect(database_url) as conn:
             recompute_frontier_flags(conn, job["region_slug"])
             with conn.cursor() as cur:
@@ -242,6 +254,8 @@ def main() -> int:
         return 1
 
     pbf_file = Path(os.getenv("PBF_FILE", "/app/cache/zuid-holland-latest.osm.pbf"))
+    tiles_env = os.getenv("TILES_DIR", "/app/tiles").strip()
+    tiles_dir = Path(tiles_env) if tiles_env else None
     poll_seconds = max(5, int(os.getenv("POLL_INTERVAL_SECONDS", str(DEFAULT_POLL_INTERVAL_SECONDS))))
 
     running = True
@@ -254,12 +268,12 @@ def main() -> int:
     signal.signal(signal.SIGINT, _stop)
 
     print(
-        f"[expansion-worker] Polling every {poll_seconds}s (pbf={pbf_file})",
+        f"[expansion-worker] Polling every {poll_seconds}s (pbf={pbf_file}, tiles_dir={tiles_dir})",
         flush=True,
     )
     while running:
         try:
-            did_work = process_one_job(database_url, pbf_file)
+            did_work = process_one_job(database_url, pbf_file, tiles_dir)
             if did_work:
                 continue
         except Exception as exc:

@@ -54,6 +54,6 @@ docker exec civ-expansion-worker-1 python3 -m importer.backfill_commercial --pbf
 
 Polls `map_expansion_jobs` under PostgreSQL advisory lock (`pg_try_advisory_lock`), extracts the adjacent ~2×2 km sector from cached `zuid-holland-latest.osm.pbf`, appends new hexes/findings (`expand_region_bounds=True` via `LEAST`/`GREATEST`), recomputes `hexes.is_frontier`, awards `+50 Era Score` to triggering structure contributors, grants any due Pioneer/Founder rewards in the same transaction, and emits `FrontierExpanded` into `region_events`. Permanent claim marks prevent duplicate rewards after reset.
 
-## Strict-fog map policy
+## Authenticated fog-masked tile policy
 
-The legacy `importer/tiles.py` renderer and baked tile/place outputs are **not served or mounted**. The expansion worker does not generate them. Clients receive only authenticated H3 DTOs: fog hexes contain exactly `h3_index`, `boundary`, and `visibility`; active hexes alone receive terrain and permitted gameplay fields. There are no public place labels. Obsolete renderer code and baked artifacts can be removed in a later cleanup.
+`importer/tiles.py` generates Minish Cap raster tiles (`z11–z17`) and `places.geojson` into `./tiles` (both during manual import and inside `expansion-worker`). **Public `/tiles/*` routes remain removed (`404`).** The Go API mounts `./tiles` read-only and serves `/api/v1/tiles/{z}/{x}/{y}.png` and `/api/v1/tiles/places.geojson` exclusively behind JWT + session-epoch authentication, masking every pixel outside the viewer's active vision to opaque `#D8D2C4` fog and filtering place labels to active cells.

@@ -25,6 +25,7 @@ type Dependencies struct {
 	JWTSecret        string
 	SessionValidator auth.SessionValidator
 	APKFilePath      string
+	TilesDir         string
 	Logger           *slog.Logger
 	healthCheck      func(context.Context) error
 	AuthService      *service.AuthService
@@ -138,6 +139,15 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Use(sessionLimit)
 					r.Post("/account/reset", handleResetProgress(deps.WorldService, deps.Logger))
 				})
+			})
+
+			// Authenticated, server-side fog-masked raster tiles & active-only place labels.
+			r.Group(func(r chi.Router) {
+				r.Use(auth.Middleware(deps.JWTSecret, writeError))
+				r.Use(rateLimitPlayerFamily("tiles", newTokenBucketLimiter(25, 120)))
+				r.Use(auth.SessionMiddleware(deps.SessionValidator, writeError))
+				r.Get("/tiles/places.geojson", handleServeAuthedPlaces(deps.TilesDir, deps.WorldService, deps.Logger))
+				r.Get("/tiles/{z}/{x}/{y}", handleServeAuthedTile(deps.TilesDir, deps.WorldService, deps.Logger))
 			})
 		})
 	})

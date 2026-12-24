@@ -1,13 +1,34 @@
 {
   "version": 8,
-  "name": "CivGeo Strict Fog Local Hexes",
-  "sources": {},
+  "name": "CivGeo Protected Minish Cap Overworld",
+  "sources": {
+    "minish-tiles": {
+      "type": "raster",
+      "tiles": [
+        "__TILE_BASE_URL__/api/v1/tiles/{z}/{x}/{y}.png?v=minish5&r=__TILE_NONCE__"
+      ],
+      "tileSize": 256,
+      "minzoom": 11,
+      "maxzoom": 17
+    }
+  },
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
     {
       "id": "neutral-fog-backdrop",
       "type": "background",
       "paint": {
         "background-color": "#D8D2C4"
+      }
+    },
+    {
+      "id": "minish-base",
+      "type": "raster",
+      "source": "minish-tiles",
+      "paint": {
+        "raster-fade-duration": 150,
+        "raster-saturation": -0.15,
+        "raster-brightness-max": 0.96
       }
     }
   ]

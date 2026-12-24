@@ -33,6 +33,46 @@ func TestRawMapRoutesAreRemoved(t *testing.T) {
 	}
 }
 
+type fixedSessionValidator struct {
+	err error
+}
+
+func (f fixedSessionValidator) ValidateSession(_ context.Context, _ *auth.Claims) error {
+	return f.err
+}
+
+func TestAuthedTileRoutesRequireValidSession(t *testing.T) {
+	const secret = "test_jwt_secret_minimum_32_characters"
+	router := NewRouter(Dependencies{
+		JWTSecret:        secret,
+		SessionValidator: fixedSessionValidator{err: auth.ErrInvalidSession},
+	})
+	token, err := auth.GenerateToken(secret, "00000000-0000-0000-0000-000000000001", "yurick", "f-1", 0)
+	if err != nil {
+		t.Fatalf("GenerateToken: %v", err)
+	}
+	for _, path := range []string{
+		"/api/v1/tiles/15/16784/10786.png",
+		"/api/v1/tiles/places.geojson",
+	} {
+		// Unauthenticated -> 401
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 without token for %s, got %d", path, rec.Code)
+		}
+		// Revoked epoch -> 401
+		req = httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for revoked token on %s, got %d", path, rec.Code)
+		}
+	}
+}
+
 func TestProtectedAccountRoutesRequireAuth(t *testing.T) {
 	router := NewRouter(Dependencies{
 		JWTSecret: "test_jwt_secret_minimum_32_characters",

@@ -30,8 +30,10 @@ services:
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       PORT: "8080"
       APK_FILE_PATH: /app/downloads/app-debug.apk
+      TILES_DIR: /app/tiles
     volumes:
       - ./android/app/build/outputs/apk/debug:/app/downloads:ro
+      - ./tiles:/app/tiles:ro
     ports:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped
@@ -47,6 +49,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
     volumes:
       - ./importer/cache:/app/cache
+      - ./tiles:/app/tiles
 
   expansion-worker:
     build:
@@ -58,9 +61,11 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
       PBF_FILE: /app/cache/zuid-holland-latest.osm.pbf
+      TILES_DIR: /app/tiles
       POLL_INTERVAL_SECONDS: "30"
     volumes:
       - ./importer/cache:/app/cache
+      - ./tiles:/app/tiles
     restart: unless-stopped
 
 volumes:

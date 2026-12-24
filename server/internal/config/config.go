@@ -19,6 +19,7 @@ type Config struct {
 	MaxAccuracyM          float64
 	MaxSpeedMPS           float64
 	APKFilePath           string
+	TilesDir              string
 	BuildRadiusHut        int
 	BuildRadiusFarm       int
 	BuildRadiusMarket     int
@@ -36,6 +37,7 @@ func Load() (Config, error) {
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		Port:        getEnvOrDefault("PORT", "8080"),
 		APKFilePath: os.Getenv("APK_FILE_PATH"),
+		TilesDir:    os.Getenv("TILES_DIR"),
 	}
 	if cfg.DevMode, err = getEnvBool("DEV_MODE", false); err != nil {
 		return Config{}, err

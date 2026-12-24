@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.10.1",
+    "build": 15,
+    "date": "2026-12-25",
+    "title": "Protected Minish Cap Tiles (Auth + Server-Side Fog Masking)",
+    "highlights": [
+      "Restored painted Minish Cap map tiles and town place labels exclusively behind JWT + session-epoch auth at /api/v1/tiles/* (public /tiles/* routes remain 404).",
+      "The server masks every pixel outside your active vision to opaque #D8D2C4 fog and filters place labels to active cells before sending responses (Cache-Control: private, no-store).",
+      "Android attaches your session token only to requests targeting the configured CivGeo API origin and automatically refreshes tiles as fog lifts or returns."
+    ]
+  },
+  {
     "version": "0.10.0",
     "build": 14,
     "date": "2026-12-25",

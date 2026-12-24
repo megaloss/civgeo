@@ -6,11 +6,12 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
 
 ## Architecture
 
-* `CivApp.kt` — Initializes `MapLibre.getInstance(this)`.
+* `CivApp.kt` — Initializes `MapLibre.getInstance(this)` and installs `MapLibreAuth.createOkHttpClient()` so tile/place requests attach JWT auth only to the configured API origin.
 * `MainActivity.kt` — Switches between `AuthScreen`, `WorldMapScreen`, and `SettingsScreen` via `GameViewModel`, configures edge-to-edge light status bar styling, renders an in-app **Update Available** dialog with a one-tap **Download Update** action, and handles foreground/background location & notification permissions.
 * `data/`
   * `ApiModels.kt` — `@Serializable` DTOs matching the Go API JSON contract, including strict active/fog hex data, resources, Market/NPC payloads, Relics, Home upgrades, password change, location recovery, and reset responses. Fog-only responses contain no terrain or center fields.
-  * `CivApiClient.kt` — OkHttp + `kotlinx.serialization` client with structured `ApiException`, authenticated bootstrap/location/game actions, app-version metadata, and APK download. There are no tile or place requests.
+  * `CivApiClient.kt` — OkHttp + `kotlinx.serialization` client with structured `ApiException`, authenticated bootstrap/location/game actions, app-version metadata, and APK download.
+  * `MapLibreAuth.kt` — Origin-scoped OkHttp interceptor attaching the active Bearer JWT only to MapLibre requests targeting the configured CivGeo API base URL (never to third-party glyph CDNs).
   * `SessionStore.kt` — `SharedPreferences` persistence for JWT, username, editable Server URL, and `GameSettings`. It stores no map-detail cache.
 * `location/`
   * `LocationTracker.kt` — Foreground `FusedLocationProviderClient` updates with configurable **High (6s)**, **Balanced (12s)**, and **Saver (25s)** profiles.
@@ -23,20 +24,20 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `MapStateReducer.kt` — Pure cache rules: location replaces whole hex objects; active-to-shrouded transitions purge terrain-dependent findings, structures, claimed relics, nearby players, and selections. Bootstrap replaces the complete hex map.
   * `RelicCatalog.kt` & `RelicModals.kt` — Canonical Relic drawable mapping, claim celebration, Relic Vault, and Relic details.
   * `GameViewModel.kt` — `StateFlow<GameUiState>` managing auth, bootstrap, location sync, faction economy, Home/Relics, placement, foreground/background exploration, claims, structures, Markets, password rotation, and reset. Responses and background events are guarded by captured token/server identity. Login/logout/server changes clear map state and stop tracking.
-  * `WorldMapScreen.kt` — MapLibre `MapView` rendering a neutral local style, active-only hex fills, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. It refreshes bootstrap on resume and every 60 seconds while visible. No raster source/layer, place labels, tile refresh nonce, or remote map-data URL exists.
+  * `WorldMapScreen.kt` — MapLibre `MapView` rendering authenticated, server-side fog-masked Minish Cap raster tiles (`assets/civ_map_style.json` → `/api/v1/tiles/{z}/{x}/{y}.png?v=minish5&r=<nonce>`), active-filtered `places.geojson`, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. Refreshes tiles automatically when the active hex set changes and refreshes bootstrap on resume and every 60 seconds while visible.
   * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
   * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, lifecycle, Home, Relic, and Granary controls.
 
-## Strict-fog map stack (bottom → top)
+## Protected Minish Cap map stack (bottom → top)
 
-1. Neutral fixed background from local `assets/civ_map_style.json`; no sources or remote URLs in the style manifest.
-2. Active-only H3 terrain fills and interactive hex hit areas. Fog-only DTOs have exactly `h3_index`, `boundary`, and `visibility` on the server.
-3. Active-only territory, frontier, harvest, finding, claimed-relic, structure, and nearby-player overlays.
-4. **100%-opaque** fog and shroud polygons built from authenticated H3 boundaries using existing `fog_canvas.png` and `fog_wisps.png`. No translucent shroud reveals cached terrain.
+1. Neutral `#D8D2C4` backdrop + authenticated, server-side fog-masked Minish Cap raster tiles (`GET /api/v1/tiles/{z}/{x}/{y}.png`, `Cache-Control: private, no-store`).
+2. Invisible interactive hex hit areas (`hex-hit-layer`) and active-only territory, frontier, and `places-label` (`GET /api/v1/tiles/places.geojson` filtered to active cells).
+3. Active-only harvest, finding, claimed-relic, structure, and nearby-player overlays.
+4. **100%-opaque** fog and shroud polygons built from authenticated H3 boundaries using existing `fog_canvas.png` and `fog_wisps.png`.
 5. Existing hero tokens, labels, self beacon, compass, HUD, and action sheets.
 
-Old `GET /tiles/{z}/{x}/{y}` and `/tiles/places.geojson` endpoints return `404`. Public streets, terrain images, town names, and exact place coordinates are not client map data. Unknown areas stay neutral fog.
+Public `GET /tiles/{z}/{x}/{y}` and `/tiles/places.geojson` endpoints remain removed (`404`).
 
 ## Building & Running Tests
 

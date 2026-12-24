@@ -54,7 +54,7 @@ Each hex is assigned one terrain type based on the dominant intersecting OpenStr
 ## 4. Exploration, Vision, Fog of War & Compass
 
 ### Fog of War & 3-State Visibility
-The Android client renders a neutral backdrop plus **100% opaque** painted acrylic cloud/canvas Fog-of-War polygons. There are no public raster tiles, street/terrain images, town-place GeoJSON, or place labels. Authenticated hex responses are the only map-detail source:
+The Android client renders **authenticated, server-side fog-masked Minish Cap raster tiles** over a neutral `#D8D2C4` backdrop, plus **100% opaque** painted acrylic cloud/canvas Fog-of-War polygons. Public `/tiles/*` routes remain removed (`404`). Only authenticated `GET /api/v1/tiles/{z}/{x}/{y}.png` and `GET /api/v1/tiles/places.geojson` (`Cache-Control: private, no-store`, session-validated JWT) return map imagery and place labels, masked server-side to the requesting player's active vision (`72h + shroud buff` personal visits + active connected faction vision). Every pixel outside active hexes is overwritten on the server with opaque neutral fog `#D8D2C4`:
 * **Unexplored / fog-only (`shrouded`)**: The server serializes exactly `h3_index`, `boundary`, and `visibility`. It never serializes terrain type/color, center, region/parent identifiers, yields, nodes, ownership/discovery, harvest, territory/commercial flags, findings, structures, or other-player details. The client renders only the boundary and opaque fog artwork; blank or translucent terrain is never a fallback.
 * **Active Vision (`active`)**: Hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by an **active** connected faction structure within its `vision_radius`. Only these hexes may include terrain type/color, center, and permitted gameplay fields. Every accepted movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
 * **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit and outside active connected faction vision, a formerly active hex returns to the same three-field fog-only DTO. All findings, structures, contributor details, territory zones/boundaries, claimed map relics, live players, and H3-bearing region events inside it are hidden by the **server**. Client filters are defense-in-depth, not the security boundary. Events without an H3 are visible only to their actor. Faction-economy totals remain documented faction-wide aggregates.
@@ -297,12 +297,13 @@ The current rules remain: explored hexes shroud after **72 hours** without visio
 
 ## 10. Map Visual Language (Android UI)
 
-The Android client renders a **neutral fixed background plus authenticated H3 polygons**. There are no public raster tiles, street/terrain images, town-place GeoJSON, remote map-data URLs, or place labels. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required for this playable.
+The Android client renders **authenticated, server-side fog-masked Minish Cap PNG raster tiles** (`GET /api/v1/tiles/{z}/{x}/{y}.png`) and active-filtered place labels (`GET /api/v1/tiles/places.geojson`) over a neutral `#D8D2C4` backdrop. Public `/tiles/*` routes stay removed (`404`). Every non-active pixel is overwritten server-side with opaque `#D8D2C4` fog before transmission. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required.
 
 | Map Layer | Visual Color / Style | Meaning |
 | :--- | :--- | :--- |
-| **Neutral backdrop** | Fixed `CanvasPrimed` / muted neutral canvas | Unknown area only; never derived from region bounds or hidden terrain |
-| **Active hex fills** | Server-supplied terrain color, only when `visibility == "active"` | Explored terrain; fog-only DTOs cannot supply terrain or center data |
+| **Neutral backdrop** | Fixed `CanvasPrimed` / `#D8D2C4` neutral canvas | Unknown area only; never derived from region bounds or hidden terrain |
+| **Minish Cap base tiles (`minish-base`)** | Authenticated `z=11..17` PNGs (`raster-saturation: -0.15`, `raster-brightness-max: 0.96`), server-masked to `#D8D2C4` outside active hexes | Explored Minish Cap roads, canals, houses, greenery & landmarks strictly inside active vision |
+| **Place labels (`places-label`)** | Authenticated `places.geojson` filtered to active H3 cells | Visible town/neighborhood labels rendered below opaque fog |
 | **Fog and shroud** | Authenticated H3 boundaries with `fog_canvas` and `fog_wisps` at **100% opacity** | Unexplored and expired hexes hide every underlying detail; translucency never reveals old data |
 | **Harvest overlays** | Existing `res_*` sprites and parchment pedestals | Fixed nodes on active hexes only, hidden during cooldown |
 | **In-Range / Current Hex Outline** | Dark `#4A3E2D` casing beneath `#FFE066` / `#FFB300` gold lines | Server-authorized interaction ring and occupied hex |

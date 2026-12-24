@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,8 +86,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import nl.yurick.civ.BuildConfig
 import nl.yurick.civ.R
 import nl.yurick.civ.data.LatLngDto
+import nl.yurick.civ.data.MapLibreAuth
 import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.location.CompassTracker
 import nl.yurick.civ.location.ExplorationForegroundService
@@ -128,8 +131,16 @@ import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textOptional
+import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import java.net.URI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -140,6 +151,7 @@ private const val SRC_TERRITORY_PREVIEW = "civ-territory-preview-src"
 private const val SRC_MARKET_VALID = "civ-market-valid-src"
 private const val SRC_HOME_PLACE_RING = "civ-home-place-ring-src"
 private const val SRC_RELOCATE_RING = "civ-relocate-ring-src"
+private const val SRC_PLACES = "civ-places-src"
 private const val SRC_RESOURCES = "civ-resources-src"
 private const val SRC_SHROUD = "civ-shroud-src"
 private const val SRC_FOG = "civ-fog-src"
@@ -326,6 +338,39 @@ fun WorldMapScreen(
         }
     }
 
+    val activeCellsKey = remember(state.hexesById) {
+        state.hexesById.values
+            .asSequence()
+            .filter { it.isActive }
+            .map { it.h3Index }
+            .sorted()
+            .joinToString(",")
+    }
+    var tileRefreshNonce by remember { mutableIntStateOf(0) }
+    var lastActiveCellsKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.serverUrl, state.token) {
+        MapLibreAuth.setCredentials(state.serverUrl, state.token)
+    }
+    LaunchedEffect(activeCellsKey) {
+        if (lastActiveCellsKey != null && lastActiveCellsKey != activeCellsKey) {
+            tileRefreshNonce++
+        }
+        lastActiveCellsKey = activeCellsKey
+    }
+    LaunchedEffect(mapRef, tileRefreshNonce, state.serverUrl, state.token) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (tileRefreshNonce <= 0) return@LaunchedEffect
+        val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
+        MapLibreAuth.setCredentials(tileBase, latestState.token)
+        val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
+            .replace("__TILE_BASE_URL__", tileBase)
+            .replace("__TILE_NONCE__", tileRefreshNonce.toString())
+        map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
+            initLayers(context, style, latestState, tileBase, tileRefreshNonce)
+            mapStyleReady = style
+        }
+    }
+
     LaunchedEffect(
         mapStyleReady,
         state.inRangeH3,
@@ -440,9 +485,13 @@ fun WorldMapScreen(
                         }
                     }
 
+                    val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
+                    MapLibreAuth.setCredentials(tileBase, latestState.token)
                     val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
+                        .replace("__TILE_BASE_URL__", tileBase)
+                        .replace("__TILE_NONCE__", tileRefreshNonce.toString())
                     map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
-                        initLayers(context, style, latestState)
+                        initLayers(context, style, latestState, tileBase, tileRefreshNonce)
                         mapStyleReady = style
                     }
 
@@ -1260,7 +1309,7 @@ private fun createPlayerHeadingBitmap(): Bitmap {
     return bmp
 }
 
-private fun initLayers(context: Context, style: Style, state: GameUiState) {
+private fun initLayers(context: Context, style: Style, state: GameUiState, tileBaseUrl: String, tileNonce: Int) {
     style.addImage(IMG_HEADING, createPlayerHeadingBitmap())
     style.addImage(IMG_FOG_PATTERN, decodeSprite(context, R.drawable.fog_canvas, DisplayMetrics.DENSITY_MEDIUM))
     style.addImage(IMG_FOG_WISPS, decodeSprite(context, R.drawable.fog_wisps, DisplayMetrics.DENSITY_MEDIUM))
@@ -1297,6 +1346,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState) {
     val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center } }
     style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3)))
     style.addSource(GeoJsonSource(SRC_RELOCATE_RING, GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null)))
+    style.addSource(GeoJsonSource(SRC_PLACES, URI("$tileBaseUrl/api/v1/tiles/places.geojson?r=$tileNonce")))
     style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now)))
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.hexesById.values)))
@@ -1307,13 +1357,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState) {
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg)))
 
-    // Active hexes alone receive server-authorized terrain color and hit testing.
-    style.addLayer(
-        FillLayer("hex-terrain-fill", SRC_HEXES).withProperties(
-            fillColor(Expression.get("fill_color")),
-            fillOpacity(Expression.get("fill_opacity")),
-        ),
-    )
+    // Invisible hex hit-test layer over authenticated server-masked Minish Cap raster tiles.
     style.addLayer(
         FillLayer("hex-hit-layer", SRC_HEXES).withProperties(
             fillColor("#6EC64A"),
@@ -1470,6 +1514,24 @@ private fun initLayers(context: Context, style: Style, state: GameUiState) {
                 lineColor("#FFB300"),
                 lineWidth(3.6f),
             ),
+    )
+    style.addLayer(
+        SymbolLayer("places-label", SRC_PLACES).withProperties(
+            textField(Expression.get("name")),
+            textFont(arrayOf("Noto Sans Bold")),
+            textSize(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(11.0, 12.0f),
+                    Expression.stop(14.5, 16.0f),
+                ),
+            ),
+            textColor("#3A2614"),
+            textHaloColor("#FFF8DC"),
+            textHaloWidth(2.0f),
+            textOptional(true),
+        ),
     )
     style.addLayer(
         CircleLayer("resource-nodes-pedestal", SRC_RESOURCES).apply {
