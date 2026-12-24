@@ -165,6 +165,77 @@ func TestTerritoryBoundaryRequiresEveryCoveredCellVisible(t *testing.T) {
 	}
 }
 
+func TestFilterVisibleTerritoryPreservesHomeConnectedWhenBuildDiskExceedsVision(t *testing.T) {
+	homeCell, err := geo.LatLngToCell(52.0185, 4.4325)
+	if err != nil {
+		t.Fatal(err)
+	}
+	towerDisk, err := geo.GridDisk(homeCell, 2)
+	if err != nil || len(towerDisk) < 2 {
+		t.Fatalf("tower disk: %v, %v", towerDisk, err)
+	}
+	towerCell := towerDisk[len(towerDisk)-1]
+	homeID := "home-lv4"
+	towerID := "watchtower-1"
+	orphanID := "watchtower-orphan"
+
+	territory := domain.TerritoryDTO{
+		HasHome:         true,
+		HomeStructureID: &homeID,
+		Zones: []domain.TerritoryZoneDTO{
+			{StructureID: homeID, CenterH3: homeCell, BuildRadius: 12, Connected: true, Status: "active"},
+			{StructureID: towerID, CenterH3: towerCell, BuildRadius: 8, Connected: true, Status: "active"},
+			{StructureID: orphanID, CenterH3: towerCell, BuildRadius: 8, Connected: false, Status: "active"},
+		},
+		BoundaryGeoJSON: json.RawMessage(`{"type":"Polygon"}`),
+	}
+	structures := []domain.StructureDTO{
+		{ID: homeID, H3Index: homeCell, Connected: true},
+		{ID: towerID, H3Index: towerCell, Connected: true},
+		{ID: orphanID, H3Index: towerCell, Connected: false},
+	}
+
+	// Only the center and tower cells are visible; outer build-radius hexes (k=6..12) are fogged.
+	visible := map[string]struct{}{
+		homeCell:  {},
+		towerCell: {},
+	}
+	filteredStructures, filtered := filterVisibleTerritory(structures, territory, visible)
+	if !filtered.HasHome {
+		t.Fatal("expected HasHome = true when Home Hut cell is visible")
+	}
+	if len(filtered.Zones) != 0 || filtered.BoundaryGeoJSON != nil {
+		t.Fatalf("expected fail-closed zones/boundary when build disk exceeds vision, got zones=%d boundary=%s", len(filtered.Zones), string(filtered.BoundaryGeoJSON))
+	}
+	byID := make(map[string]domain.StructureDTO, len(filteredStructures))
+	for _, st := range filteredStructures {
+		byID[st.ID] = st
+	}
+	if !byID[homeID].Connected {
+		t.Fatal("Home Hut was falsely marked orphaned when outer build disk was fogged")
+	}
+	if !byID[towerID].Connected {
+		t.Fatal("connected Watchtower was falsely marked orphaned when outer build disk was fogged")
+	}
+	if byID[orphanID].Connected {
+		t.Fatal("genuinely orphaned Watchtower became connected")
+	}
+
+	// When Home Hut itself is fogged, connectivity must be hidden on visible structures.
+	visibleWithoutHome := map[string]struct{}{
+		towerCell: {},
+	}
+	filteredNoHome, territoryNoHome := filterVisibleTerritory(structures, territory, visibleWithoutHome)
+	if territoryNoHome.HasHome {
+		t.Fatal("expected HasHome = false when Home Hut is fogged")
+	}
+	for _, st := range filteredNoHome {
+		if st.Connected {
+			t.Fatalf("visible structure %s leaked connected=true while Home Hut is fogged", st.ID)
+		}
+	}
+}
+
 func TestStrictFogPostgresRejectedReportReturnsNoWorldDeltas(t *testing.T) {
 	pool := eraIntegrationPool(t)
 	ctx := context.Background()

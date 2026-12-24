@@ -244,3 +244,119 @@ func TestStaleVerifiedLocationPostgresKeepsCoveredRemoteLogistics(t *testing.T) 
 		t.Fatalf("Remote Logistics contribution = %+v, want 1 wood", response.Applied)
 	}
 }
+
+func TestLocationPostgresStationaryHomeBaselineVerifiesWithoutRewards(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-stationary-baseline", 100)
+	const lat = 52.0915
+	const lon = 4.5125
+	homeCell := insertEraLocationHex(t, ctx, pool, "security-stationary-baseline-test", lat, lon, `{"food":0,"wood":5,"stone":0,"science":0}`, "tree_oak")
+	// Post-migration/recovery baseline at the player's own active Home Hut:
+	// raw GPS set, verified location NULL, no revalidation flag.
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		SELECT $1, faction_id, $2, 'hut', 'active', '{"food":0,"wood":15,"stone":5,"science":0}', '{"food":0,"wood":15,"stone":5,"science":0}', 5, 8, 1, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, homeCell, playerID).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET home_structure_id = $3,
+		       last_reported_h3 = $2, last_reported_lat = $4,
+		       last_reported_lon = $5, last_reported_at = now() - interval '10 seconds',
+		       last_h3 = NULL, last_lat = NULL, last_lon = NULL,
+		       verified_location_at = NULL, last_location_at = NULL,
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, homeCell, homeID, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+
+	// Coarse fix (> 50m) must NOT verify the stationary baseline.
+	coarse, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: lat + 0.00002, Lon: lon, AccuracyM: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coarse.CurrentH3 != "" || coarse.Player.LastH3 != nil || coarse.MovementAccepted || coarse.DistanceGainedM != 0 {
+		t.Fatalf("coarse stationary fix unexpectedly verified baseline: %+v", coarse)
+	}
+
+	// Accurate fix (< 15m, <= 30s, accuracy <= 50m) verifies the pinned baseline without rewards.
+	resp, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: lat + 0.00002, Lon: lon, AccuracyM: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MovementAccepted || resp.DistanceGainedM != 0 || len(resp.NewlyDiscoveredH3) != 0 || len(resp.Hexes) != 0 || resp.Player.EraScore != 100 {
+		t.Fatalf("stationary baseline verification granted movement rewards: %+v", resp)
+	}
+	if resp.CurrentH3 != homeCell || resp.Player.LastH3 == nil || *resp.Player.LastH3 != homeCell {
+		t.Fatalf("stationary baseline did not return verified home cell: %+v", resp)
+	}
+	if len(resp.InRangeH3) == 0 {
+		t.Fatal("stationary baseline verification returned empty InRangeH3")
+	}
+
+	var dbH3 *string
+	var dbLat, dbLon *float64
+	var dbVerifiedAt *time.Time
+	if err := pool.QueryRow(ctx, `
+		SELECT last_h3, last_lat, last_lon, verified_location_at
+		FROM players WHERE id = $1
+	`, playerID).Scan(&dbH3, &dbLat, &dbLon, &dbVerifiedAt); err != nil {
+		t.Fatal(err)
+	}
+	if dbH3 == nil || *dbH3 != homeCell || dbLat == nil || *dbLat != lat || dbLon == nil || *dbLon != lon || dbVerifiedAt == nil {
+		t.Fatalf("stationary baseline DB state wrong: h3=%v lat=%v lon=%v verified_at=%v", dbH3, dbLat, dbLon, dbVerifiedAt)
+	}
+}
+
+func TestLocationPostgresStationaryVerifiedAnchorRefreshesFreshness(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-stationary-refresh", 100)
+	const lat = 52.0955
+	const lon = 4.5165
+	homeCell := insertEraLocationHex(t, ctx, pool, "security-stationary-refresh-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	initialVerifiedAt := time.Now().UTC().Add(-10 * time.Second).Truncate(time.Microsecond)
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
+		       last_reported_lon = $4, last_reported_at = $5,
+		       last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = $5, last_location_at = $5,
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, homeCell, lat, lon, initialVerifiedAt); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	resp, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: lat + 0.00003, Lon: lon, AccuracyM: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MovementAccepted || resp.DistanceGainedM != 0 || len(resp.NewlyDiscoveredH3) != 0 || len(resp.Hexes) != 0 {
+		t.Fatalf("stationary refresh granted movement rewards: %+v", resp)
+	}
+	if resp.CurrentH3 != homeCell || resp.Player.LastH3 == nil || *resp.Player.LastH3 != homeCell || resp.Player.LastLat == nil || *resp.Player.LastLat != lat || resp.Player.LastLon == nil || *resp.Player.LastLon != lon {
+		t.Fatalf("stationary refresh drifted anchor: %+v", resp)
+	}
+
+	var refreshedAt *time.Time
+	var dbLat, dbLon float64
+	if err := pool.QueryRow(ctx, `
+		SELECT verified_location_at, last_lat, last_lon FROM players WHERE id = $1
+	`, playerID).Scan(&refreshedAt, &dbLat, &dbLon); err != nil {
+		t.Fatal(err)
+	}
+	if refreshedAt == nil || !refreshedAt.After(initialVerifiedAt) {
+		t.Fatalf("verified_location_at did not advance: before=%v after=%v", initialVerifiedAt, refreshedAt)
+	}
+	if dbLat != lat || dbLon != lon {
+		t.Fatalf("stationary refresh drifted DB coordinates: got (%v, %v), want (%v, %v)", dbLat, dbLon, lat, lon)
+	}
+}

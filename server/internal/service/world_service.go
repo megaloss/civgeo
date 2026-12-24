@@ -830,6 +830,29 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		}
 		movement.accepted = false
 	}
+	// Stationary confirmation: an accurate fix within 15m and <=30s of an
+	// unflagged anchor proves presence without moving it or granting rewards.
+	// For unverified players, this is restricted to their own active Home Hut
+	// (k <= 1) so onboarding players still require real walking outdoors.
+	if !revalidationRequired && !movement.accepted && !movement.rebaseline &&
+		req.AccuracyM <= 50 && movement.distanceM < 15 {
+		if hasVerifiedAnchor {
+			revalidated = true
+		} else if hasReportBaseline {
+			var homeH3 string
+			if err := tx.QueryRow(ctx, `
+				SELECT s.h3_index
+				FROM players p
+				JOIN structures s ON s.id = p.home_structure_id
+				WHERE p.id = $1 AND s.kind = 'hut' AND s.status = 'active'
+			`, playerID).Scan(&homeH3); err == nil && homeH3 != "" {
+				if d, dErr := geo.GridDistance(*prevH3, homeH3); dErr == nil && d <= 1 {
+					verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
+					revalidated = true
+				}
+			}
+		}
+	}
 	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
 	if err != nil {
 		return LocationResponse{}, err
@@ -854,10 +877,6 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 
 	// Unaccepted reports cannot reveal new tiles, findings, structures, players,
 	// or events. Existing verified state remains safe to return.
-	previousVerifiedH3 := ""
-	if verifiedH3 != nil {
-		previousVerifiedH3 = *verifiedH3
-	}
 	responseH3 := ""
 	responseInRange := []string{}
 	responseStructureCells := []string{}
@@ -869,10 +888,10 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		responseStructureCells = structureCells
 		responseParentDisk = parentDisk
 		responseVisibleCells = visibleCells
-	} else if previousVerifiedH3 != "" && (revalidated || verifiedLocationFreshAt(verifiedAt, revalidationRequired, now)) {
+	} else if verifiedH3 != nil && *verifiedH3 != "" && (revalidated || verifiedLocationFreshAt(verifiedAt, revalidationRequired, now)) {
 		// A reward-free nearby report proves presence at the old anchor; it does
 		// not move that anchor or authorize a new interaction disk.
-		responseH3 = previousVerifiedH3
+		responseH3 = *verifiedH3
 		responseInRange, err = geo.GridDisk(responseH3, s.cfg.InteractionRadius)
 		if err != nil {
 			return LocationResponse{}, fmt.Errorf("verified interaction disk: %w", err)

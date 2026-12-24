@@ -189,8 +189,10 @@ func filterVisibleTerritory(
 	}
 
 	originalZoneCount := len(territory.Zones)
+	rawConnected := make(map[string]bool, originalZoneCount)
 	zones := make([]domain.TerritoryZoneDTO, 0, originalZoneCount)
 	for _, zone := range territory.Zones {
+		rawConnected[zone.StructureID] = zone.Connected
 		if _, ok := visibleIDs[zone.StructureID]; !ok {
 			continue
 		}
@@ -215,12 +217,10 @@ func filterVisibleTerritory(
 		}
 	}
 	for i := range filtered {
-		filtered[i].Connected = false
-		for _, zone := range territory.Zones {
-			if zone.StructureID == filtered[i].ID {
-				filtered[i].Connected = zone.Connected
-				break
-			}
+		if !territory.HasHome {
+			filtered[i].Connected = false
+		} else if conn, ok := rawConnected[filtered[i].ID]; ok {
+			filtered[i].Connected = conn
 		}
 		filtered[i].InTerritory = visibleTerritoryContainsHex(territory, filtered[i].H3Index)
 	}
