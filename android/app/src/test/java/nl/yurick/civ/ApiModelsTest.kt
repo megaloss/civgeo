@@ -615,4 +615,49 @@ class ApiModelsTest {
         val loc = json.decodeFromString<LocationResponse>(locRaw)
         assertEquals(listOf("h-1", "h-2"), loc.homePlaceH3)
     }
+
+    @Test
+    fun decodesSocialHubAndWanderingSpawns() {
+        val hubRaw = """
+            {
+              "streak": {"days": 3, "bonus_pct": 20, "active_today": true, "grace_used_week": false, "last_active_day": "2026-12-25"},
+              "contracts": [{
+                "id": "c-1",
+                "slot": 1,
+                "kind": "walk_meters",
+                "title": "Walk 1,000m Outdoors",
+                "target": 1000,
+                "progress": 1000,
+                "reward_resources": {"wood": 5},
+                "reward_coins": 10,
+                "reward_era": 5,
+                "completed": true,
+                "claimed": false
+              }],
+              "weekly_project": {
+                "id": "wp-1",
+                "week_key": "2026-W52",
+                "title": "Canal Lock Restoration",
+                "description": "Reinforce the sluices",
+                "target_wood": 200,
+                "target_stone": 120,
+                "target_food": 150,
+                "target_walk_m": 10000,
+                "progress_wood": 40,
+                "harvest_buff_active": true
+              },
+              "chronicle": [{"seq": 9, "event_type": "WanderingClaimed", "summary": "alice met Stranded Merchant Cart"}],
+              "leaderboards": {
+                "era_score": [{"rank": 1, "player_id": "p-1", "username": "alice", "value": 120.0, "is_me": true}]
+              }
+            }
+        """.trimIndent()
+        val hub = json.decodeFromString<nl.yurick.civ.data.SocialHubResponse>(hubRaw)
+        assertEquals(3, hub.streak.days)
+        assertEquals(20, hub.streak.bonusPct)
+        assertTrue(hub.contracts.first().completed)
+        assertTrue(hub.weeklyProject.harvestBuffActive)
+        assertEquals("alice met Stranded Merchant Cart", hub.chronicle.first().summary)
+        assertEquals("alice", hub.leaderboards.eraScore.first().username)
+    }
 }

@@ -293,6 +293,22 @@ Crossing a threshold grants every newly reached reward exactly once, including w
 ### Away Rules (Unchanged)
 The current rules remain: explored hexes shroud after **72 hours** without vision coverage; Famine keeps its **48-hour grace** before structure decay; and the daily sweep applies **50% share regression after 30 days inactivity**. This iteration only clarifies existing warning/help copy; it does not change durations, grace, decay, or share calculations.
 
+### Daily Pull, Streaks & Co-Op Engagement (Iteration 8)
+To keep familiar neighborhoods fresh between major expansions (tuned for ~10 co-op testers):
+
+* **Timed Wandering Spawns (`wandering_spawns`)**: Up to **3 active spawns** rotate across non-water, non-occupied hexes (preferring discovered hexes so players actually encounter them) with a **5-hour TTL**. Types:
+  * **Stranded Merchant Cart (`merchant_cart`)**: `+15 Coins, +5 Food, +5 Era`.
+  * **Storm Driftwood (`storm_driftwood`)**: `+18 Wood, +10 Stone, +5 Era`.
+  * **Wandering Scholar (`wandering_scholar`)**: `+8 Science, +6 Coins, +6 Era`.
+  * Per-player claimable within **`k <= 1`** on an **active-visible** cell with a fresh verified location (`POST /api/v1/wandering/{id}/claim`). Shown on the map only when active for the viewer (strict-fog safe).
+* **Daily Contracts (`daily_contracts`)**: **3 deterministic mini-goals per UTC day**:
+  1. Walk **`1,000 m`** (`walk_meters`) → `+10 Coins, +5 Wood, +5 Era`.
+  2. Harvest **`2` resource nodes** (`harvest_nodes`) → `+10 Coins, +6 Food, +5 Era`.
+  3. Rotating 3rd goal (`deposit_food` `15`, `claim_wandering` `1`, or `contribute_structure` `1`) → `+12 Coins, +4 Science, +8 Era`.
+* **Walk Streaks**: Credited daily walking increments `streak_days` (`+10%` yield bonus per consecutive day, capped at **`+50%`** on fixed node harvests & Supply Cart rewards). **1 free rain-day grace per ISO week** lets players miss a single day without resetting their streak.
+* **Weekly Faction Projects (`faction_weekly_projects`)**: One shared 7-day co-op goal per ISO week (`200 Wood, 120 Stone, 150 Food, 10,000 m walked`). Walking contributes automatically; players with a Home Hut can deposit resources directly (`POST /api/v1/faction/project/contribute`). Completion unlocks a **7-day `+25%` Faction Harvest Buff** and pays **`+25 Coins, +30 Era Score`** to every contributor once.
+* **Town Chronicle & Faction Leaderboards (`GET /api/v1/social/hub`)**: A 4-tab Hub drawer (**Daily**, **Co-op**, **Chronicle**, **Ranks**) surfacing a readable, strict-fog-safe live event feed and 4 friendly rankings (*Era Score*, *Walked km*, *Relics Collected*, *Structures Stewards*).
+
 ---
 
 ## 10. Map Visual Language (Android UI)

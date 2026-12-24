@@ -1,0 +1,289 @@
+package nl.yurick.civ.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import nl.yurick.civ.data.LeaderboardEntryDto
+import nl.yurick.civ.data.PlayerProfile
+import nl.yurick.civ.data.SocialHubResponse
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SocialHubSheet(
+    hub: SocialHubResponse?,
+    player: PlayerProfile?,
+    isLoading: Boolean,
+    error: String?,
+    isBusy: Boolean,
+    onRefresh: () -> Unit,
+    onClaimContract: (String) -> Unit,
+    onContributeProject: (wood: Int, stone: Int, food: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var tabIndex by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Daily", "Co-op", "Feed", "Ranks")
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Town Hub", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onRefresh, enabled = !isLoading) { Text("Refresh") }
+            }
+
+            TabRow(selectedTabIndex = tabIndex) {
+                tabs.forEachIndexed { idx, label ->
+                    Tab(
+                        selected = tabIndex == idx,
+                        onClick = { tabIndex = idx },
+                        text = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+
+            if (isLoading && hub == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) { CircularProgressIndicator() }
+            } else if (error != null && hub == null) {
+                Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            } else if (hub != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (tabIndex) {
+                        0 -> DailyTab(hub, isBusy, onClaimContract)
+                        1 -> CoopProjectTab(hub, player, isBusy, onContributeProject)
+                        2 -> ChronicleTab(hub)
+                        else -> LeaderboardsTab(hub)
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyTab(
+    hub: SocialHubResponse,
+    isBusy: Boolean,
+    onClaimContract: (String) -> Unit,
+) {
+    val s = hub.streak
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Walk Streak: ${s.days} day${if (s.days == 1) "" else "s"} (+${s.bonusPct}% Yield)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = when {
+                    s.activeToday -> "Walked today! Keep going (+10%/day up to +50%)."
+                    s.graceUsedWeek -> "Walk today to keep your streak (weekly rain-day grace used)."
+                    else -> "Walk today to extend your streak (1 free rain-day grace/week)."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+
+    Text("Daily Contracts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    for (c in hub.contracts) {
+        val frac = (c.progress.toFloat() / c.target.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(c.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("${c.progress}/${c.target}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+                LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                val parts = buildList {
+                    if (c.rewardCoins > 0) add("${c.rewardCoins}c")
+                    if (c.rewardEra > 0) add("${c.rewardEra} Era")
+                    if (c.rewardResources.food > 0) add("${c.rewardResources.food}F")
+                    if (c.rewardResources.wood > 0) add("${c.rewardResources.wood}W")
+                    if (c.rewardResources.stone > 0) add("${c.rewardResources.stone}S")
+                    if (c.rewardResources.science > 0) add("${c.rewardResources.science} Sci")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Reward: ${parts.joinToString(" • ")}", style = MaterialTheme.typography.labelSmall)
+                    when {
+                        c.claimed -> Text("Claimed", style = MaterialTheme.typography.labelMedium, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                        c.completed -> Button(onClick = { onClaimContract(c.id) }, enabled = !isBusy) { Text("Claim") }
+                        else -> Text("In progress", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoopProjectTab(
+    hub: SocialHubResponse,
+    player: PlayerProfile?,
+    isBusy: Boolean,
+    onContributeProject: (wood: Int, stone: Int, food: Int) -> Unit,
+) {
+    val wp = hub.weeklyProject
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${wp.weekKey} • ${wp.title}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(wp.description, style = MaterialTheme.typography.bodySmall)
+            if (wp.harvestBuffActive) {
+                Text(
+                    "Active Faction Buff: +25% Harvest Yields!",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF2E7D32),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            ProjectBar("Wood", wp.progressWood, wp.targetWood, "You: ${wp.myWood}")
+            ProjectBar("Stone", wp.progressStone, wp.targetStone, "You: ${wp.myStone}")
+            ProjectBar("Food", wp.progressFood, wp.targetFood, "You: ${wp.myFood}")
+            ProjectBar("Walk (m)", wp.progressWalkM, wp.targetWalkM, "You: ${wp.myWalkM}m")
+        }
+    }
+
+    if (wp.status != "completed" && player != null) {
+        val remW = (wp.targetWood - wp.progressWood).coerceAtLeast(0)
+        val remS = (wp.targetStone - wp.progressStone).coerceAtLeast(0)
+        val remF = (wp.targetFood - wp.progressFood).coerceAtLeast(0)
+        Text("Contribute Resources", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { onContributeProject(15, 0, 0) },
+                enabled = !isBusy && remW > 0 && player.resources.wood > 0,
+                modifier = Modifier.weight(1f),
+            ) { Text("+15W") }
+            OutlinedButton(
+                onClick = { onContributeProject(0, 15, 0) },
+                enabled = !isBusy && remS > 0 && player.resources.stone > 0,
+                modifier = Modifier.weight(1f),
+            ) { Text("+15S") }
+            OutlinedButton(
+                onClick = { onContributeProject(0, 0, 15) },
+                enabled = !isBusy && remF > 0 && player.resources.food > 0,
+                modifier = Modifier.weight(1f),
+            ) { Text("+15F") }
+        }
+        Text(
+            "Completion pays +25 Coins & +30 Era Score to every contributor and unlocks +25% harvests for 7 days.",
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun ProjectBar(label: String, progress: Int, target: Int, note: String) {
+    val frac = (progress.toFloat() / target.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("$label: $progress / $target", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            Text(note, style = MaterialTheme.typography.labelSmall)
+        }
+        LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ChronicleTab(hub: SocialHubResponse) {
+    if (hub.chronicle.isEmpty()) {
+        Text("No recent Town Chronicle events in your visible area yet.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    for (entry in hub.chronicle) {
+        Text(entry.summary, style = MaterialTheme.typography.bodyMedium)
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun LeaderboardsTab(hub: SocialHubResponse) {
+    val lb = hub.leaderboards
+    LeaderboardSection("Era Score", lb.eraScore, "")
+    LeaderboardSection("Walked Distance", lb.walkedKm, " km")
+    LeaderboardSection("Relics Collected", lb.relicCount, "")
+    LeaderboardSection("Active Stewards", lb.stewardStructures, "")
+}
+
+@Composable
+private fun LeaderboardSection(title: String, rows: List<LeaderboardEntryDto>, suffix: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    for (r in rows) {
+        val valueStr = if (suffix == " km") String.format("%.2f%s", r.value, suffix) else "${r.value.toInt()}$suffix"
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "#${r.rank} ${r.username}${if (r.isMe) " (you)" else ""}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (r.isMe) FontWeight.Bold else FontWeight.Normal,
+                color = if (r.isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(valueStr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    HorizontalDivider()
+}

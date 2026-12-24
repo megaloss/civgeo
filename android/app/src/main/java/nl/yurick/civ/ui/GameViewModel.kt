@@ -39,6 +39,7 @@ import nl.yurick.civ.location.ExplorationForegroundService
 
 sealed interface SelectedSheet {
     data class Finding(val finding: FindingDto) : SelectedSheet
+    data class Wandering(val spawn: nl.yurick.civ.data.WanderingSpawnDto) : SelectedSheet
     data class Structure(val structure: StructureDto) : SelectedSheet
     data class Hex(val hex: HexDto) : SelectedSheet
 }
@@ -55,6 +56,10 @@ data class GameUiState(
     val relocatingStructureId: String? = null,
     val hexesById: Map<String, HexDto> = emptyMap(),
     val findingsById: Map<String, FindingDto> = emptyMap(),
+    val wanderingSpawnsById: Map<String, nl.yurick.civ.data.WanderingSpawnDto> = emptyMap(),
+    val socialHub: nl.yurick.civ.data.SocialHubResponse? = null,
+    val isSocialLoading: Boolean = false,
+    val socialError: String? = null,
     val structuresById: Map<String, StructureDto> = emptyMap(),
     val territory: TerritoryDto = TerritoryDto(),
     val factionEconomy: FactionEconomyDto? = null,
@@ -255,11 +260,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     val updatedStructs = boot.structures
                         .filter { hexMap[it.h3Index]?.isActive == true }
                         .associateBy { it.id }
+                    val activeWandering = boot.wanderingSpawns
+                        .filter { hexMap[it.h3Index]?.isActive == true }
+                        .associateBy { it.id }
                     val refreshedSheet = when (val sheet = prev.selectedSheet) {
                         is SelectedSheet.Structure ->
                             updatedStructs[sheet.structure.id]?.let { SelectedSheet.Structure(it) }
                         is SelectedSheet.Finding ->
                             activeFindings[sheet.finding.id]?.let { SelectedSheet.Finding(it) }
+                        is SelectedSheet.Wandering ->
+                            activeWandering[sheet.spawn.id]?.let { SelectedSheet.Wandering(it) }
                         is SelectedSheet.Hex -> hexMap[sheet.hex.h3Index]
                             ?.takeIf { it.isActive }
                             ?.let { SelectedSheet.Hex(it) }
@@ -273,6 +283,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         homePlaceH3 = boot.homePlaceH3.toSet(),
                         hexesById = hexMap,
                         findingsById = activeFindings,
+                        wanderingSpawnsById = activeWandering,
                         claimedRareRelics = boot.claimedRareRelics.filter {
                             hexMap[it.h3Index]?.isActive == true
                         },
@@ -414,12 +425,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mergedStructures = cache.structuresById
         val mergedClaimedRelics = cache.claimedRareRelics
         val visibleNearby = cache.nearbyPlayers
+        val activeWandering = res.wanderingSpawns
+            .filter { mergedHexes[it.h3Index]?.isActive == true }
+            .associateBy { it.id }
         val refreshedSheet = when (val sheet = prev.selectedSheet) {
             is SelectedSheet.Hex -> mergedHexes[sheet.hex.h3Index]
                 ?.takeIf { it.isActive }
                 ?.let { SelectedSheet.Hex(it) }
             is SelectedSheet.Finding -> mergedFindings[sheet.finding.id]
                 ?.let { SelectedSheet.Finding(it) }
+            is SelectedSheet.Wandering -> activeWandering[sheet.spawn.id]
+                ?.let { SelectedSheet.Wandering(it) }
             is SelectedSheet.Structure -> mergedStructures[sheet.structure.id]
                 ?.let { SelectedSheet.Structure(it) }
             null -> null
@@ -465,6 +481,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             homePlaceH3 = res.homePlaceH3.toSet(),
             hexesById = mergedHexes,
             findingsById = mergedFindings,
+            wanderingSpawnsById = res.wanderingSpawns
+                .filter { mergedHexes[it.h3Index]?.isActive == true }
+                .associateBy { it.id },
             structuresById = mergedStructures,
             territory = if (res.movementAccepted) res.territory else prev.territory,
             factionEconomy = res.factionEconomy ?: prev.factionEconomy,
@@ -1289,6 +1308,106 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshBootstrap()
             } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun selectWandering(spawnId: String) {
+        _state.update { prev ->
+            val s = prev.wanderingSpawnsById[spawnId] ?: return@update prev
+            if (prev.hexesById[s.h3Index]?.isActive != true) return@update prev
+            prev.copy(selectedSheet = SelectedSheet.Wandering(s), previewBuildKind = null)
+        }
+    }
+
+    fun loadSocialHub() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSocialLoading = true, socialError = null) }
+            try {
+                val hub = api.fetchSocialHub(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(socialHub = hub, isSocialLoading = false, socialError = null) }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSocialLoading = false, socialError = formatError(err)) }
+            }
+        }
+    }
+
+    fun claimWanderingSpawn(spawnId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.claimWanderingSpawn(url, token, spawnId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        wanderingSpawnsById = prev.wanderingSpawnsById - spawnId,
+                        selectedSheet = null,
+                        bannerMessage = "Claimed ${res.title}! (+${res.coinsGained}c, +${res.eraScoreGained} Era)",
+                    )
+                }
+                loadSocialHub()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun claimDailyContract(contractId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.claimDailyContract(url, token, contractId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Contract claimed: ${res.title}! (+${res.coinsGained}c, +${res.eraScoreGained} Era)",
+                    )
+                }
+                loadSocialHub()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun contributeWeeklyProject(wood: Int, stone: Int, food: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.contributeWeeklyProject(url, token, wood, stone, food)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        socialHub = prev.socialHub?.copy(weeklyProject = res.weeklyProject),
+                        bannerMessage = if (res.completed) {
+                            "Weekly Project completed! +25% harvests for 7 days!"
+                        } else {
+                            "Contributed to ${res.weeklyProject.title}!"
+                        },
+                    )
+                }
+                loadSocialHub()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
             }
         }

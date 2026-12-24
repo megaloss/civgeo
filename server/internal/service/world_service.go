@@ -38,6 +38,7 @@ type BootstrapResponse struct {
 	HomePlaceH3       []string                     `json:"home_place_h3,omitempty"`
 	DiscoveredHexes   []domain.HexDTO              `json:"discovered_hexes"`
 	Findings          []domain.FindingDTO          `json:"findings"`
+	WanderingSpawns   []domain.WanderingSpawnDTO   `json:"wandering_spawns"`
 	ClaimedRareRelics []domain.ClaimedRareRelicDTO `json:"claimed_rare_relics"`
 	Structures        []domain.StructureDTO        `json:"structures"`
 	Territory         domain.TerritoryDTO          `json:"territory"`
@@ -61,9 +62,10 @@ type LocationResponse struct {
 	CoinsGained        int                      `json:"coins_gained,omitempty"`
 	BeaconActivated    bool                     `json:"beacon_activated"`
 	MovementAccepted   bool                     `json:"movement_accepted"`
-	Hexes              []domain.HexDTO          `json:"hexes"`
-	Findings           []domain.FindingDTO      `json:"findings"`
-	Structures         []domain.StructureDTO    `json:"structures"`
+	Hexes              []domain.HexDTO            `json:"hexes"`
+	Findings           []domain.FindingDTO        `json:"findings"`
+	WanderingSpawns    []domain.WanderingSpawnDTO `json:"wandering_spawns"`
+	Structures         []domain.StructureDTO      `json:"structures"`
 	Territory          domain.TerritoryDTO      `json:"territory"`
 	FactionEconomy     domain.FactionEconomyDTO `json:"faction_economy"`
 	NearbyPlayers      []domain.NearbyPlayerDTO `json:"nearby_players"`
@@ -286,6 +288,10 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
+	wanderingSpawns, err := queryVisibleWanderingSpawns(ctx, s.pool, playerID, authorizedCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
 	claimedRareRelics, err := s.queryClaimedRareRelics(ctx, activeCells)
 	if err != nil {
 		return BootstrapResponse{}, err
@@ -306,6 +312,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		HomePlaceH3:       homePlaceH3,
 		DiscoveredHexes:   hexes,
 		Findings:          findings,
+		WanderingSpawns:   wanderingSpawns,
 		ClaimedRareRelics: claimedRareRelics,
 		Structures:        visibleStructures,
 		Territory:         visibleTerritory,
@@ -937,7 +944,14 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	expeditionCoins := 0
 	if movement.accepted {
 		newWalked = walkedMeters + distanceGained
+		_, streakPct, streakErr := recordWalkEngagementTx(ctx, tx, playerID, factionID, distanceGained, now)
+		if streakErr != nil {
+			return LocationResponse{}, fmt.Errorf("record walk engagement: %w", streakErr)
+		}
 		new500, new2km, msReward, msEra, unlockedLabels = EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
+		if streakPct > 0 && msReward.HasPositive() {
+			msReward = ApplyPercentBonus(msReward, streakPct)
+		}
 		msEra = ApplyBeaconEraBonus(msEra, beaconActive)
 		if new2km > m2kmCount {
 			econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
@@ -1168,6 +1182,14 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
+	activeRespSet := make(map[string]struct{}, len(activeResponseCells))
+	for _, c := range activeResponseCells {
+		activeRespSet[c] = struct{}{}
+	}
+	wanderingSpawns, err := queryVisibleWanderingSpawns(ctx, s.pool, playerID, activeRespSet)
+	if err != nil {
+		return LocationResponse{}, err
+	}
 
 	nearbyCellSet := make(map[string]struct{}, len(responseStructureCells))
 	for _, c := range responseStructureCells {
@@ -1221,6 +1243,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		MovementAccepted:   movement.accepted,
 		Hexes:              hexes,
 		Findings:           findings,
+		WanderingSpawns:    wanderingSpawns,
 		Structures:         structures,
 		Territory:          visibleTerritory,
 		FactionEconomy:     factionEconomy,
@@ -1399,6 +1422,17 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		outcomeMessage += " (+Relic Buff!)"
 	}
 
+	var curStreak int
+	_ = tx.QueryRow(ctx, `SELECT streak_days FROM players WHERE id = $1`, playerID).Scan(&curStreak)
+	if streakPct := StreakBonusPercent(curStreak); streakPct > 0 {
+		yields = ApplyPercentBonus(yields, streakPct)
+		outcomeMessage += fmt.Sprintf(" (+%d%% Streak!)", streakPct)
+	}
+	if hasBuff, bErr := hasActiveWeeklyHarvestBuff(ctx, tx, factionID, time.Now().UTC()); bErr == nil && hasBuff {
+		yields = ApplyPercentBonus(yields, 25)
+		outcomeMessage += " (+25% Faction Buff!)"
+	}
+
 	var harvestedAt time.Time
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO hex_harvests (player_id, h3_index, last_harvested_at)
@@ -1423,6 +1457,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	}
 	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
 		return HarvestHexResponse{}, err
+	}
+	if err := incrementDailyContractTx(ctx, tx, playerID, "harvest_nodes", 1, time.Now().UTC()); err != nil {
+		return HarvestHexResponse{}, fmt.Errorf("update harvest contract: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

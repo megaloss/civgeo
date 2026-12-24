@@ -410,4 +410,26 @@ class GeoJsonBuilderTest {
         val relocateInactive = GeoJsonBuilder.buildRelocateRingGeoJson(sampleHex.center!!, active = false)
         assertEquals(0, Json.parseToJsonElement(relocateInactive).jsonObject["features"]!!.jsonArray.size)
     }
+
+    @Test
+    fun wanderingSpawnsFilterToActiveHexesOnly() {
+        val hiddenHex = sampleHex.copy(h3Index = "8a1968b654d7fff", visibility = "shrouded")
+        val visibleSpawn = nl.yurick.civ.data.WanderingSpawnDto(
+            id = "w-1",
+            h3Index = sampleHex.h3Index,
+            kind = "merchant_cart",
+            title = "Stranded Merchant Cart",
+            lat = 52.016,
+            lon = 4.383,
+        )
+        val hiddenSpawn = visibleSpawn.copy(id = "w-2", h3Index = hiddenHex.h3Index)
+        val raw = GeoJsonBuilder.buildWanderingSpawnsGeoJson(
+            listOf(visibleSpawn, hiddenSpawn),
+            mapOf(sampleHex.h3Index to sampleHex, hiddenHex.h3Index to hiddenHex),
+        )
+        val features = Json.parseToJsonElement(raw).jsonObject["features"]!!.jsonArray
+        assertEquals(1, features.size)
+        assertEquals("w-1", features[0].jsonObject["properties"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals("relic_treasure_chest", features[0].jsonObject["properties"]!!.jsonObject["icon"]!!.jsonPrimitive.content)
+    }
 }

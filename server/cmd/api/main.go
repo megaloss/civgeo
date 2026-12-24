@@ -49,6 +49,9 @@ func main() {
 		logger.Error("finding sprite key backfill failed", "err", err)
 		os.Exit(1)
 	}
+	if err := service.EnsureWanderingSpawns(ctx, pool, time.Now().UTC()); err != nil {
+		logger.Error("initial wandering spawns failed", "err", err)
+	}
 	logger.Info("database ready and migrations applied")
 
 	bus := eventbus.NewInMemoryBus(logger)

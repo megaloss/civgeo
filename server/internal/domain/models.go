@@ -156,6 +156,8 @@ type PlayerProfile struct {
 	EraScore            int         `json:"era_score"`
 	EraProgress         EraProgress `json:"era_progress"`
 	WalkedMeters        float64     `json:"walked_meters"`
+	StreakDays          int         `json:"streak_days,omitempty"`
+	StreakBonusPct      int         `json:"streak_bonus_pct,omitempty"`
 	HomeStructureID     *string     `json:"home_structure_id,omitempty"`
 	HomeLevel           int         `json:"home_level"`
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
@@ -522,4 +524,101 @@ type MarketDetailsResponse struct {
 	NPCDailyTillCap  int                `json:"npc_daily_till_cap"`
 	NPCTillRemaining int                `json:"npc_till_remaining"`
 	Listings         []MarketListingDTO `json:"listings"`
+}
+
+// WanderingSpawnDTO exposes a timed rotating event on an active-visible hex.
+type WanderingSpawnDTO struct {
+	ID              string    `json:"id"`
+	H3Index         string    `json:"h3_index"`
+	Kind            string    `json:"kind"`
+	Title           string    `json:"title"`
+	RewardResources Resources `json:"reward_resources"`
+	RewardCoins     int       `json:"reward_coins"`
+	RewardEra       int       `json:"reward_era"`
+	Lat             float64   `json:"lat"`
+	Lon             float64   `json:"lon"`
+	ExpiresAt       time.Time `json:"expires_at"`
+}
+
+// WalkStreakDTO reports a player's daily walking streak and rain-day grace status.
+type WalkStreakDTO struct {
+	Days          int     `json:"days"`
+	BonusPct      int     `json:"bonus_pct"`
+	ActiveToday   bool    `json:"active_today"`
+	GraceUsedWeek bool    `json:"grace_used_week"`
+	LastActiveDay *string `json:"last_active_day,omitempty"`
+}
+
+// DailyContractDTO represents one of the player's 3 daily UTC mini-goals.
+type DailyContractDTO struct {
+	ID              string     `json:"id"`
+	Slot            int        `json:"slot"`
+	Kind            string     `json:"kind"`
+	Title           string     `json:"title"`
+	Target          int        `json:"target"`
+	Progress        int        `json:"progress"`
+	RewardResources Resources  `json:"reward_resources"`
+	RewardCoins     int        `json:"reward_coins"`
+	RewardEra       int        `json:"reward_era"`
+	Completed       bool       `json:"completed"`
+	Claimed         bool       `json:"claimed"`
+	ClaimedAt       *time.Time `json:"claimed_at,omitempty"`
+}
+
+// WeeklyProjectDTO represents the faction's shared 7-day co-op goal.
+type WeeklyProjectDTO struct {
+	ID                string     `json:"id"`
+	WeekKey           string     `json:"week_key"`
+	Title             string     `json:"title"`
+	Description       string     `json:"description"`
+	TargetWood        int        `json:"target_wood"`
+	TargetStone       int        `json:"target_stone"`
+	TargetFood        int        `json:"target_food"`
+	TargetWalkM       int        `json:"target_walk_m"`
+	ProgressWood      int        `json:"progress_wood"`
+	ProgressStone     int        `json:"progress_stone"`
+	ProgressFood      int        `json:"progress_food"`
+	ProgressWalkM     int        `json:"progress_walk_m"`
+	MyWood            int        `json:"my_wood"`
+	MyStone           int        `json:"my_stone"`
+	MyFood            int        `json:"my_food"`
+	MyWalkM           int        `json:"my_walk_m"`
+	Status            string     `json:"status"`
+	CompletedAt       *time.Time `json:"completed_at,omitempty"`
+	BuffExpiresAt     *time.Time `json:"buff_expires_at,omitempty"`
+	HarvestBuffActive bool       `json:"harvest_buff_active"`
+}
+
+// ChronicleEntryDTO is a human-readable, strict-fog-safe live feed line.
+type ChronicleEntryDTO struct {
+	Seq       int64     `json:"seq"`
+	EventType string    `json:"event_type"`
+	Summary   string    `json:"summary"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// LeaderboardEntryDTO represents one ranked faction player.
+type LeaderboardEntryDTO struct {
+	Rank     int     `json:"rank"`
+	PlayerID string  `json:"player_id"`
+	Username string  `json:"username"`
+	Value    float64 `json:"value"`
+	IsMe     bool    `json:"is_me"`
+}
+
+// FactionLeaderboardsDTO groups the 4 friendly co-op rankings.
+type FactionLeaderboardsDTO struct {
+	EraScore          []LeaderboardEntryDTO `json:"era_score"`
+	WalkedKM          []LeaderboardEntryDTO `json:"walked_km"`
+	RelicCount        []LeaderboardEntryDTO `json:"relic_count"`
+	StewardStructures []LeaderboardEntryDTO `json:"steward_structures"`
+}
+
+// SocialHubResponse powers the 4-tab Daily / Co-op / Chronicle / Ranks sheet.
+type SocialHubResponse struct {
+	Streak        WalkStreakDTO          `json:"streak"`
+	Contracts     []DailyContractDTO     `json:"contracts"`
+	WeeklyProject WeeklyProjectDTO       `json:"weekly_project"`
+	Chronicle     []ChronicleEntryDTO    `json:"chronicle"`
+	Leaderboards  FactionLeaderboardsDTO `json:"leaderboards"`
 }

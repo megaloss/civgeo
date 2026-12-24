@@ -391,7 +391,20 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * JSON bodies are limited to 1 MiB, unknown fields are rejected, and exactly one JSON value is required.
 * `JWT_SECRET` must be a unique random value of at least 32 characters; known defaults are rejected. `DEV_MODE=true` is accepted only with `APP_ENV=development` and defaults to false in production.
 
+### Engagement & Co-Op Social Endpoints *(Auth)*
+
+* **`GET /api/v1/social/hub`**: Returns `streak` (`WalkStreakDTO`), 3 daily `contracts` (`DailyContractDTO`), current ISO week `weekly_project` (`WeeklyProjectDTO` + caller contributions + `harvest_buff_active`), strict-fog-safe `chronicle` (last 20 readable events), and 4 faction `leaderboards` (`era_score`, `walked_km`, `relic_count`, `steward_structures`).
+* **`POST /api/v1/wandering/{id}/claim`**: Claims a timed wandering spawn (`merchant_cart`, `storm_driftwood`, `wandering_scholar`) within `k <= 1` on an active-visible cell with a fresh verified location. Awards resources, coins (`'wandering_spawn'`), and Era Score; increments `claim_wandering` contract.
+* **`POST /api/v1/contracts/{id}/claim`**: Claims a completed daily contract owned by the caller, crediting resources, coins (`'daily_contract'`), and Era Score.
+* **`POST /api/v1/faction/project/contribute`**: Request `{"wood": 15, "stone": 0, "food": 0}` (requires Home Hut). Clamps to player inventory and remaining weekly targets. Completing all 4 targets (`wood`, `stone`, `food`, `walk_m`) activates a 7-day `+25%` Faction Harvest Buff and pays `+25 Coins` + `+30 Era` once to every contributor.
+
+`BootstrapResponse` and `LocationResponse` also include `wandering_spawns` (unclaimed, non-expired spawns strictly inside active-visible cells), and `PlayerProfile` includes `streak_days` and `streak_bonus_pct`.
+
+---
+
 ## Domain Events (`region_events`)
+* `WanderingClaimed`
+* `WeeklyProjectCompleted`
 * `HexFirstDiscovered`
 * `MilestoneReached`
 * `FindingClaimed`

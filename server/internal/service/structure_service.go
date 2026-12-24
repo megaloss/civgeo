@@ -708,6 +708,9 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	if err != nil {
 		return ContributeResponse{}, err
 	}
+	if err := incrementDailyContractTx(ctx, tx, playerID, "contribute_structure", 1, time.Now().UTC()); err != nil {
+		return ContributeResponse{}, err
+	}
 
 	st.Progress = newProgress
 	st.InTerritory = true
@@ -1123,6 +1126,9 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	}
 	if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("record granary feed share: %w", err)
+	}
+	if err := incrementDailyContractTx(ctx, tx, playerID, "deposit_food", deposited, time.Now().UTC()); err != nil {
+		return DepositFoodResponse{}, fmt.Errorf("update deposit contract: %w", err)
 	}
 
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "GranaryDeposited", map[string]any{

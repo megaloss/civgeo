@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.11.0",
+    "build": 16,
+    "date": "2026-12-25",
+    "title": "Wandering Events, Daily Contracts, Walk Streaks & Town Hub",
+    "highlights": [
+      "Added up to 3 rotating timed Wandering Events (Stranded Merchant Cart, Storm Driftwood, Wandering Scholar; 5h TTL) appearing on active hexes with a glowing orange halo and one-tap claim pill.",
+      "Added 3 Daily Contracts per day plus Walk Streaks (+10%/day yield bonus up to +50%, with 1 free rain-day grace per week).",
+      "Opened the 4-tab Town Hub drawer (Daily, Co-op, Feed, Ranks) featuring Weekly Faction Projects (7-day +25% harvest buff + +25 Coins & +30 Era for contributors), a readable Town Chronicle feed, and 4 friendly faction leaderboards."
+    ]
+  },
+  {
     "version": "0.10.1",
     "build": 15,
     "date": "2026-12-25",

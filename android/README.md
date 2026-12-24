@@ -27,7 +27,8 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `WorldMapScreen.kt` — MapLibre `MapView` rendering authenticated, server-side fog-masked Minish Cap raster tiles (`assets/civ_map_style.json` → `/api/v1/tiles/{z}/{x}/{y}.png?v=minish5&r=<nonce>`), active-filtered `places.geojson`, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. Refreshes tiles automatically when the active hex set changes and refreshes bootstrap on resume and every 60 seconds while visible.
   * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
-  * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, lifecycle, Home, Relic, and Granary controls.
+  * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, wandering-event, lifecycle, Home, Relic, and Granary controls.
+  * `SocialHubSheet.kt` — 4-tab **Town Hub** bottom sheet (**Daily** streak & 3 contracts, **Co-op** weekly faction project + resource contributions, **Feed** Town Chronicle, **Ranks** 4-category faction leaderboards).
 
 ## Protected Minish Cap map stack (bottom → top)
 

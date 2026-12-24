@@ -13,6 +13,7 @@ import nl.yurick.civ.data.LatLngDto
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.data.WanderingSpawnDto
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -297,6 +298,36 @@ object GeoJsonBuilder {
                             put("claim_mode", f.claimMode)
                             put("color", findingColor(f.kind))
                             put("icon", findingIcon(f.kind))
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildWanderingSpawnsGeoJson(
+        spawns: Collection<WanderingSpawnDto>,
+        hexesById: Map<String, HexDto>? = null,
+    ): String {
+        val features = buildJsonArray {
+            for (s in spawns) {
+                if (hexesById != null && hexesById[s.h3Index]?.isActive != true) continue
+                val icon = when (s.kind) {
+                    "storm_driftwood" -> "res_tree_oak"
+                    "wandering_scholar" -> "res_science_study"
+                    else -> "relic_treasure_chest"
+                }
+                add(
+                    pointFeature(
+                        lon = s.lon,
+                        lat = s.lat,
+                        properties = buildJsonObject {
+                            put("id", s.id)
+                            put("h3_index", s.h3Index)
+                            put("kind", s.kind)
+                            put("title", s.title)
+                            put("icon", icon)
                         },
                     ),
                 )

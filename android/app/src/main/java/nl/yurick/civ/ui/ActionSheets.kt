@@ -78,6 +78,7 @@ fun ActionSheetHost(
     onDismiss: () -> Unit,
     onPreviewBuildKind: (String?) -> Unit,
     onClaimFinding: (String) -> Unit,
+    onClaimWandering: (String) -> Unit,
     onHarvestHex: (String) -> Unit,
     onPlaceHome: (h3Index: String) -> Unit,
     onCreateStructure: (h3Index: String, kind: String) -> Unit,
@@ -118,6 +119,30 @@ fun ActionSheetHost(
                     isBusy = isBusy,
                     onClaim = { onClaimFinding(sheet.finding.id) },
                 )
+                is SelectedSheet.Wandering -> {
+                    val spawn = sheet.spawn
+                    val inRange = spawn.h3Index in inRangeH3
+                    val minsLeft = spawn.remainingMinutes()
+                    Text(spawn.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (minsLeft > 0) "Timed Event • Leaves in ${minsLeft / 60}h ${minsLeft % 60}m" else "Timed Event",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    ResourceIconRow(label = "Resources:", resources = spawn.rewardResources)
+                    Text(
+                        text = "Bonus: +${spawn.rewardCoins} Coins • +${spawn.rewardEra} Era Score",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Button(
+                        onClick = { onClaimWandering(spawn.id) },
+                        enabled = !isBusy && inRange,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (inRange) "Claim Event" else "Move closer (k <= 1) to claim")
+                    }
+                }
                 is SelectedSheet.Structure -> StructureSheetContent(
                     structure = sheet.structure,
                     player = player,

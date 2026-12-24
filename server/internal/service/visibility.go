@@ -20,6 +20,8 @@ var regionEventPublicFields = map[string][]string{
 	"HexFirstDiscovered":          {},
 	"MilestoneReached":            {"milestones", "walked_meters"},
 	"FindingClaimed":              {"kind", "claim_mode", "title", "sprite_key"},
+	"WanderingClaimed":            {"kind", "title"},
+	"WeeklyProjectCompleted":      {"title", "era_gained"},
 	"StructureStarted":            {"kind"},
 	"StructureContributed":        {"kind"},
 	"StructureCompleted":          {"kind"},

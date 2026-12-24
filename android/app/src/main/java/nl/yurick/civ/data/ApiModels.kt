@@ -109,6 +109,8 @@ data class PlayerProfile(
     @SerialName("era_score") val eraScore: Int,
     @SerialName("era_progress") val eraProgress: EraProgressDto? = null,
     @SerialName("walked_meters") val walkedMeters: Double = 0.0,
+    @SerialName("streak_days") val streakDays: Int = 0,
+    @SerialName("streak_bonus_pct") val streakBonusPct: Int = 0,
     @SerialName("home_structure_id") val homeStructureId: String? = null,
     @SerialName("home_level") val homeLevel: Int = 0,
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
@@ -396,6 +398,7 @@ data class BootstrapResponse(
     @SerialName("home_place_h3") val homePlaceH3: List<String> = emptyList(),
     @SerialName("discovered_hexes") val discoveredHexes: List<HexDto>,
     val findings: List<FindingDto>,
+    @SerialName("wandering_spawns") val wanderingSpawns: List<WanderingSpawnDto> = emptyList(),
     @SerialName("claimed_rare_relics") val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
@@ -429,6 +432,7 @@ data class LocationResponse(
     @SerialName("movement_accepted") val movementAccepted: Boolean = false,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
+    @SerialName("wandering_spawns") val wanderingSpawns: List<WanderingSpawnDto> = emptyList(),
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
     @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
@@ -738,3 +742,143 @@ object StructureBlueprints {
 
     fun buildRadiusFor(kind: String?): Int = specs[kind]?.buildRadius ?: 0
 }
+
+@Serializable
+data class WanderingSpawnDto(
+    val id: String,
+    @SerialName("h3_index") val h3Index: String,
+    val kind: String,
+    val title: String,
+    @SerialName("reward_resources") val rewardResources: Resources = Resources(),
+    @SerialName("reward_coins") val rewardCoins: Int = 0,
+    @SerialName("reward_era") val rewardEra: Int = 0,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
+    @SerialName("expires_at") val expiresAt: String = "",
+) {
+    fun remainingMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+}
+
+@Serializable
+data class WalkStreakDto(
+    val days: Int = 0,
+    @SerialName("bonus_pct") val bonusPct: Int = 0,
+    @SerialName("active_today") val activeToday: Boolean = false,
+    @SerialName("grace_used_week") val graceUsedWeek: Boolean = false,
+    @SerialName("last_active_day") val lastActiveDay: String? = null,
+)
+
+@Serializable
+data class DailyContractDto(
+    val id: String,
+    val slot: Int,
+    val kind: String,
+    val title: String,
+    val target: Int,
+    val progress: Int = 0,
+    @SerialName("reward_resources") val rewardResources: Resources = Resources(),
+    @SerialName("reward_coins") val rewardCoins: Int = 0,
+    @SerialName("reward_era") val rewardEra: Int = 0,
+    val completed: Boolean = false,
+    val claimed: Boolean = false,
+    @SerialName("claimed_at") val claimedAt: String? = null,
+)
+
+@Serializable
+data class WeeklyProjectDto(
+    val id: String,
+    @SerialName("week_key") val weekKey: String,
+    val title: String,
+    val description: String,
+    @SerialName("target_wood") val targetWood: Int,
+    @SerialName("target_stone") val targetStone: Int,
+    @SerialName("target_food") val targetFood: Int,
+    @SerialName("target_walk_m") val targetWalkM: Int,
+    @SerialName("progress_wood") val progressWood: Int = 0,
+    @SerialName("progress_stone") val progressStone: Int = 0,
+    @SerialName("progress_food") val progressFood: Int = 0,
+    @SerialName("progress_walk_m") val progressWalkM: Int = 0,
+    @SerialName("my_wood") val myWood: Int = 0,
+    @SerialName("my_stone") val myStone: Int = 0,
+    @SerialName("my_food") val myFood: Int = 0,
+    @SerialName("my_walk_m") val myWalkM: Int = 0,
+    val status: String = "active",
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("buff_expires_at") val buffExpiresAt: String? = null,
+    @SerialName("harvest_buff_active") val harvestBuffActive: Boolean = false,
+)
+
+@Serializable
+data class ChronicleEntryDto(
+    val seq: Long,
+    @SerialName("event_type") val eventType: String,
+    val summary: String,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class LeaderboardEntryDto(
+    val rank: Int,
+    @SerialName("player_id") val playerId: String,
+    val username: String,
+    val value: Double,
+    @SerialName("is_me") val isMe: Boolean = false,
+)
+
+@Serializable
+data class FactionLeaderboardsDto(
+    @SerialName("era_score") val eraScore: List<LeaderboardEntryDto> = emptyList(),
+    @SerialName("walked_km") val walkedKm: List<LeaderboardEntryDto> = emptyList(),
+    @SerialName("relic_count") val relicCount: List<LeaderboardEntryDto> = emptyList(),
+    @SerialName("steward_structures") val stewardStructures: List<LeaderboardEntryDto> = emptyList(),
+)
+
+@Serializable
+data class SocialHubResponse(
+    val streak: WalkStreakDto = WalkStreakDto(),
+    val contracts: List<DailyContractDto> = emptyList(),
+    @SerialName("weekly_project") val weeklyProject: WeeklyProjectDto,
+    val chronicle: List<ChronicleEntryDto> = emptyList(),
+    val leaderboards: FactionLeaderboardsDto = FactionLeaderboardsDto(),
+)
+
+@Serializable
+data class ClaimWanderingResponse(
+    @SerialName("spawn_id") val spawnId: String,
+    val kind: String,
+    val title: String,
+    @SerialName("resources_gained") val resourcesGained: Resources = Resources(),
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ClaimContractResponse(
+    @SerialName("contract_id") val contractId: String,
+    val title: String,
+    @SerialName("resources_gained") val resourcesGained: Resources = Resources(),
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ContributeProjectRequest(
+    val wood: Int = 0,
+    val stone: Int = 0,
+    val food: Int = 0,
+)
+
+@Serializable
+data class ContributeProjectResponse(
+    val applied: Resources = Resources(),
+    val completed: Boolean = false,
+    @SerialName("weekly_project") val weeklyProject: WeeklyProjectDto,
+    val player: PlayerProfile,
+)

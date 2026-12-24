@@ -239,6 +239,24 @@ class CivApiClient(
         token: String? = null,
     ): TResp = execute(baseUrl, path, "POST", json.encodeToString(body), token)
 
+    suspend fun fetchSocialHub(baseUrl: String, token: String): SocialHubResponse =
+        get(baseUrl, "/api/v1/social/hub", token)
+
+    suspend fun claimWanderingSpawn(baseUrl: String, token: String, spawnId: String): ClaimWanderingResponse =
+        postEmpty(baseUrl, "/api/v1/wandering/$spawnId/claim", token)
+
+    suspend fun claimDailyContract(baseUrl: String, token: String, contractId: String): ClaimContractResponse =
+        postEmpty(baseUrl, "/api/v1/contracts/$contractId/claim", token)
+
+    suspend fun contributeWeeklyProject(
+        baseUrl: String,
+        token: String,
+        wood: Int,
+        stone: Int,
+        food: Int,
+    ): ContributeProjectResponse =
+        post(baseUrl, "/api/v1/faction/project/contribute", ContributeProjectRequest(wood, stone, food), token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,

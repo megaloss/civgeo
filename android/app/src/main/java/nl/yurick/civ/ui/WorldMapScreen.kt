@@ -158,6 +158,7 @@ private const val SRC_FOG = "civ-fog-src"
 private const val SRC_HARVEST_PIPS = "civ-harvest-pips-src"
 private const val SRC_CLAIMED_RELICS = "civ-claimed-relics-src"
 private const val SRC_FINDINGS = "civ-findings-src"
+private const val SRC_WANDERING = "civ-wandering-src"
 private const val SRC_STRUCTURES = "civ-structures-src"
 private const val SRC_PLAYERS = "civ-players-src"
 private const val SRC_SELF = "civ-self-src"
@@ -376,6 +377,7 @@ fun WorldMapScreen(
         state.inRangeH3,
         state.hexesById,
         state.findingsById,
+        state.wanderingSpawnsById,
         state.claimedRareRelics,
         state.structuresById,
         state.territory,
@@ -422,6 +424,7 @@ fun WorldMapScreen(
     }
 
     var showRelicVault by rememberSaveable { mutableStateOf(false) }
+    var showSocialHub by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -527,6 +530,10 @@ fun WorldMapScreen(
                 onRefresh = viewModel::refreshBootstrap,
                 onOpenSettings = viewModel::openSettings,
                 onOpenRelicVault = { showRelicVault = true },
+                onOpenSocialHub = {
+                    showSocialHub = true
+                    viewModel.loadSocialHub()
+                },
                 onBuildHome = {
                     val h3 = state.currentH3
                     if (!h3.isNullOrBlank()) {
@@ -685,6 +692,7 @@ fun WorldMapScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         when (quickAction) {
                             is QuickFieldAction.ClaimFinding -> viewModel.claimFinding(quickAction.findingId)
+                            is QuickFieldAction.ClaimWandering -> viewModel.claimWanderingSpawn(quickAction.spawnId)
                             is QuickFieldAction.HarvestFarm -> viewModel.harvestFarm(quickAction.structureId)
                             is QuickFieldAction.HarvestHex -> viewModel.harvestHex(quickAction.h3Index)
                         }
@@ -726,6 +734,7 @@ fun WorldMapScreen(
             onDismiss = viewModel::dismissSheet,
             onPreviewBuildKind = viewModel::setPreviewBuildKind,
             onClaimFinding = viewModel::claimFinding,
+            onClaimWandering = viewModel::claimWanderingSpawn,
             onHarvestHex = viewModel::harvestHex,
             onPlaceHome = viewModel::placeHome,
             onCreateStructure = viewModel::createStructure,
@@ -757,6 +766,20 @@ fun WorldMapScreen(
             )
         }
 
+        if (showSocialHub) {
+            SocialHubSheet(
+                hub = state.socialHub,
+                player = state.player,
+                isLoading = state.isSocialLoading,
+                error = state.socialError,
+                isBusy = state.isSyncing,
+                onRefresh = viewModel::loadSocialHub,
+                onClaimContract = viewModel::claimDailyContract,
+                onContributeProject = viewModel::contributeWeeklyProject,
+                onDismiss = { showSocialHub = false },
+            )
+        }
+
         state.pendingClaimCelebration?.let { celebration ->
             ClaimCelebrationDialog(
                 claim = celebration,
@@ -771,6 +794,7 @@ private sealed interface QuickFieldAction {
     val label: String
 
     data class ClaimFinding(val findingId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
+    data class ClaimWandering(val spawnId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
     data class HarvestFarm(val structureId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
     data class HarvestHex(val h3Index: String, override val iconRes: Int, override val label: String) : QuickFieldAction
 }
@@ -786,6 +810,22 @@ private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
             findingId = finding.id,
             iconRes = findingDrawableRes(finding.kind),
             label = "Claim ${finding.title}",
+        )
+    }
+
+    val wandering = state.wanderingSpawnsById.values.firstOrNull { w ->
+        w.h3Index in state.inRangeH3 && state.hexesById[w.h3Index]?.isActive == true
+    }
+    if (wandering != null) {
+        val icon = when (wandering.kind) {
+            "storm_driftwood" -> R.drawable.res_tree_oak
+            "wandering_scholar" -> R.drawable.res_science_study
+            else -> R.drawable.relic_treasure_chest
+        }
+        return QuickFieldAction.ClaimWandering(
+            spawnId = wandering.id,
+            iconRes = icon,
+            label = "Meet ${wandering.title}",
         )
     }
 
@@ -827,6 +867,7 @@ private fun HudCard(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRelicVault: () -> Unit,
+    onOpenSocialHub: () -> Unit,
     onBuildHome: () -> Unit,
 ) {
     val player = state.player
@@ -998,6 +1039,19 @@ private fun HudCard(
                                     amount = state.collectedRelics.size,
                                 )
                             }
+                        }
+                        Surface(
+                            onClick = onOpenSocialHub,
+                            color = Color(0xFFFFE0B2),
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = if ((player.streakDays) > 0) "Hub • ${player.streakDays}d" else "Hub",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF4A2E14),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
                 }
@@ -1354,6 +1408,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg)))
 
@@ -1712,6 +1767,43 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        CircleLayer("wandering-halo-layer", SRC_WANDERING).withProperties(
+            circleColor("#FF6D00"),
+            circleOpacity(0.32f),
+            circleStrokeColor("#FFF3E0"),
+            circleStrokeWidth(2.4f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+            circleRadius(
+                Expression.interpolate(
+                    Expression.exponential(1.5f),
+                    Expression.zoom(),
+                    Expression.stop(13.0, 9.0f),
+                    Expression.stop(16.0, 22.0f),
+                    Expression.stop(18.0, 36.0f),
+                ),
+            ),
+        ),
+    )
+    style.addLayer(
+        SymbolLayer("wandering-symbol", SRC_WANDERING).withProperties(
+            iconImage(Expression.get("icon")),
+            iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            iconOffset(arrayOf(0f, 18f)),
+            iconSize(
+                Expression.interpolate(
+                    Expression.exponential(1.65f),
+                    Expression.zoom(),
+                    Expression.stop(12.0, 0.22f),
+                    Expression.stop(14.0, 0.42f),
+                    Expression.stop(16.0, 0.72f),
+                    Expression.stop(18.0, 1.12f),
+                ),
+            ),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true),
+        ),
+    )
+    style.addLayer(
         CircleLayer("findings-halo-layer", SRC_FINDINGS).withProperties(
             circleColor(Expression.get("color")),
             circleOpacity(0.45f),
@@ -1864,6 +1956,8 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
         ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
+    style.getSourceAs<GeoJsonSource>(SRC_WANDERING)
+        ?.setGeoJson(GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
         ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById))
 }
@@ -1874,6 +1968,12 @@ private fun handleMapFeatureTap(
     viewModel: GameViewModel,
 ) {
     val pt = map.projection.toScreenLocation(latLng)
+
+    val wandering = map.queryRenderedFeatures(pt, "wandering-symbol", "wandering-halo-layer").firstOrNull()
+    if (wandering != null && wandering.hasProperty("id")) {
+        viewModel.selectWandering(wandering.getStringProperty("id"))
+        return
+    }
 
     val finding = map.queryRenderedFeatures(pt, "findings-symbol", "findings-ring-layer", "findings-halo-layer").firstOrNull()
     if (finding != null && finding.hasProperty("id")) {
