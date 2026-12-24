@@ -2,22 +2,23 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds runtime settings for the API server.
 type Config struct {
-	DatabaseURL       string
-	JWTSecret         string
-	Port              string
-	DevMode           bool
-	VisionRadius      int
-	InteractionRadius int
-	MaxAccuracyM      float64
-	MaxSpeedMPS       float64
+	DatabaseURL           string
+	JWTSecret             string
+	Port                  string
+	DevMode               bool
+	VisionRadius          int
+	InteractionRadius     int
+	MaxAccuracyM          float64
+	MaxSpeedMPS           float64
 	APKFilePath           string
-	TilesDir              string
 	BuildRadiusHut        int
 	BuildRadiusFarm       int
 	BuildRadiusMarket     int
@@ -27,34 +28,96 @@ type Config struct {
 }
 
 // Load reads server configuration from environment variables with safe defaults.
+// Invalid explicit values fail startup instead of silently weakening validation.
 func Load() (Config, error) {
+	var err error
 	cfg := Config{
-		DatabaseURL:           os.Getenv("DATABASE_URL"),
-		JWTSecret:             getEnvOrDefault("JWT_SECRET", "dev_only_secret_change_me_32_chars_min"),
-		Port:                  getEnvOrDefault("PORT", "8080"),
-		DevMode:               getEnvBool("DEV_MODE", false),
-		VisionRadius:          getEnvInt("VISION_RADIUS", 1),
-		InteractionRadius:     getEnvInt("INTERACTION_RADIUS", 1),
-		MaxAccuracyM:          getEnvFloat("MAX_ACCURACY_M", 100.0),
-		MaxSpeedMPS:           getEnvFloat("MAX_SPEED_MPS", 35.0),
-		APKFilePath:           os.Getenv("APK_FILE_PATH"),
-		TilesDir:              os.Getenv("TILES_DIR"),
-		BuildRadiusHut:        getEnvInt("BUILD_RADIUS_HUT", 8),
-		BuildRadiusFarm:       getEnvInt("BUILD_RADIUS_FARM", 4),
-		BuildRadiusMarket:     getEnvInt("BUILD_RADIUS_MARKET", 4),
-		BuildRadiusWatchtower: getEnvInt("BUILD_RADIUS_WATCHTOWER", 8),
-		BuildRadiusOutpost:    getEnvInt("BUILD_RADIUS_OUTPOST", 12),
-		BuildRadiusMonument:   getEnvInt("BUILD_RADIUS_MONUMENT", 25),
+		DatabaseURL: os.Getenv("DATABASE_URL"),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
+		Port:        getEnvOrDefault("PORT", "8080"),
+		APKFilePath: os.Getenv("APK_FILE_PATH"),
+	}
+	if cfg.DevMode, err = getEnvBool("DEV_MODE", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.VisionRadius, err = getEnvInt("VISION_RADIUS", 1); err != nil {
+		return Config{}, err
+	}
+	if cfg.InteractionRadius, err = getEnvInt("INTERACTION_RADIUS", 1); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxAccuracyM, err = getEnvFloat("MAX_ACCURACY_M", 100.0); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxSpeedMPS, err = getEnvFloat("MAX_SPEED_MPS", 35.0); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusHut, err = getEnvInt("BUILD_RADIUS_HUT", 8); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusFarm, err = getEnvInt("BUILD_RADIUS_FARM", 4); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusMarket, err = getEnvInt("BUILD_RADIUS_MARKET", 4); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusWatchtower, err = getEnvInt("BUILD_RADIUS_WATCHTOWER", 8); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusOutpost, err = getEnvInt("BUILD_RADIUS_OUTPOST", 12); err != nil {
+		return Config{}, err
+	}
+	if cfg.BuildRadiusMonument, err = getEnvInt("BUILD_RADIUS_MONUMENT", 25); err != nil {
+		return Config{}, err
 	}
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
-	if len(cfg.JWTSecret) < 16 {
-		return Config{}, fmt.Errorf("JWT_SECRET must be at least 16 characters")
+	if err := validateJWTSecret(cfg.JWTSecret); err != nil {
+		return Config{}, err
 	}
-
+	appEnv := strings.ToLower(strings.TrimSpace(getEnvOrDefault("APP_ENV", "production")))
+	if appEnv != "development" && cfg.DevMode {
+		return Config{}, fmt.Errorf("DEV_MODE requires APP_ENV=development")
+	}
+	if cfg.MaxAccuracyM <= 0 || math.IsNaN(cfg.MaxAccuracyM) || math.IsInf(cfg.MaxAccuracyM, 0) {
+		return Config{}, fmt.Errorf("MAX_ACCURACY_M must be a finite positive number")
+	}
+	if cfg.MaxSpeedMPS <= 0 || math.IsNaN(cfg.MaxSpeedMPS) || math.IsInf(cfg.MaxSpeedMPS, 0) {
+		return Config{}, fmt.Errorf("MAX_SPEED_MPS must be a finite positive number")
+	}
+	for name, value := range map[string]int{
+		"VISION_RADIUS": cfg.VisionRadius, "INTERACTION_RADIUS": cfg.InteractionRadius,
+		"BUILD_RADIUS_HUT": cfg.BuildRadiusHut, "BUILD_RADIUS_FARM": cfg.BuildRadiusFarm,
+		"BUILD_RADIUS_MARKET": cfg.BuildRadiusMarket, "BUILD_RADIUS_WATCHTOWER": cfg.BuildRadiusWatchtower,
+		"BUILD_RADIUS_OUTPOST": cfg.BuildRadiusOutpost, "BUILD_RADIUS_MONUMENT": cfg.BuildRadiusMonument,
+	} {
+		if value < 0 {
+			return Config{}, fmt.Errorf("%s must not be negative", name)
+		}
+	}
 	return cfg, nil
+}
+
+func validateJWTSecret(secret string) error {
+	if len(secret) < 32 {
+		return fmt.Errorf("JWT_SECRET is required and must be at least 32 characters")
+	}
+	if strings.TrimSpace(secret) != secret {
+		return fmt.Errorf("JWT_SECRET must not contain leading or trailing whitespace")
+	}
+	lower := strings.ToLower(secret)
+	knownDefaults := map[string]struct{}{
+		"dev_only_secret_change_me_32_chars_min": {},
+		"change_me_in_production_min_32_chars":   {},
+		"change_me_in_production":                {},
+		"changeme":                               {},
+	}
+	if _, known := knownDefaults[lower]; known || strings.Contains(lower, "change_me") || strings.Contains(lower, "change-me") || strings.Contains(lower, "dev_only") {
+		return fmt.Errorf("JWT_SECRET must be a unique cryptographically random value, not a known default")
+	}
+	return nil
 }
 
 // BuildRadiusFor returns the configured build-extension radius for a structure kind.
@@ -102,38 +165,38 @@ func getEnvOrDefault(key, fallback string) string {
 	return fallback
 }
 
-func getEnvBool(key string, fallback bool) bool {
+func getEnvBool(key string, fallback bool) (bool, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		return fallback
+		return false, fmt.Errorf("%s must be a boolean: %w", key, err)
 	}
-	return b
+	return b, nil
 }
 
-func getEnvInt(key string, fallback int) int {
+func getEnvInt(key string, fallback int) (int, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s must be an integer: %w", key, err)
 	}
-	return n
+	return n, nil
 }
 
-func getEnvFloat(key string, fallback float64) float64 {
+func getEnvFloat(key string, fallback float64) (float64, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s must be a number: %w", key, err)
 	}
-	return f
+	return f, nil
 }

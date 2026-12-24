@@ -399,11 +399,11 @@ func annotateStructuresInHomeRange(playerID string, structures []domain.Structur
 
 // UpgradeHomeResponse is returned after upgrading the player's Home Hut tier.
 type UpgradeHomeResponse struct {
-	HomeStructure   domain.StructureDTO   `json:"home_structure"`
+	HomeStructure   domain.StructureDTO    `json:"home_structure"`
 	HomeTier        domain.HomeTierInfoDTO `json:"home_tier"`
-	EraScoreGained  int                   `json:"era_score_gained"`
-	AvailableRelics []domain.RelicItemDTO `json:"available_relics"`
-	Player          domain.PlayerProfile  `json:"player"`
+	EraScoreGained  int                    `json:"era_score_gained"`
+	AvailableRelics []domain.RelicItemDTO  `json:"available_relics"`
+	Player          domain.PlayerProfile   `json:"player"`
 }
 
 // SlotRelicResponse is returned after placing or swapping a Relic into a Home Hut display slot.
@@ -459,7 +459,7 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 	var lastH3 *string
 	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT username, resources, last_h3, beacon_buff_expires_at
+		SELECT username, resources, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -473,6 +473,9 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 	dist, err := geo.GridDistance(*lastH3, st.H3Index)
 	if err != nil || dist > s.cfg.InteractionRadius {
 		return UpgradeHomeResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to your Home Hut to upgrade it")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return UpgradeHomeResponse{}, err
 	}
 
 	if st.Level >= MaxHomeLevel {
@@ -570,6 +573,9 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 		WHERE id = $3
 	`, newResRaw, eraGain, playerID); err != nil {
 		return UpgradeHomeResponse{}, fmt.Errorf("deduct science for home upgrade: %w", err)
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return UpgradeHomeResponse{}, err
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -678,7 +684,7 @@ func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotI
 	var username string
 	var lastH3 *string
 	err = tx.QueryRow(ctx, `
-		SELECT username, last_h3
+		SELECT username, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
 		FROM players
 		WHERE id = $1
 		FOR UPDATE

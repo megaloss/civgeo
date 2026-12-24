@@ -247,7 +247,9 @@ func (s *StructureService) PlaceHome(ctx context.Context, playerID, h3Index stri
 	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
 		SELECT faction_id::text, username, resources, home_structure_id::text,
-		       last_h3, last_lat, last_lon, beacon_buff_expires_at
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_lat ELSE NULL END,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_lon ELSE NULL END, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -340,6 +342,9 @@ func (s *StructureService) PlaceHome(ctx context.Context, playerID, h3Index stri
 	`, newPlayerResRaw, eraGain, st.ID, playerID); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("update player after home hut: %w", err)
 	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return domain.StructureDTO{}, err
+	}
 	if err := upsertStructureShare(ctx, tx, st.ID, playerID, blueprint.Cost, 0); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("record home hut share: %w", err)
 	}
@@ -386,7 +391,7 @@ func (s *StructureService) CancelBlueprint(ctx context.Context, playerID, struct
 
 	var factionID string
 	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, last_h3 FROM players WHERE id = $1`, playerID).Scan(&factionID, &lastH3); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
 		return CancelBlueprintResponse{}, fmt.Errorf("load player for cancel blueprint: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -400,6 +405,9 @@ func (s *StructureService) CancelBlueprint(ctx context.Context, playerID, struct
 	}
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return CancelBlueprintResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to cancel this blueprint")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return CancelBlueprintResponse{}, err
 	}
 
 	// Collect exact refunds per contributor from structure_shares.
@@ -443,7 +451,11 @@ func (s *StructureService) CancelBlueprint(ctx context.Context, playerID, struct
 		if err := json.Unmarshal(raw, &res); err != nil {
 			return CancelBlueprintResponse{}, err
 		}
-		newRaw, err := json.Marshal(res.Add(refunds[pid]))
+		newRes, ok := addResourcesChecked(res, refunds[pid])
+		if !ok {
+			return CancelBlueprintResponse{}, invalidTradeSize("refund would overflow contributor resources")
+		}
+		newRaw, err := json.Marshal(newRes)
 		if err != nil {
 			return CancelBlueprintResponse{}, err
 		}
@@ -497,7 +509,7 @@ func (s *StructureService) DemolishStructure(ctx context.Context, playerID, stru
 
 	var factionID string
 	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, last_h3 FROM players WHERE id = $1`, playerID).Scan(&factionID, &lastH3); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
 		return DemolishStructureResponse{}, fmt.Errorf("load player for demolish: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -512,6 +524,9 @@ func (s *StructureService) DemolishStructure(ctx context.Context, playerID, stru
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return DemolishStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to demolish this structure")
 	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return DemolishStructureResponse{}, err
+	}
 	if err := checkSoleFundedOwnerAndClearMarket(ctx, tx, st, playerID); err != nil {
 		return DemolishStructureResponse{}, err
 	}
@@ -523,14 +538,23 @@ func (s *StructureService) DemolishStructure(ctx context.Context, playerID, stru
 	resRefund, coinRefund := ComputeDemolishRefund(st.Cost, st.Kind, econCfg.MarketCharterCoins)
 
 	var raw []byte
-	if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&raw); err != nil {
+	var coins int
+	if err := tx.QueryRow(ctx, `SELECT resources, coins FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&raw, &coins); err != nil {
 		return DemolishStructureResponse{}, fmt.Errorf("lock player for demolish refund: %w", err)
 	}
 	var res domain.Resources
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return DemolishStructureResponse{}, err
 	}
-	newRaw, err := json.Marshal(res.Add(resRefund))
+	newRes, ok := addResourcesChecked(res, resRefund)
+	if !ok {
+		return DemolishStructureResponse{}, invalidTradeSize("refund would overflow resource balance")
+	}
+	newCoins, ok := checkedCoinBalance(coins, coinRefund)
+	if !ok {
+		return DemolishStructureResponse{}, invalidTradeSize("refund would overflow coin balance")
+	}
+	newRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return DemolishStructureResponse{}, err
 	}
@@ -549,11 +573,11 @@ func (s *StructureService) DemolishStructure(ctx context.Context, playerID, stru
 		if _, err := tx.Exec(ctx, `DELETE FROM player_relic_slots WHERE player_id = $1`, playerID); err != nil {
 			return DemolishStructureResponse{}, fmt.Errorf("clear relic slots on demolish: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE players SET home_structure_id = NULL, resources = $1, coins = coins + $2 WHERE id = $3`, newRaw, coinRefund, playerID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE players SET home_structure_id = NULL, resources = $1, coins = $2 WHERE id = $3`, newRaw, newCoins, playerID); err != nil {
 			return DemolishStructureResponse{}, fmt.Errorf("refund owner on home demolish: %w", err)
 		}
 	} else {
-		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, newRaw, coinRefund, playerID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, newRaw, newCoins, playerID); err != nil {
 			return DemolishStructureResponse{}, fmt.Errorf("refund owner on demolish: %w", err)
 		}
 	}
@@ -616,7 +640,7 @@ func (s *StructureService) PutStructureForSale(ctx context.Context, playerID, st
 	}
 	var factionID string
 	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, last_h3 FROM players WHERE id = $1`, playerID).Scan(&factionID, &lastH3); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("load player for sale: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -633,6 +657,9 @@ func (s *StructureService) PutStructureForSale(ctx context.Context, playerID, st
 	}
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to put this structure up for sale")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return domain.StructureDTO{}, err
 	}
 	if err := checkSoleFundedOwnerAndClearMarket(ctx, tx, st, playerID); err != nil {
 		return domain.StructureDTO{}, err
@@ -683,7 +710,7 @@ func (s *StructureService) CancelStructureSale(ctx context.Context, playerID, st
 	}
 	var factionID string
 	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, last_h3 FROM players WHERE id = $1`, playerID).Scan(&factionID, &lastH3); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("load player for cancel-sale: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -694,6 +721,9 @@ func (s *StructureService) CancelStructureSale(ctx context.Context, playerID, st
 	}
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to cancel sale")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return domain.StructureDTO{}, err
 	}
 	if err := checkSoleFundedOwnerAndClearMarket(ctx, tx, st, playerID); err != nil {
 		return domain.StructureDTO{}, err
@@ -737,6 +767,9 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	if st.Kind == "hut" {
 		return BuyStructureResponse{}, newAppError(http.StatusBadRequest, "cannot_buy_home", "personal Home Huts cannot be bought")
 	}
+	if err := authorizeVisibleStructureAction(ctx, tx, buyerID, st); err != nil {
+		return BuyStructureResponse{}, err
+	}
 
 	single := []domain.StructureDTO{st}
 	if err := attachStructureShares(ctx, tx, buyerID, single); err != nil {
@@ -770,6 +803,12 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	if st.SalePriceCoins != nil {
 		paidCoins = *st.SalePriceCoins
 	}
+	if paidRes.HasNegative() || paidCoins < 0 ||
+		!fitsDatabaseInt(paidRes.Food) || !fitsDatabaseInt(paidRes.Wood) ||
+		!fitsDatabaseInt(paidRes.Stone) || !fitsDatabaseInt(paidRes.Science) ||
+		!fitsDatabaseInt(paidCoins) {
+		return BuyStructureResponse{}, invalidTradeSize("structure sale contains an invalid price")
+	}
 
 	ids := []string{buyerID, sellerID}
 	sort.Strings(ids)
@@ -783,7 +822,7 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	for _, pid := range ids {
 		var p lp
 		var raw []byte
-		if err := tx.QueryRow(ctx, `SELECT faction_id::text, last_h3, coins, resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&p.factionID, &p.lastH3, &p.coins, &raw); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, coins, resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&p.factionID, &p.lastH3, &p.coins, &raw); err != nil {
 			return BuyStructureResponse{}, fmt.Errorf("lock player %s: %w", pid, err)
 		}
 		if err := json.Unmarshal(raw, &p.res); err != nil {
@@ -802,6 +841,9 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	if d, dErr := geo.GridDistance(*buyer.lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return BuyStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to buy this structure")
 	}
+	if buyer.res.HasNegative() || seller.res.HasNegative() || buyer.coins < 0 || seller.coins < 0 {
+		return BuyStructureResponse{}, fmt.Errorf("invalid negative structure buyout balance")
+	}
 	if !buyer.res.CanAfford(paidRes) {
 		return BuyStructureResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough resources for buyout")
 	}
@@ -809,12 +851,35 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 		return BuyStructureResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", "not enough Coins for buyout")
 	}
 
-	buyerNewRaw, _ := json.Marshal(buyer.res.Sub(paidRes))
-	sellerNewRaw, _ := json.Marshal(seller.res.Add(paidRes))
-	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins - $2 WHERE id = $3`, buyerNewRaw, paidCoins, buyerID); err != nil {
+	buyerDebit := domain.Resources{Food: -paidRes.Food, Wood: -paidRes.Wood, Stone: -paidRes.Stone, Science: -paidRes.Science}
+	buyerNewRes, ok := addResourcesChecked(buyer.res, buyerDebit)
+	if !ok {
+		return BuyStructureResponse{}, invalidTradeSize("buyout would create an invalid buyer resource balance")
+	}
+	sellerNewRes, ok := addResourcesChecked(seller.res, paidRes)
+	if !ok {
+		return BuyStructureResponse{}, invalidTradeSize("buyout would overflow seller resources")
+	}
+	buyerNewCoins, ok := checkedCoinBalance(buyer.coins, -paidCoins)
+	if !ok {
+		return BuyStructureResponse{}, invalidTradeSize("buyout would create an invalid buyer coin balance")
+	}
+	sellerNewCoins, ok := checkedCoinBalance(seller.coins, paidCoins)
+	if !ok {
+		return BuyStructureResponse{}, invalidTradeSize("buyout would overflow seller coins")
+	}
+	buyerNewRaw, err := json.Marshal(buyerNewRes)
+	if err != nil {
+		return BuyStructureResponse{}, err
+	}
+	sellerNewRaw, err := json.Marshal(sellerNewRes)
+	if err != nil {
+		return BuyStructureResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, buyerNewRaw, buyerNewCoins, buyerID); err != nil {
 		return BuyStructureResponse{}, fmt.Errorf("debit buyer: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, sellerNewRaw, paidCoins, sellerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, sellerNewRaw, sellerNewCoins, sellerID); err != nil {
 		return BuyStructureResponse{}, fmt.Errorf("credit seller: %w", err)
 	}
 	if paidCoins > 0 {
@@ -895,7 +960,7 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 	var lastH3, homeID *string
 	var coins int
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, last_h3, home_structure_id::text, coins
+		SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, home_structure_id::text, coins
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -917,6 +982,9 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 	}
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return RelocateStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to relocate this structure")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return RelocateStructureResponse{}, err
 	}
 	// Ownership check (relocate preserves active listings & pending tax, so only check sole-funded owner/steward).
 	if st.Kind == "hut" {
@@ -1031,6 +1099,10 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 		if err := recordCoinLedger(ctx, tx, playerID, -fee, "structure_relocate", &ref); err != nil {
 			return RelocateStructureResponse{}, err
 		}
+	}
+
+	if err := authorizeVisibleCellAction(ctx, tx, playerID, newH3Index); err != nil {
+		return RelocateStructureResponse{}, err
 	}
 
 	oldH3 := st.H3Index

@@ -34,11 +34,11 @@ func NewStructureService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus
 
 // ContributeResponse returns updated structure state, applied contribution, and player profile.
 type ContributeResponse struct {
-	Structure   domain.StructureDTO  `json:"structure"`
-	Applied     domain.Resources     `json:"applied"`
-	Completed   bool                 `json:"completed"`
-	CoinsGained int                  `json:"coins_gained,omitempty"`
-	Player      domain.PlayerProfile `json:"player"`
+	Structure   *domain.StructureDTO  `json:"structure,omitempty"`
+	Applied     *domain.Resources     `json:"applied,omitempty"`
+	Completed   *bool                 `json:"completed,omitempty"`
+	CoinsGained *int                  `json:"coins_gained,omitempty"`
+	Player      *domain.PlayerProfile `json:"player,omitempty"`
 }
 
 // HarvestFarmResponse is returned after harvesting Food from an active Polder Farm silo.
@@ -184,6 +184,9 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		`, newPlayerResRaw, st.ID, playerID); err != nil {
 			return domain.StructureDTO{}, fmt.Errorf("update player after home hut: %w", err)
 		}
+		if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+			return domain.StructureDTO{}, err
+		}
 		if err := upsertStructureShare(ctx, tx, st.ID, playerID, blueprint.Cost, 0); err != nil {
 			return domain.StructureDTO{}, fmt.Errorf("record home hut share: %w", err)
 		}
@@ -256,15 +259,22 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 
 		var playerResRaw []byte
 		var playerCoins int
+		var lockedLastH3 *string
 		var beaconExpiresAt *time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT resources, coins, beacon_buff_expires_at
+			SELECT resources, coins, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at
 			FROM players
 			WHERE id = $1
 			FOR UPDATE
-		`, playerID).Scan(&playerResRaw, &playerCoins, &beaconExpiresAt)
+		`, playerID).Scan(&playerResRaw, &playerCoins, &lockedLastH3, &beaconExpiresAt)
 		if err != nil {
 			return domain.StructureDTO{}, fmt.Errorf("lock player for market charter: %w", err)
+		}
+		if lockedLastH3 == nil || *lockedLastH3 == "" {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "location_required", "report your location before placing structures")
+		}
+		if dist, dErr := geo.GridDistance(*lockedLastH3, h3Index); dErr != nil || dist > s.cfg.InteractionRadius {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "move closer to place a structure on this hex")
 		}
 		var playerRes domain.Resources
 		if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
@@ -317,6 +327,9 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		`, newPlayerResRaw, charterCoins, eraGain, playerID); err != nil {
 			return domain.StructureDTO{}, fmt.Errorf("deduct market charter: %w", err)
 		}
+		if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+			return domain.StructureDTO{}, err
+		}
 		ref := st.ID
 		if err := recordCoinLedger(ctx, tx, playerID, -charterCoins, "market_charter", &ref); err != nil {
 			return domain.StructureDTO{}, fmt.Errorf("record market charter coin ledger: %w", err)
@@ -345,6 +358,22 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		}
 		if !terr.ContainsHex(h3Index) {
 			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "outside_territory", "this hex is outside your connected territory")
+		}
+
+		// No existing structure rows are locked here. Take the player lock only
+		// after territory reads, then recheck location before inserting.
+		var lockedLastH3 *string
+		if err := tx.QueryRow(ctx, `
+			SELECT CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+			FROM players WHERE id = $1 FOR UPDATE
+		`, playerID).Scan(&lockedLastH3); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("lock player for structure placement: %w", err)
+		}
+		if lockedLastH3 == nil || *lockedLastH3 == "" {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "location_required", "report your location before placing structures")
+		}
+		if dist, dErr := geo.GridDistance(*lockedLastH3, h3Index); dErr != nil || dist > s.cfg.InteractionRadius {
+			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "move closer to place a structure on this hex")
 		}
 
 		progressRaw, err := json.Marshal(domain.Resources{})
@@ -452,7 +481,7 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	var homeStructureID, lastH3 *string
 	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, home_structure_id::text, last_h3, beacon_buff_expires_at
+		SELECT faction_id::text, username, resources, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -503,6 +532,14 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		}
 	}
 
+	visibleTarget, err := structureActionCellVisible(ctx, tx, playerID, st)
+	if err != nil {
+		return ContributeResponse{}, err
+	}
+	if !visibleTarget && !remoteCovered {
+		return ContributeResponse{}, newAppError(http.StatusForbidden, "structure_hidden", "structure details are outside your active vision")
+	}
+
 	applied := offer.ClampToRemaining(st.Cost, st.Progress)
 	if !applied.HasPositive() {
 		return ContributeResponse{}, newAppError(http.StatusConflict, "already_completed", "structure requires no further resources")
@@ -536,6 +573,9 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		WHERE id = $3
 	`, newPlayerResRaw, eraGain, playerID); err != nil {
 		return ContributeResponse{}, fmt.Errorf("deduct player resources: %w", err)
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return ContributeResponse{}, err
 	}
 
 	appliedRaw, err := json.Marshal(applied)
@@ -672,11 +712,13 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	st.Progress = newProgress
 	st.InTerritory = true
 	st.Connected = completed
-	updatedSlice := []domain.StructureDTO{st}
-	if err := attachStructureShares(ctx, tx, playerID, updatedSlice); err != nil {
-		return ContributeResponse{}, err
+	if visibleTarget {
+		updatedSlice := []domain.StructureDTO{st}
+		if err := attachStructureShares(ctx, tx, playerID, updatedSlice); err != nil {
+			return ContributeResponse{}, err
+		}
+		st = updatedSlice[0]
 	}
-	st = updatedSlice[0]
 
 	var frontierEv *eventbus.Event
 	if completed {
@@ -696,18 +738,27 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		s.bus.Publish(ctx, *frontierEv)
 	}
 
+	if !visibleTarget {
+		// The contribution is intentionally durable through Remote Logistics, but
+		// hidden-site state, actor IDs, rewards, and even the caller profile are
+		// not returned. A later visible sync can reveal the committed result.
+		return ContributeResponse{}, nil
+	}
 	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {
 		return ContributeResponse{}, err
 	}
 
-	return ContributeResponse{
-		Structure:   st,
-		Applied:     applied,
-		Completed:   completed,
-		CoinsGained: callerCaravanCoins,
-		Player:      profile,
-	}, nil
+	response := ContributeResponse{
+		Structure: &st,
+		Applied:   &applied,
+		Completed: &completed,
+		Player:    &profile,
+	}
+	if callerCaravanCoins != 0 {
+		response.CoinsGained = &callerCaravanCoins
+	}
+	return response, nil
 }
 
 // HarvestFarm collects stockpiled Food from an active Polder Farm within interaction range (k <= 1).
@@ -758,7 +809,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	var lastH3, homeStructureID *string
 	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, last_h3, home_structure_id::text, beacon_buff_expires_at
+		SELECT faction_id::text, username, resources, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, home_structure_id::text, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -782,6 +833,9 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	dist, err := geo.GridDistance(*lastH3, st.H3Index)
 	if err != nil || dist > s.cfg.InteractionRadius {
 		return HarvestFarmResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to harvest this farm")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return HarvestFarmResponse{}, err
 	}
 
 	now := time.Now().UTC()
@@ -883,8 +937,8 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	if _, err := uuid.Parse(structureID); err != nil {
 		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
 	}
-	if amount <= 0 {
-		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "invalid_deposit", "deposit amount must be positive")
+	if amount <= 0 || !fitsDatabaseInt(amount) {
+		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "invalid_deposit", "deposit amount must be a positive database-sized integer")
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -911,6 +965,9 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	var granaryFood float64
 	if err := tx.QueryRow(ctx, `SELECT granary_food FROM factions WHERE id = $1 FOR UPDATE`, factionID).Scan(&granaryFood); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("lock faction: %w", err)
+	}
+	if granaryFood < 0 || math.IsNaN(granaryFood) || math.IsInf(granaryFood, 0) {
+		return DepositFoodResponse{}, fmt.Errorf("invalid faction granary balance")
 	}
 
 	structRows, err := tx.Query(ctx, `
@@ -947,12 +1004,13 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	var playerResRaw []byte
 	var lastH3 *string
 	var beaconExpiresAt *time.Time
+	var eraScore, coins int
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, last_h3, beacon_buff_expires_at
+		SELECT faction_id::text, username, resources, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at, era_score, coins
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &beaconExpiresAt)
+	`, playerID).Scan(&playerFactionID, &username, &playerResRaw, &lastH3, &beaconExpiresAt, &eraScore, &coins)
 	if err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("lock player for deposit: %w", err)
 	}
@@ -970,6 +1028,9 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	if err != nil || dist > s.cfg.InteractionRadius {
 		return DepositFoodResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to an active structure to deposit Food")
 	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, *target); err != nil {
+		return DepositFoodResponse{}, err
+	}
 
 	_, _, granaryCap := ComputeFactionMetrics(factionStructs)
 	space := int(math.Ceil(float64(granaryCap) - granaryFood - 1e-9))
@@ -986,8 +1047,24 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return DepositFoodResponse{}, err
 	}
+	if playerRes.HasNegative() || eraScore < 0 || coins < 0 {
+		return DepositFoodResponse{}, fmt.Errorf("invalid negative player balance")
+	}
 	if playerRes.Food < deposited {
 		return DepositFoodResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough Food to deposit")
+	}
+
+	var existingFed int
+	err = tx.QueryRow(ctx, `SELECT granary_food_fed FROM structure_shares WHERE structure_id = $1 AND player_id = $2 FOR UPDATE`, target.ID, playerID).Scan(&existingFed)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return DepositFoodResponse{}, fmt.Errorf("load existing granary share: %w", err)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		existingFed = 0
+	}
+	newFed, ok := checkedAddNonNegative(existingFed, deposited)
+	if !ok || !fitsDatabaseInt(newFed) {
+		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow granary share")
 	}
 
 	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
@@ -996,9 +1073,24 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	if err != nil {
 		return DepositFoodResponse{}, err
 	}
+	if alreadyMinted < 0 {
+		return DepositFoodResponse{}, fmt.Errorf("invalid granary daily mint balance")
+	}
 	granaryCoins, _, coinTaperExhausted := ComputeGranaryCoinTaper(deposited, alreadyMinted)
+	newEraScore, ok := checkedAddNonNegative(eraScore, eraGain)
+	if !ok || !fitsDatabaseInt(newEraScore) {
+		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow Era Score")
+	}
+	newCoins, ok := checkedCoinBalance(coins, granaryCoins)
+	if !ok {
+		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow coin balance")
+	}
 	newGranary := math.Min(float64(granaryCap), granaryFood+float64(deposited))
-	newPlayerResRaw, err := json.Marshal(playerRes.Sub(domain.Resources{Food: deposited}))
+	newPlayerRes, ok := addResourceAmountChecked(playerRes, "food", -deposited)
+	if !ok {
+		return DepositFoodResponse{}, invalidTradeSize("deposit would create an invalid resource balance")
+	}
+	newPlayerResRaw, err := json.Marshal(newPlayerRes)
 	if err != nil {
 		return DepositFoodResponse{}, err
 	}
@@ -1012,10 +1104,13 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET resources = $1, era_score = era_score + $2, coins = coins + $3
+		SET resources = $1, era_score = $2, coins = $3
 		WHERE id = $4
-	`, newPlayerResRaw, eraGain, granaryCoins, playerID); err != nil {
+	`, newPlayerResRaw, newEraScore, newCoins, playerID); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("deduct player deposited food: %w", err)
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return DepositFoodResponse{}, err
 	}
 	if granaryCoins > 0 {
 		if err := addDailyCoinMint(ctx, tx, playerID, "granary_deposit", granaryCoins); err != nil {

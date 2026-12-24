@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,69 +9,27 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"civ-server/internal/auth"
+	"github.com/go-chi/chi/v5"
 )
 
-func TestTileAndPlacesHandlers(t *testing.T) {
-	dir := t.TempDir()
-	tileDir := filepath.Join(dir, "15", "16784")
-	if err := os.MkdirAll(tileDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Minimal 1x1 PNG header bytes (just verifying exact file bytes & headers)
-	tileBytes := []byte("\x89PNG\r\n\x1a\ntile")
-	fallbackBytes := []byte("\x89PNG\r\n\x1a\nfallback")
-	placesBytes := []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Delft","class":"city"}}]}`)
-
-	if err := os.WriteFile(filepath.Join(tileDir, "10786.png"), tileBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "fallback.png"), fallbackBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "places.geojson"), placesBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	router := NewRouter(Dependencies{TilesDir: dir})
-
-	// 1. Existing tile returns 200 and tile bytes
-	req := httptest.NewRequest(http.MethodGet, "/tiles/15/16784/10786.png?v=minish1", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for existing tile, got %d", rec.Code)
-	}
-	if rec.Body.String() != string(tileBytes) {
-		t.Fatalf("unexpected tile body %q", rec.Body.String())
-	}
-
-	// 2. Missing tile inside valid coordinate range serves fallback.png
-	req = httptest.NewRequest(http.MethodGet, "/tiles/15/100/100.png", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || rec.Body.String() != string(fallbackBytes) {
-		t.Fatalf("expected fallback 200, got %d body=%q", rec.Code, rec.Body.String())
-	}
-
-	// 3. Invalid / traversal coordinates rejected with 400 or 404
-	for _, bad := range []string{"/tiles/abc/1/2.png", "/tiles/2/99/99.png", "/tiles/15/../10786.png"} {
-		req = httptest.NewRequest(http.MethodGet, bad, nil)
-		rec = httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
-			t.Fatalf("expected 400/404 for %s, got %d", bad, rec.Code)
+func TestRawMapRoutesAreRemoved(t *testing.T) {
+	router := NewRouter(Dependencies{})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, path := range []string{
+			"/tiles/15/16784/10786.png",
+			"/tiles/1/0/0.png",
+			"/tiles/places.geojson",
+			"/tiles/../places.geojson",
+		} {
+			req := httptest.NewRequest(method, path, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("%s %s status=%d want 404 body=%s", method, path, rec.Code, rec.Body.String())
+			}
 		}
-	}
-
-	// 4. places.geojson returns 200 with GeoJSON content-type
-	req = httptest.NewRequest(http.MethodGet, "/tiles/places.geojson", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for places.geojson, got %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/geo+json" {
-		t.Fatalf("expected application/geo+json, got %q", ct)
 	}
 }
 
@@ -195,5 +154,183 @@ func TestLandingPageAndAssets(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for missing asset, got %d", rec.Code)
+	}
+}
+
+type countingSessionValidator struct{ calls int }
+
+func (v *countingSessionValidator) ValidateSession(context.Context, *auth.Claims) error {
+	v.calls++
+	return auth.ErrInvalidSession
+}
+
+func TestProtectedGetLimitRunsBeforeSessionLookup(t *testing.T) {
+	const secret = "test_jwt_secret_minimum_32_characters"
+	token, err := auth.GenerateToken(secret, "player-1", "tester", "faction-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator := &countingSessionValidator{}
+	readLimit := rateLimitPlayer(newTokenBucketLimiter(0.0001, 1))
+	sessionLimit := auth.SessionMiddleware(validator, writeError)
+	r := chi.NewRouter()
+	r.Use(auth.Middleware(secret, writeError))
+	r.With(readLimit, sessionLimit).Get("/api/v1/world/bootstrap", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	for i, want := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/world/bootstrap", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("request %d status=%d want=%d", i+1, rec.Code, want)
+		}
+	}
+	if validator.calls != 1 {
+		t.Fatalf("session validator calls=%d want 1; limited flood reached database", validator.calls)
+	}
+}
+
+func TestEveryProtectedRouteRejectsRevokedToken(t *testing.T) {
+	const secret = "test_jwt_secret_minimum_32_characters"
+	token, err := auth.GenerateToken(secret, "player-1", "tester", "faction-1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator := &countingSessionValidator{}
+	router := NewRouter(Dependencies{JWTSecret: secret, SessionValidator: validator})
+	id := "00000000-0000-0000-0000-000000000001"
+	routes := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/state"},
+		{http.MethodGet, "/api/v1/world/bootstrap"},
+		{http.MethodPost, "/api/v1/location"},
+		{http.MethodPost, "/api/v1/hexes/h3/harvest"},
+		{http.MethodPost, "/api/v1/findings/" + id + "/claim"},
+		{http.MethodPost, "/api/v1/structures"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/contribute"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/harvest"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/deposit"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/cancel-blueprint"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/demolish"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/for-sale"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/cancel-sale"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/buy-structure"},
+		{http.MethodPost, "/api/v1/structures/" + id + "/relocate"},
+		{http.MethodGet, "/api/v1/markets/" + id},
+		{http.MethodPost, "/api/v1/markets/" + id + "/listings"},
+		{http.MethodPost, "/api/v1/markets/" + id + "/listings/1/buy"},
+		{http.MethodPost, "/api/v1/markets/" + id + "/listings/1/cancel"},
+		{http.MethodPost, "/api/v1/markets/" + id + "/collect-tax"},
+		{http.MethodPost, "/api/v1/markets/" + id + "/npc/sell"},
+		{http.MethodPost, "/api/v1/markets/" + id + "/npc/buy"},
+		{http.MethodPost, "/api/v1/home/place"},
+		{http.MethodPost, "/api/v1/home/upgrade"},
+		{http.MethodPost, "/api/v1/home/relics/slot"},
+		{http.MethodPost, "/api/v1/account/password"},
+		{http.MethodPost, "/api/v1/account/location-recovery"},
+		{http.MethodPost, "/api/v1/account/reset"},
+	}
+	for _, route := range routes {
+		req := httptest.NewRequest(route.method, route.path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s status=%d want 401 body=%s", route.method, route.path, rec.Code, rec.Body.String())
+		}
+	}
+	if validator.calls != len(routes) {
+		t.Fatalf("session validator calls=%d want %d", validator.calls, len(routes))
+	}
+}
+
+func TestPublicHealthFloodReturns429BeforeDatabasePing(t *testing.T) {
+	calls := 0
+	router := NewRouter(Dependencies{
+		healthCheck: func(context.Context) error {
+			calls++
+			return nil
+		},
+	})
+	for i := 0; i < publicHealthBurst+1; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.RemoteAddr = "198.51.100.44:1234"
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		want := http.StatusOK
+		if i == publicHealthBurst {
+			want = http.StatusTooManyRequests
+		}
+		if rec.Code != want {
+			t.Fatalf("health request %d status=%d want=%d body=%s", i+1, rec.Code, want, rec.Body.String())
+		}
+	}
+	if calls != publicHealthBurst {
+		t.Fatalf("database pings=%d want %d; limited flood reached health check", calls, publicHealthBurst)
+	}
+}
+
+func TestPublicFileAndMetadataRoutesAreThrottled(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		path    string
+		burst   int
+		firstOK int
+	}{
+		{name: "landing", path: "/", burst: publicStaticBurst, firstOK: http.StatusOK},
+		{name: "asset", path: "/assets/ic_launcher.png", burst: publicStaticBurst, firstOK: http.StatusOK},
+		{name: "version", path: "/api/v1/app/version", burst: publicDownloadBurst, firstOK: http.StatusNotFound},
+		{name: "apk", path: "/download/civgeo.apk", burst: publicDownloadBurst, firstOK: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := NewRouter(Dependencies{})
+			for i := 0; i < tc.burst+1; i++ {
+				req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+				req.RemoteAddr = "198.51.100.45:1234"
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				want := tc.firstOK
+				if i == tc.burst {
+					want = http.StatusTooManyRequests
+				}
+				if rec.Code != want {
+					t.Fatalf("request %d status=%d want=%d body=%s", i+1, rec.Code, want, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestPublicRateLimitSeparatesClientsUsingTrustedProxy(t *testing.T) {
+	t.Setenv("TRUSTED_PROXY_CIDRS", "203.0.113.0/24")
+	calls := 0
+	router := NewRouter(Dependencies{healthCheck: func(context.Context) error {
+		calls++
+		return nil
+	}})
+	for i := 0; i < publicHealthBurst+1; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.RemoteAddr = "203.0.113.10:1234"
+		req.Header.Set("X-Forwarded-For", "198.51.100.60")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if i < publicHealthBurst && rec.Code != http.StatusOK {
+			t.Fatalf("first client request %d status=%d", i+1, rec.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.RemoteAddr = "203.0.113.10:1234"
+	req.Header.Set("X-Forwarded-For", "198.51.100.61")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("independent client shared limited bucket: status=%d", rec.Code)
+	}
+	if calls != publicHealthBurst+1 {
+		t.Fatalf("health calls=%d want %d", calls, publicHealthBurst+1)
 	}
 }

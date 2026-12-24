@@ -209,8 +209,15 @@ class CivApiClient(
         token: String,
         currentPassword: String,
         newPassword: String,
-    ): StatusResponse =
+    ): AuthResponse =
         post(baseUrl, "/api/v1/account/password", ChangePasswordRequest(currentPassword, newPassword), token)
+
+    suspend fun recoverLocation(
+        baseUrl: String,
+        token: String,
+        currentPassword: String,
+    ): StatusResponse =
+        post(baseUrl, "/api/v1/account/location-recovery", LocationRecoveryRequest(currentPassword), token)
 
     suspend fun resetProgress(
         baseUrl: String,

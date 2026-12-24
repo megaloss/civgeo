@@ -1,0 +1,298 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
+)
+
+func TestStrictFogPostgresBootstrapAndLocationWireContract(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "strict-fog", 0)
+	const regionID = "strict-fog-secret-region"
+	const zero = `{"food":0,"wood":0,"stone":0,"science":0}`
+	activeCell := insertEraLocationHex(t, ctx, pool, regionID, 52.0185, 4.4325, zero, "tree_oak")
+	shroudedCell := insertEraLocationHex(t, ctx, pool, regionID, 52.0285, 4.4325, zero, "tree_oak")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+		VALUES ($1, $2, now()), ($1, $3, now() - interval '73 hours')
+	`, playerID, activeCell, shroudedCell); err != nil {
+		t.Fatal(err)
+	}
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 0, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	bootstrap, err := world.Bootstrap(ctx, playerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(bootstrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := top["regions"]; exists {
+		t.Fatalf("bootstrap exposed regions: %s", raw)
+	}
+	if strings.Contains(string(raw), regionID) {
+		t.Fatalf("bootstrap exposed secret region identity: %s", raw)
+	}
+	var hexes []map[string]json.RawMessage
+	if err := json.Unmarshal(top["discovered_hexes"], &hexes); err != nil {
+		t.Fatal(err)
+	}
+	if len(hexes) != 2 {
+		t.Fatalf("known hex count = %d, want 2", len(hexes))
+	}
+	for _, hex := range hexes {
+		var id, visibility string
+		if err := json.Unmarshal(hex["h3_index"], &id); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(hex["visibility"], &visibility); err != nil {
+			t.Fatal(err)
+		}
+		if id == shroudedCell {
+			if visibility != "shrouded" || len(hex) != 3 || hex["boundary"] == nil {
+				t.Fatalf("shrouded wire shape = %v, want exactly three fields", hex)
+			}
+			for _, key := range []string{"terrain_type", "terrain_color", "center", "parent_h3", "region_id", "resource_node", "base_yields", "owner_faction_id", "first_discovered_by", "in_territory", "next_harvest_at"} {
+				if _, exists := hex[key]; exists {
+					t.Fatalf("shrouded hex exposed %s: %v", key, hex)
+				}
+			}
+		}
+		if id == activeCell {
+			if visibility != "active" || hex["terrain_color"] == nil || hex["terrain_type"] == nil || hex["center"] == nil {
+				t.Fatalf("active control lacks authorized terrain: %v", hex)
+			}
+			if hex["parent_h3"] != nil || hex["region_id"] != nil {
+				t.Fatalf("active hex exposed internal region fields: %v", hex)
+			}
+		}
+	}
+
+	// Accepted movement returns active data only and never internal parent/region IDs.
+	previousLat, previousLon := 52.0187, 4.4325
+	previousCell := insertEraLocationHex(t, ctx, pool, regionID, previousLat, previousLon, zero, "")
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
+		       last_reported_lon = $4, last_reported_at = $5
+		WHERE id = $1
+	`, playerID, previousCell, previousLat, previousLon, time.Now().UTC().Add(-20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	location, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: 52.0185, Lon: 4.4325, AccuracyM: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !location.MovementAccepted {
+		t.Fatalf("control movement rejected: %+v", location)
+	}
+	raw, err = json.Marshal(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locationTop map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &locationTop); err != nil {
+		t.Fatal(err)
+	}
+	hexes = nil
+	if err := json.Unmarshal(locationTop["hexes"], &hexes); err != nil {
+		t.Fatal(err)
+	}
+	if len(hexes) == 0 {
+		t.Fatal("accepted movement returned no active control hex")
+	}
+	for _, hex := range hexes {
+		if hex["visibility"] == nil || string(hex["visibility"]) != `"active"` {
+			t.Fatalf("location returned non-active delta: %v", hex)
+		}
+		if hex["terrain_color"] == nil || hex["parent_h3"] != nil || hex["region_id"] != nil {
+			t.Fatalf("location hex contract wrong: %v", hex)
+		}
+	}
+}
+
+func TestTerritoryBoundaryRequiresEveryCoveredCellVisible(t *testing.T) {
+	center, err := geo.LatLngToCell(52.0185, 4.4325)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := geo.GridDisk(center, 1)
+	if err != nil || len(disk) < 2 {
+		t.Fatalf("territory fixture disk: %v, %v", disk, err)
+	}
+	homeID := "visible-home"
+	territory := domain.TerritoryDTO{
+		HasHome: true, HomeStructureID: &homeID,
+		Zones: []domain.TerritoryZoneDTO{{
+			StructureID: homeID, CenterH3: center, BuildRadius: 1,
+			Connected: true, Status: "active",
+		}},
+		BoundaryGeoJSON: json.RawMessage(`{"type":"Polygon"}`),
+	}
+	structures := []domain.StructureDTO{{ID: homeID, H3Index: center}}
+	visible := make(map[string]struct{}, len(disk)-1)
+	for _, cell := range disk[1:] {
+		visible[cell] = struct{}{}
+	}
+	filteredStructures, filtered := filterVisibleTerritory(structures, territory, visible)
+	if filtered.BoundaryGeoJSON != nil {
+		t.Fatal("territory polygon crossed one hidden covered cell")
+	}
+	if len(filtered.Zones) != 0 {
+		t.Fatal("territory zone/orphan ring crossed one hidden covered cell")
+	}
+	for _, st := range filteredStructures {
+		if st.InTerritory {
+			t.Fatal("partially visible zone marked structure territory")
+		}
+	}
+	visible[disk[0]] = struct{}{}
+	_, filtered = filterVisibleTerritory(structures, territory, visible)
+	if len(filtered.BoundaryGeoJSON) == 0 || len(filtered.Zones) != 1 {
+		t.Fatal("fully visible territory control lost its boundary or zone")
+	}
+}
+
+func TestStrictFogPostgresRejectedReportReturnsNoWorldDeltas(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "strict-fog-rejected", 0)
+	const regionID = "strict-fog-rejected-region"
+	const zero = `{"food":0,"wood":0,"stone":0,"science":0}`
+	currentLat, currentLon := 52.1185, 4.5325
+	cell := insertEraLocationHex(t, ctx, pool, regionID, currentLat, currentLon, zero, "tree_oak")
+	parent, err := geo.ParentCell(cell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var findingID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO findings (h3_index, kind, claim_mode, title, reward, lat, lon)
+		VALUES ($1, 'resource_cache', 'per_player', 'strict-fog-secret-finding', $2::jsonb, $3, $4)
+		RETURNING id::text
+	`, cell, zero, currentLat, currentLon).Scan(&findingID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM findings WHERE id = $1`, findingID)
+	})
+	var eventSeq int64
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO region_events (parent_h3, event_type, payload)
+		VALUES ($1, 'FindingClaimed', $2::jsonb) RETURNING seq
+	`, parent, `{"h3_index":"`+cell+`","title":"strict-fog-secret-event"}`).Scan(&eventSeq); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM region_events WHERE seq = $1`, eventSeq)
+	})
+	// Authorize the full Home build disk before checking rejected-response
+	// redaction. This makes the empty territory assertion meaningful.
+	homeDisk, err := geo.GridDisk(cell, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, diskCell := range homeDisk {
+		if diskCell != cell {
+			var exists bool
+			if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE h3_index = $1)`, diskCell).Scan(&exists); err != nil {
+				t.Fatal(err)
+			}
+			if !exists {
+				center, centerErr := geo.CellCenter(diskCell)
+				if centerErr != nil {
+					t.Fatal(centerErr)
+				}
+				insertEraLocationHex(t, ctx, pool, regionID, center.Lat, center.Lon, zero, "")
+			}
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+			VALUES ($1, $2, now())
+			ON CONFLICT (player_id, h3_index) DO UPDATE SET last_visited_at = now()
+		`, playerID, diskCell); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var factionID string
+	if err := pool.QueryRow(ctx, `SELECT faction_id::text FROM players WHERE id = $1`, playerID).Scan(&factionID); err != nil {
+		t.Fatal(err)
+	}
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (
+			h3_index, faction_id, builder_id, kind, status, cost, progress,
+			vision_radius, build_radius, completed_at
+		) VALUES ($1, $2, $3, 'hut', 'active', $4::jsonb, $4::jsonb, 0, 1, now())
+		RETURNING id::text
+	`, cell, factionID, playerID, zero).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM structures WHERE id = $1`, homeID)
+	})
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO structure_shares (structure_id, player_id, wood, stone)
+		VALUES ($1, $2, 1, 1)
+	`, homeID, playerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET home_structure_id = $2, last_h3 = $3, last_lat = $4, last_lon = $5,
+		       last_reported_h3 = $3, last_reported_lat = $4, last_reported_lon = $5,
+		       verified_location_at = now() - interval '31 seconds',
+		       last_reported_at = now() - interval '31 seconds',
+		       last_location_at = now() - interval '31 seconds',
+		       location_revalidation_required = TRUE
+		WHERE id = $1
+	`, playerID, homeID, cell, currentLat, currentLon); err != nil {
+		t.Fatal(err)
+	}
+	world := NewWorldService(pool, config.Config{
+		VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35,
+	}, eventbus.NewInMemoryBus(nil))
+	response, err := world.UpdateLocation(ctx, playerID, LocationRequest{
+		Lat: currentLat, Lon: currentLon, AccuracyM: 10, SinceSeq: 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.MovementAccepted {
+		t.Fatal("reward-free revalidation unexpectedly accepted movement")
+	}
+	if len(response.Hexes) != 0 || len(response.Findings) != 0 || len(response.Structures) != 0 ||
+		len(response.NearbyPlayers) != 0 || len(response.Events) != 0 || response.Territory.HasHome ||
+		response.Territory.HomeStructureID != nil || len(response.Territory.Zones) != 0 ||
+		len(response.Territory.BoundaryGeoJSON) != 0 {
+		t.Fatalf("rejected report returned world deltas: %+v", response)
+	}
+	raw, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{findingID, "strict-fog-secret-finding", "strict-fog-secret-event"} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("rejected response exposed %q: %s", secret, raw)
+		}
+	}
+	if response.LatestSeq != 0 {
+		t.Fatalf("rejected response advanced cursor to %d", response.LatestSeq)
+	}
+	// Caller-owned profile Home metadata is intentionally distinct from the
+	// filtered world Structure/Territory DTOs.
+	if response.Player.HomeStructureID == nil || *response.Player.HomeStructureID != homeID {
+		t.Fatal("caller-owned Home profile control was unexpectedly redacted")
+	}
+}

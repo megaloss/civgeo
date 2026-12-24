@@ -71,6 +71,8 @@ fun SettingsScreen(
     var currentPass by remember { mutableStateOf("") }
     var newPass by remember { mutableStateOf("") }
     var confirmPass by remember { mutableStateOf("") }
+    var recoveryPass by remember { mutableStateOf("") }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetStructures by remember { mutableStateOf(true) }
 
@@ -360,10 +362,37 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Restart Gameplay (Progress Reset)
+            SectionCard("Location Verification") {
+                Text(
+                    text = "A verified fix authorizes nearby actions for 10 minutes. If you moved since an old or legacy fix, restart verification with your password. This does not reset gameplay progress.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                )
+                OutlinedButton(
+                    onClick = { showRecoveryDialog = true },
+                    enabled = !state.isSettingsBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Restart Location Verification")
+                }
+            }
+
+            // 4. Existing away rules — informational only
+            SectionCard("While You Are Away") {
+                Text(
+                    text = "Explored hexes shroud after 72 hours without vision coverage. " +
+                        "An empty faction Granary starts Famine; its existing 48-hour grace ends before structure decay can begin. " +
+                        "After 30 days of inactivity, the daily sweep reduces structure shares by 50%. " +
+                        "Returning, keeping structures supplied, and staying active help avoid these existing rules.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                )
+            }
+
+            // 5. Restart Gameplay (Progress Reset)
             SectionCard("Restart Gameplay") {
                 Text(
-                    text = "Reset your personal Fog of War, harvests, finding claims, walked distance, and inventory back to a fresh start.",
+                    text = "Reset your personal Fog of War, harvests, finding claims, walked distance, Era Score to 0, and inventory back to a fresh start. Pioneer and Founder rewards already claimed stay claimed and cannot be received again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                 )
@@ -379,7 +408,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. App Version & Manual Update Check
+            // 6. App Version & Manual Update Check
             SectionCard("App Version") {
                 Text(
                     text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
@@ -398,6 +427,44 @@ fun SettingsScreen(
         }
     }
 
+    if (showRecoveryDialog) {
+        AlertDialog(
+            onDismissRequest = { showRecoveryDialog = false },
+            title = { Text("Restart Location Verification?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This clears only your old GPS verification state. Inventory, discoveries, claims, structures, and Era progress stay unchanged. You will need two credible location reports at your current position.")
+                    OutlinedTextField(
+                        value = recoveryPass,
+                        onValueChange = { recoveryPass = it },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRecoveryDialog = false
+                        viewModel.recoverLocation(recoveryPass)
+                        recoveryPass = ""
+                    },
+                    enabled = recoveryPass.isNotBlank() && !state.isSettingsBusy,
+                ) {
+                    Text("Restart Verification")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showRecoveryDialog = false
+                    recoveryPass = ""
+                }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
@@ -406,6 +473,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "This clears all hexes you discovered, 6h harvests, claimed and slotted Relics, walked distance, Era Score (0), personal Home Hut, active personal Market listings, and resets resources to 20 Food / 20 Wood / 10 Stone / 0 Science and 100 Coins.\n\n" +
+                            "You return to Settler Era progress from 0. Claimed Pioneer/Founder rewards are permanent one-time account rewards and will not be granted again.\n\n" +
                             "Teammates' shares and escrowed Market listings are protected. Faction Granary food is adjusted by your fed share and clamped to capacity (or reset to 100 Food if solo).",
                     )
                     Row(

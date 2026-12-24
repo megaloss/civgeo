@@ -105,12 +105,11 @@ class ExplorationForegroundService : Service() {
                         lon = lon,
                         accuracyM = accuracyM,
                         sinceSeq = latestSeq,
-                        simulated = false,
                     ),
                 )
             }.onSuccess { res ->
                 latestSeq = maxOf(latestSeq, res.latestSeq)
-                ExplorationBus.emitSync(BackgroundLocationSync(lat, lon, res))
+                ExplorationBus.emitSync(BackgroundLocationSync(session.serverUrl, token, lat, lon, res))
 
                 val liveSettings = sessionStore.loadSettings()
                 val visibleHexes = res.hexes.map { it.h3Index }.toSet()

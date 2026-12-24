@@ -36,27 +36,27 @@ func TestResourcesClampAndAffordability(t *testing.T) {
 
 func TestCreditedWalkDistance(t *testing.T) {
 	// Walking at 2.0 m/s -> 100% credit
-	if got := CreditedWalkDistance(100, 50, 10, false); got != 100 {
+	if got := CreditedWalkDistance(100, 50, 10); got != 100 {
 		t.Fatalf("expected 100m walking credit, got %v", got)
 	}
 	// Cycling at 6.0 m/s -> 50% credit
-	if got := CreditedWalkDistance(120, 20, 12, false); got != 60 {
+	if got := CreditedWalkDistance(120, 20, 12); got != 60 {
 		t.Fatalf("expected 60m cycling credit, got %v", got)
 	}
 	// Driving at 15.0 m/s -> 0% credit
-	if got := CreditedWalkDistance(300, 20, 10, false); got != 0 {
+	if got := CreditedWalkDistance(300, 20, 10); got != 0 {
 		t.Fatalf("expected 0m driving credit, got %v", got)
 	}
-	// Simulated Walk Sim -> 0% credit
-	if got := CreditedWalkDistance(100, 50, 5, true); got != 0 {
-		t.Fatalf("expected 0m simulated credit, got %v", got)
-	}
 	// Jitter < 15m -> 0% credit
-	if got := CreditedWalkDistance(10, 10, 8, false); got != 0 {
+	if got := CreditedWalkDistance(10, 10, 8); got != 0 {
 		t.Fatalf("expected 0m jitter credit, got %v", got)
 	}
+	// Non-positive elapsed time is never silently treated as one second.
+	if got := CreditedWalkDistance(20, 0, 10); got != 0 {
+		t.Fatalf("expected 0m for non-positive elapsed time, got %v", got)
+	}
 	// Coarse GPS > 50m -> 0% credit
-	if got := CreditedWalkDistance(100, 50, 65, false); got != 0 {
+	if got := CreditedWalkDistance(100, 50, 65); got != 0 {
 		t.Fatalf("expected 0m coarse GPS credit, got %v", got)
 	}
 }

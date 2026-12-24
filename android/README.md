@@ -2,54 +2,48 @@
 
 Native Kotlin + Jetpack Compose + MapLibre Native SDK client for **CivGeo**, configured by default to connect to `https://civ.example.com` (override with `CIV_API_BASE_URL` in `android/local.properties` or `-PCIV_API_BASE_URL=...`).
 
-See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed Canvas"** palette, icon silhouettes, and planned map asset specs.
+See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed Canvas"** palette, icon silhouettes, and strict-fog map rules.
 
 ## Architecture
 
 * `CivApp.kt` — Initializes `MapLibre.getInstance(this)`.
 * `MainActivity.kt` — Switches between `AuthScreen`, `WorldMapScreen`, and `SettingsScreen` via `GameViewModel`, configures edge-to-edge light status bar styling, renders an in-app **Update Available** dialog with a one-tap **Download Update** action, and handles foreground/background location & notification permissions.
 * `data/`
-  * `ApiModels.kt` — `@Serializable` DTOs matching the Go API JSON contract (including `coins`, `isCommercial`/`marketCommercialOk`/`marketSpacingBlocked`, `taxCoinsPending`, `MarketListingDto`, `MarketDetailsResponse`, `NPCTradeResponse`, `AppVersionDto`, `StructureShareDto`, `RelicItemDto`, `SlottedRelicDto`, `CollectedRelicDto`, `ClaimedRareRelicDto`, `HomeTierInfoDto`, `ClaimFindingResponse` with `sprite_key`/`relic_title`/`landmark_name`/`coins_gained`, `UpgradeHomeResponse`, `SlotRelicResponse`, password change & progress reset payloads).
-  * `CivApiClient.kt` — OkHttp + `kotlinx.serialization` client with structured `ApiException`, `fetchAppVersion`, `upgradeHome`, `slotRelic`, and Market P2P / NPC / Steward tax endpoints.
-  * `SessionStore.kt` — `SharedPreferences` persistence for JWT, username, editable Server URL, and `GameSettings` (background tracking, GPS interval mode, heading-up camera, finding/milestone alert & vibration filters).
+  * `ApiModels.kt` — `@Serializable` DTOs matching the Go API JSON contract, including strict active/fog hex data, resources, Market/NPC payloads, Relics, Home upgrades, password change, location recovery, and reset responses. Fog-only responses contain no terrain or center fields.
+  * `CivApiClient.kt` — OkHttp + `kotlinx.serialization` client with structured `ApiException`, authenticated bootstrap/location/game actions, app-version metadata, and APK download. There are no tile or place requests.
+  * `SessionStore.kt` — `SharedPreferences` persistence for JWT, username, editable Server URL, and `GameSettings`. It stores no map-detail cache.
 * `location/`
   * `LocationTracker.kt` — Foreground `FusedLocationProviderClient` updates with configurable **High (6s)**, **Balanced (12s)**, and **Saver (25s)** profiles.
-  * `CompassTracker.kt` — Tilt-compensated, display-rotation-aware Rotation Vector / Magnetometer compass heading (`[0°, 360°)`) without 90° pitch gimbal-lock flips.
-  * `AlertNotifier.kt` — Notification channels and vibration/sound alert dispatching filtered by player preferences for nearby Findings and Walk/Cycle milestones.
-  * `ExplorationBus.kt` — Process-local `SharedFlow` syncing background GPS location updates and stop signals with `GameViewModel`.
-  * `ExplorationForegroundService.kt` — TargetSDK 35–safe `FOREGROUND_SERVICE_LOCATION` service maintaining live exploration while backgrounded or screen-off with an ongoing notification and `"Stop"` action.
-* `map/GeoJsonBuilder.kt` — Pure Kotlin GeoJSON generator for Fog-of-War continental polygon holes, connected territory boundary (`buildTerritoryGeoJson`), disconnected orphan radius rings (`buildOrphanRingsGeoJson`), placement radius previews (`buildPlacementPreviewGeoJson`), interactive Wood/Stone/Food harvest overlays (`buildResourceNodesGeoJson` hiding hexes on cooldown), active-only category findings (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest` hidden in shrouded hexes), faded First Discoverer `claimed_rare_relics` plaques (`buildClaimedRareRelicsGeoJson`), tier-specific structures (`struct_hut`, `struct_hut_lv2`, `struct_hut_lv3`, `struct_hut_lv4` with Lv.1–Lv.4 tier labels & Level 4 `is_beacon` aura flag, `struct_farm` with live silo Food badges, `struct_*`), nearby players, and self marker with `bearing`.
+  * `CompassTracker.kt` — Tilt-compensated, display-rotation-aware compass heading without 90° pitch gimbal-lock flips.
+  * `AlertNotifier.kt` — Notification channels and vibration/sound alerts filtered by player preferences.
+  * `ExplorationBus.kt` — Process-local `SharedFlow` syncing background GPS updates and stop signals with `GameViewModel`; events carry session identity.
+  * `ExplorationForegroundService.kt` — TargetSDK 35-safe foreground location service with ongoing notification and **Stop** action.
+* `map/GeoJsonBuilder.kt` — Pure Kotlin GeoJSON generator for authenticated fog/active H3 boundaries, territory, placement previews, and active-only findings, claimed relics, structures, nearby players, and self marker. Non-active hexes cannot emit terrain or gameplay overlays.
 * `ui/`
-  * `RelicCatalog.kt` & `RelicModals.kt` — Canonical 31-relic drawable mapping (`R.drawable.relic_*` + category pins), spring-animated `ClaimCelebrationDialog` (`0.6x → 1.1x → 1.0x` + `CONFIRM` haptic + gold First Discoverer badge), and 3-column `RelicVaultSheet` + `RelicDetailDialog`.
-  * `GameViewModel.kt` — `StateFlow<GameUiState>` managing auth, bootstrap, connected territory, faction economy, Home tier & Relic Vault (`collectedRelics`, `claimedRareRelics`, `pendingClaimCelebration`), placement preview state, foreground/background location sync (including Wayfarer's Beacon alerts and `FrontierChartingStarted` / `FrontierExpanded` tile cache invalidation via `tileRefreshNonce`), camera & orientation state persistence, auto-center on first GPS fix, Heading-Up compass quick toggle, hex & Farm silo harvesting, Granary deposits, claims triggering celebration modals, co-op structure building, Home upgrades & Relic slotting, password change, and gameplay reset.
-  * `WorldMapScreen.kt` — MapLibre `MapView` rendering muted self-hosted Minish Cap raster tiles (`assets/civ_map_style.json` pointing at `<serverUrl>/tiles/{z}/{x}/{y}.png?v=minish4` with `raster-saturation: -0.15`, `raster-brightness-max: 0.96`, and `tileRefreshNonce` reload on `FrontierExpanded`), normalized `256×256` sprites with soft drop shadows and aligned map-pitched ground halos (`iconOffset`), warm parchment pedestals behind ready resource nodes, warm gold territory polygon + cool outside-territory contrast mask + dashed orphan/preview rings + dark-brown-cased `k=1` / current hex outlines + dashed teal `hex-frontier-outline`, golden Level 4 `structures-beacon-ring-layer`, pulsing `self-pulse-ring` beacon over structures, `player_ally` teammate sprites, faded `claimed-relics-symbol` plaques, feathered seamless `fog_canvas` (`512×512`) + `fog_wisps` (`384×384`) Fog of War & 3-day shroud (`0.84` opacity) hiding shrouded findings, compact collapsible top HUD (`hud_*` resources, clickable **Relic Vault** counter chip, Era badge, `cap/cap (+overflow)` Granary surplus formatting, expandable Supply Cart + 2 km Expedition + economy + active Relics & Beacon countdown), bottom-right **Compass** pill with red North triangle, **Home Quick-Jump**, and **Center on Me** FAB stack, plus a bottom-center **One-Tap Reachable Action Pill**.
-  * `SettingsScreen.kt` — Full in-app Settings UI for Background/Screen-Off Exploration Mode + Allow-All-The-Time permission shortcut, GPS profile selector, Heading-Up compass camera, Finding/Milestone alert toggles, Server URL, Change Password, Restart Gameplay confirmation dialog (with optional structure reset), App Version display + manual **Check for Updates**, and Log Out.
-  * `MarketSheet.kt` — 2-tab Market Exchange section (**P2P Listings** with escrow post/buy/cancel + **Town Vendor** 10-unit NPC buy/sell with diegetic empty/low-till messaging) and Steward-only **Collect Tax** card.
-  * `ActionSheets.kt` — Illustrated scrollable bottom sheets with Minish Cap header sprites, `hud_*` icon resource cost/reward pills, haptic feedback, construction progress bar with Lv.2+ **Remote Logistics** indicator, **Cancel Blueprint (100% Refund)**, **Relocate (15c)** / **Sell (50%)** / **Buy Structure** / **Demolish (25% Refund)** lifecycle controls, flexible onboarding **Set Home Here** with shared-building notice, claiming findings (`k <= 1`), harvesting fixed resource nodes, Frontier Edge expansion callouts, blueprint picker including **Market** charter validation (`k<=2` commercial, `k>3` spacing, `50W/40S/50c`), **Upgrade HQ** & **Relic Display Slots**, Stewardship plaque, active Farm Silo harvesting, and Faction Granary Food deposits.
+  * `MapStateReducer.kt` — Pure cache rules: location replaces whole hex objects; active-to-shrouded transitions purge terrain-dependent findings, structures, claimed relics, nearby players, and selections. Bootstrap replaces the complete hex map.
+  * `RelicCatalog.kt` & `RelicModals.kt` — Canonical Relic drawable mapping, claim celebration, Relic Vault, and Relic details.
+  * `GameViewModel.kt` — `StateFlow<GameUiState>` managing auth, bootstrap, location sync, faction economy, Home/Relics, placement, foreground/background exploration, claims, structures, Markets, password rotation, and reset. Responses and background events are guarded by captured token/server identity. Login/logout/server changes clear map state and stop tracking.
+  * `WorldMapScreen.kt` — MapLibre `MapView` rendering a neutral local style, active-only hex fills, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. It refreshes bootstrap on resume and every 60 seconds while visible. No raster source/layer, place labels, tile refresh nonce, or remote map-data URL exists.
+  * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
+  * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
+  * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, lifecycle, Home, Relic, and Granary controls.
 
-## Map Layer Stack (Bottom → Top)
+## Strict-fog map stack (bottom → top)
 
-1. `minish-base` (`GET <serverUrl>/tiles/{z}/{x}/{y}.png?v=minish4`, `raster-saturation: -0.15`, `raster-brightness-max: 0.96`, fallback `#6EC64A`) — muted Minish Cap overworld tiles baked with open-spaced front-up houses, courtyard-anchored civic/market/farm landmarks, and tile greenery
-2. `hex-hit-layer` (near-invisible tap hit area), `hex-harvested-tint`, `hex-outside-territory-tint` (`#2C405A` outer contrast), `territory-fill`/`border-glow`/`border-line` (warm gold connected territory), `territory-orphan-ring` (grey dashed ring), `territory-preview-fill`/`line` (orange dashed blueprint radius preview), and hex outlines (`hex-outline`, `hex-frontier-outline` dashed teal boundary rim, `hex-inrange-casing` + `hex-inrange-outline`, `hex-current-casing` + `hex-current-outline`)
-3. `places-label` (`GET <serverUrl>/tiles/places.geojson` rendered below feathered Fog of War)
-4. `resource-nodes-pedestal` (`#FFF8E7` / `#4A3E2D` ground circles) → `resource-nodes-symbol` (`res_*` drop-shadowed `256×256` RGBA scaling exponentially with `Expression.exponential(2.0f)`, `minzoom: 13.5`)
-5. `shroud-fill` + `shroud-edge-feather` (seamless `fog_canvas` at `0.84` opacity + blurred cloud edge over hexes > 3 days old without nearby active structure coverage; findings hidden)
-6. `fog-edge-shadow` → `fog-fill` (`512×512` `fog_canvas` at `1.0`) → `fog-wisps-fill` (`384×384` `fog_wisps` at `0.58`) → `fog-edge-feather` (blurred atmospheric cloud rim)
-7. Zoom-scaled hero tokens, map-pitched aligned halos & labels: `harvest-pip-symbol` (`res_harvest_ready`) → `structures-beacon-ring-layer` + `structures-halo-layer` + `structures-symbol` (`struct_hut`, `struct_hut_lv2..lv4`, `struct_farm`, `struct_*`, bottom-anchored with `iconOffset` centered on halo) → `claimed-relics-symbol` (faded `42%` `relic_golden_crown_pin` + `★ <username>` First Discoverer plaques) → `findings-halo-layer` + `findings-ring-layer` + `findings-symbol` (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest` centered on halo)
-8. `players-symbol` (`player_ally` hooded pawns + username snapped to hex center)
-9. `self-pulse-ring` + `self-circle` + `self-heading-symbol` (pulsing cobalt locator beacon & compass arrow rendered above structures)
+1. Neutral fixed background from local `assets/civ_map_style.json`; no sources or remote URLs in the style manifest.
+2. Active-only H3 terrain fills and interactive hex hit areas. Fog-only DTOs have exactly `h3_index`, `boundary`, and `visibility` on the server.
+3. Active-only territory, frontier, harvest, finding, claimed-relic, structure, and nearby-player overlays.
+4. **100%-opaque** fog and shroud polygons built from authenticated H3 boundaries using existing `fog_canvas.png` and `fog_wisps.png`. No translucent shroud reveals cached terrain.
+5. Existing hero tokens, labels, self beacon, compass, HUD, and action sheets.
+
+Old `GET /tiles/{z}/{x}/{y}` and `/tiles/places.geojson` endpoints return `404`. Public streets, terrain images, town names, and exact place coordinates are not client map data. Unknown areas stay neutral fog.
 
 ## Building & Running Tests
 
-### Via Docker (No local Android SDK needed)
-
 ```bash
-docker run --rm -v "$PWD/android:/project" -v civ_gradle_cache:/root/.gradle -w /project \
-  ghcr.io/cirruslabs/android-sdk:35 ./gradlew testDebugUnitTest assembleDebug --no-daemon
+./gradlew testDebugUnitTest assembleDebug --no-daemon
 ```
 
 The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. If `android/signing/debug.keystore` exists locally (gitignored), `app/build.gradle.kts` automatically uses it so debug builds keep a consistent signing certificate for in-place Android upgrades.
 
-### In Android Studio
-
-Open `android/` directly in Android Studio (JDK 17, Android SDK 35) and run on a physical Android phone or emulator.
+Open `android/` directly in Android Studio (JDK 17, Android SDK 35) to run on a physical Android phone or emulator.

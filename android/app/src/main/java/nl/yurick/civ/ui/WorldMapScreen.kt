@@ -85,7 +85,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import nl.yurick.civ.BuildConfig
 import nl.yurick.civ.R
 import nl.yurick.civ.data.LatLngDto
 import nl.yurick.civ.data.StructureBlueprints
@@ -129,20 +128,8 @@ import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
-import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
-import org.maplibre.android.style.layers.PropertyFactory.textAnchor
-import org.maplibre.android.style.layers.PropertyFactory.textColor
-import org.maplibre.android.style.layers.PropertyFactory.textField
-import org.maplibre.android.style.layers.PropertyFactory.textFont
-import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
-import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
-import org.maplibre.android.style.layers.PropertyFactory.textMaxWidth
-import org.maplibre.android.style.layers.PropertyFactory.textOffset
-import org.maplibre.android.style.layers.PropertyFactory.textOptional
-import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
-import java.net.URI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -153,7 +140,6 @@ private const val SRC_TERRITORY_PREVIEW = "civ-territory-preview-src"
 private const val SRC_MARKET_VALID = "civ-market-valid-src"
 private const val SRC_HOME_PLACE_RING = "civ-home-place-ring-src"
 private const val SRC_RELOCATE_RING = "civ-relocate-ring-src"
-private const val SRC_PLACES = "civ-places-src"
 private const val SRC_RESOURCES = "civ-resources-src"
 private const val SRC_SHROUD = "civ-shroud-src"
 private const val SRC_FOG = "civ-fog-src"
@@ -228,7 +214,7 @@ fun WorldMapScreen(
                 ExplorationForegroundService.start(context)
             } else {
                 tracker.start(intervalMode = state.settings.gpsIntervalMode) { loc ->
-                    viewModel.reportLocation(loc.latitude, loc.longitude, loc.accuracy, simulated = false)
+                    viewModel.reportLocation(loc.latitude, loc.longitude, loc.accuracy)
                     val map = mapRef
                     if (map != null && !latestState.hasCenteredOnLiveGps) {
                         viewModel.markCenteredOnLiveGps()
@@ -271,14 +257,14 @@ fun WorldMapScreen(
 
     LaunchedEffect(
         mapRef,
-        state.currentLat,
-        state.currentLon,
+        state.displayLat,
+        state.displayLon,
         state.hasCenteredOnLiveGps,
         state.hasCenteredOnBootstrap,
     ) {
         val map = mapRef ?: return@LaunchedEffect
-        val lat = state.currentLat ?: return@LaunchedEffect
-        val lon = state.currentLon ?: return@LaunchedEffect
+        val lat = state.displayLat ?: return@LaunchedEffect
+        val lon = state.displayLon ?: return@LaunchedEffect
         if (!state.hasCenteredOnLiveGps && !state.hasCenteredOnBootstrap && state.cameraLat == null) {
             viewModel.markCenteredOnBootstrap()
             map.moveCamera(
@@ -302,6 +288,14 @@ fun WorldMapScreen(
         onDispose { compass.stop() }
     }
 
+    LaunchedEffect(state.token) {
+        if (state.token == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            viewModel.refreshBootstrap()
+        }
+    }
+
     LaunchedEffect(state.bannerMessage) {
         val msg = state.bannerMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -316,7 +310,10 @@ fun WorldMapScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    mapView.onResume()
+                    viewModel.refreshBootstrap()
+                }
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
                 Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
@@ -329,22 +326,8 @@ fun WorldMapScreen(
         }
     }
 
-    LaunchedEffect(mapRef, state.tileRefreshNonce) {
-        val map = mapRef ?: return@LaunchedEffect
-        if (state.tileRefreshNonce <= 0) return@LaunchedEffect
-        val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
-        val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
-            .replace("?v=minish4", "?v=minish4&r=${state.tileRefreshNonce}")
-            .replace("__TILE_BASE_URL__", tileBase)
-        map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
-            initLayers(context, style, latestState, tileBase)
-            mapStyleReady = style
-        }
-    }
-
     LaunchedEffect(
         mapStyleReady,
-        state.regions,
         state.inRangeH3,
         state.hexesById,
         state.findingsById,
@@ -356,6 +339,8 @@ fun WorldMapScreen(
         state.relocatingStructureId,
         state.nearbyPlayers,
         state.currentH3,
+        state.player,
+        state.homePlaceH3,
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
         syncWorldSources(style, state)
@@ -363,13 +348,13 @@ fun WorldMapScreen(
 
     LaunchedEffect(
         mapStyleReady,
-        state.currentLat,
-        state.currentLon,
+        state.displayLat,
+        state.displayLon,
         state.headingDeg,
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>(SRC_SELF)
-            ?.setGeoJson(GeoJsonBuilder.buildSelfMarkerGeoJson(state.currentLat, state.currentLon, state.headingDeg))
+            ?.setGeoJson(GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg))
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "selfBeaconPulse")
@@ -416,11 +401,11 @@ fun WorldMapScreen(
                     }
                     ViewCompat.requestApplyInsets(mapView)
 
-                    val initLat = latestState.cameraLat ?: latestState.currentLat ?: 52.016
-                    val initLon = latestState.cameraLon ?: latestState.currentLon ?: 4.395
+                    val initLat = latestState.cameraLat ?: latestState.displayLat ?: 52.016
+                    val initLon = latestState.cameraLon ?: latestState.displayLon ?: 4.395
                     val initZoom = when {
                         latestState.cameraLat != null -> latestState.cameraZoom
-                        latestState.currentLat != null -> 15.8
+                        latestState.displayLat != null -> 15.8
                         else -> 14.5
                     }
                     map.cameraPosition = CameraPosition.Builder()
@@ -429,7 +414,7 @@ fun WorldMapScreen(
                         .tilt(latestState.cameraTilt)
                         .bearing(latestState.cameraBearing)
                         .build()
-                    if (latestState.currentLat != null && !latestState.hasCenteredOnBootstrap) {
+                    if (latestState.displayLat != null && !latestState.hasCenteredOnBootstrap) {
                         viewModel.markCenteredOnBootstrap()
                     }
 
@@ -455,11 +440,9 @@ fun WorldMapScreen(
                         }
                     }
 
-                    val tileBase = latestState.serverUrl.trimEnd('/').ifBlank { BuildConfig.DEFAULT_API_BASE_URL }
                     val styleJson = context.assets.open("civ_map_style.json").bufferedReader().use { it.readText() }
-                        .replace("__TILE_BASE_URL__", tileBase)
                     map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
-                        initLayers(context, style, latestState, tileBase)
+                        initLayers(context, style, latestState)
                         mapStyleReady = style
                     }
 
@@ -497,7 +480,7 @@ fun WorldMapScreen(
                 onOpenRelicVault = { showRelicVault = true },
                 onBuildHome = {
                     val h3 = state.currentH3
-                    if (h3 != null) {
+                    if (!h3.isNullOrBlank()) {
                         viewModel.selectHex(h3)
                     } else {
                         viewModel.refreshBootstrap()
@@ -508,7 +491,7 @@ fun WorldMapScreen(
 
         val homeId = state.player?.homeStructureId ?: state.territory.homeStructureId
         val homeStruct = homeId?.let { state.structuresById[it] }
-        val homeCenter = homeStruct?.let { state.hexesById[it.h3Index]?.center }
+        val homeCenter = homeStruct?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -582,9 +565,9 @@ fun WorldMapScreen(
 
             FloatingActionButton(
                 onClick = {
-                    val targetLat = latestState.currentLat ?: 52.016
-                    val targetLon = latestState.currentLon ?: 4.395
-                    val targetZoom = if (latestState.currentLat != null) 15.8 else 14.5
+                    val targetLat = latestState.displayLat ?: 52.016
+                    val targetLon = latestState.displayLon ?: 4.395
+                    val targetZoom = if (latestState.displayLat != null) 15.8 else 14.5
                     mapRef?.animateCamera(
                         CameraUpdateFactory.newCameraPosition(
                             CameraPosition.Builder()
@@ -747,7 +730,7 @@ private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
     if (state.selectedSheet != null || state.isSyncing || state.inRangeH3.isEmpty()) return null
 
     val finding = state.findingsById.values.firstOrNull { f ->
-        f.h3Index in state.inRangeH3 && state.hexesById[f.h3Index]?.visibility == "active"
+        f.h3Index in state.inRangeH3 && state.hexesById[f.h3Index]?.isActive == true
     }
     if (finding != null) {
         return QuickFieldAction.ClaimFinding(
@@ -773,7 +756,7 @@ private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
     val nodeHex = state.inRangeH3
         .mapNotNull { state.hexesById[it] }
         .firstOrNull { hex ->
-            hex.visibility == "active" &&
+            hex.isActive &&
                 hex.h3Index !in occupied &&
                 !hex.resourceNode.isNullOrBlank() &&
                 !hex.isHarvestOnCooldown(nowMs)
@@ -816,6 +799,7 @@ private fun HudCard(
                         .weight(1f)
                         .clickable { hudExpanded = !hudExpanded },
                 ) {
+                    val eraProgress = player?.eraProgressOrDerived()
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -826,11 +810,18 @@ private fun HudCard(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Image(
                             painter = painterResource(R.drawable.hud_era),
                             contentDescription = "Era Score",
                             modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = eraProgress?.name ?: "Settler",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                         )
                         Text(
                             text = "${player?.eraScore ?: 0}",
@@ -851,6 +842,19 @@ private fun HudCard(
                                 )
                             }
                         }
+                    }
+                    if (eraProgress != null) {
+                        Text(
+                            text = if (eraProgress.nextEra > 0) {
+                                "Next: ${eraProgress.nextEraName} — ${eraProgress.scoreToNext} Era to go"
+                            } else {
+                                "Founder — highest era reached"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     val econ = state.factionEconomy
                     val statusAnnotated = buildAnnotatedString {
@@ -954,6 +958,29 @@ private fun HudCard(
                         modifier = Modifier.padding(top = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        val eraProgress = player.eraProgressOrDerived()
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (eraProgress.nextEra > 0) {
+                                    "Era ${eraProgress.era} — ${eraProgress.name}: ${eraProgress.eraScore} score • Next: ${eraProgress.nextEraName} at ${eraProgress.nextThreshold} (${eraProgress.scoreToNext} to go)"
+                                } else {
+                                    "Era ${eraProgress.era} — ${eraProgress.name}: ${eraProgress.eraScore} score • Highest era reached"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            LinearProgressIndicator(
+                                progress = { (eraProgress.progressPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            eraProgress.nextEraRewardText()?.let { rewardText ->
+                                Text(
+                                    text = rewardText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+
                         val cartProgressM = (player.walkedMeters % 500.0).toInt()
                         val expProgressM = (player.walkedMeters % 2000.0).toInt()
                         val totalKm = String.format("%.2f", player.walkedMeters / 1000.0)
@@ -1114,7 +1141,7 @@ private fun HudCard(
                     }
                 }
 
-                if (!state.territory.hasHome && !state.currentH3.isNullOrBlank()) {
+                if (!state.territory.hasHome && !state.currentH3.isNullOrBlank() && state.homePlaceH3.isNotEmpty()) {
                     Surface(
                         color = Color(0xFFFFF3C4),
                         shape = MaterialTheme.shapes.small,
@@ -1233,7 +1260,7 @@ private fun createPlayerHeadingBitmap(): Bitmap {
     return bmp
 }
 
-private fun initLayers(context: Context, style: Style, state: GameUiState, tileBaseUrl: String) {
+private fun initLayers(context: Context, style: Style, state: GameUiState) {
     style.addImage(IMG_HEADING, createPlayerHeadingBitmap())
     style.addImage(IMG_FOG_PATTERN, decodeSprite(context, R.drawable.fog_canvas, DisplayMetrics.DENSITY_MEDIUM))
     style.addImage(IMG_FOG_WISPS, decodeSprite(context, R.drawable.fog_wisps, DisplayMetrics.DENSITY_MEDIUM))
@@ -1267,21 +1294,26 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TERRITORY_ORPHANS, GeoJsonBuilder.buildOrphanRingsGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_PREVIEW, GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius)))
     style.addSource(GeoJsonSource(SRC_MARKET_VALID, GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market")))
-    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.center } }
-    style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, GeoJsonBuilder.buildHomePlacementRingGeoJson(state.currentLat, state.currentLon, !state.territory.hasHome)))
+    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center } }
+    style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3)))
     style.addSource(GeoJsonSource(SRC_RELOCATE_RING, GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null)))
-    style.addSource(GeoJsonSource(SRC_PLACES, URI("$tileBaseUrl/tiles/places.geojson")))
     style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now)))
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
-    style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.regions, state.hexesById.values)))
+    style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
     style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
-    style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers)))
-    style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.currentLat, state.currentLon, state.headingDeg)))
+    style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg)))
 
-    // Invisible hex hit-test layer over Minish Cap base raster tiles
+    // Active hexes alone receive server-authorized terrain color and hit testing.
+    style.addLayer(
+        FillLayer("hex-terrain-fill", SRC_HEXES).withProperties(
+            fillColor(Expression.get("fill_color")),
+            fillOpacity(Expression.get("fill_opacity")),
+        ),
+    )
     style.addLayer(
         FillLayer("hex-hit-layer", SRC_HEXES).withProperties(
             fillColor("#6EC64A"),
@@ -1440,24 +1472,6 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
     )
     style.addLayer(
-        SymbolLayer("places-label", SRC_PLACES).withProperties(
-            textField(Expression.get("name")),
-            textFont(arrayOf("Noto Sans Bold")),
-            textSize(
-                Expression.interpolate(
-                    Expression.linear(),
-                    Expression.zoom(),
-                    Expression.stop(11.0, 12.0f),
-                    Expression.stop(14.5, 16.0f),
-                ),
-            ),
-            textColor("#3A2614"),
-            textHaloColor("#FFF8DC"),
-            textHaloWidth(2.0f),
-            textOptional(true),
-        ),
-    )
-    style.addLayer(
         CircleLayer("resource-nodes-pedestal", SRC_RESOURCES).apply {
             minZoom = 13.5f
             setProperties(
@@ -1502,7 +1516,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addLayer(
         FillLayer("shroud-fill", SRC_SHROUD).withProperties(
             fillPattern(IMG_FOG_PATTERN),
-            fillOpacity(0.84f),
+            fillOpacity(1.0f),
         ),
     )
     style.addLayer(
@@ -1510,7 +1524,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineColor("#DDD4C2"),
             lineWidth(14.0f),
             lineBlur(10.0f),
-            lineOpacity(0.45f),
+            lineOpacity(1.0f),
         ),
     )
     style.addLayer(
@@ -1518,7 +1532,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineColor("#4A3E2D"),
             lineWidth(26.0f),
             lineBlur(18.0f),
-            lineOpacity(0.18f),
+            lineOpacity(1.0f),
         ),
     )
     style.addLayer(
@@ -1530,7 +1544,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addLayer(
         FillLayer("fog-wisps-fill", SRC_FOG).withProperties(
             fillPattern(IMG_FOG_WISPS),
-            fillOpacity(0.58f),
+            fillOpacity(1.0f),
         ),
     )
     style.addLayer(
@@ -1538,7 +1552,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             lineColor("#DDD4C2"),
             lineWidth(22.0f),
             lineBlur(16.0f),
-            lineOpacity(0.92f),
+            lineOpacity(1.0f),
         ),
     )
     style.addLayer(
@@ -1613,25 +1627,6 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
-            textField(Expression.get("label")),
-            textFont(arrayOf("Noto Sans Bold")),
-            textSize(
-                Expression.interpolate(
-                    Expression.linear(),
-                    Expression.zoom(),
-                    Expression.stop(14.0, 0.0f),
-                    Expression.stop(14.5, 11.5f),
-                    Expression.stop(17.0, 13.5f),
-                ),
-            ),
-            textColor("#241E18"),
-            textHaloColor("#FAF2E1"),
-            textHaloWidth(1.8f),
-            textOffset(arrayOf(0f, 0.9f)),
-            textAnchor(Property.TEXT_ANCHOR_TOP),
-            textMaxWidth(10.0f),
-            textAllowOverlap(false),
-            textOptional(true),
         ),
     )
     style.addLayer(
@@ -1652,25 +1647,6 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
-            textField(Expression.get("label")),
-            textFont(arrayOf("Noto Sans Bold")),
-            textSize(
-                Expression.interpolate(
-                    Expression.linear(),
-                    Expression.zoom(),
-                    Expression.stop(14.8, 0.0f),
-                    Expression.stop(15.2, 10.0f),
-                    Expression.stop(17.0, 11.5f),
-                ),
-            ),
-            textColor("#5D3A00"),
-            textHaloColor("#FAF2E1"),
-            textHaloWidth(1.6f),
-            textOffset(arrayOf(0f, 0.7f)),
-            textAnchor(Property.TEXT_ANCHOR_TOP),
-            textMaxWidth(10.0f),
-            textAllowOverlap(false),
-            textOptional(true),
         ),
     )
     style.addLayer(
@@ -1725,25 +1701,6 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
-            textField(Expression.get("title")),
-            textFont(arrayOf("Noto Sans Bold")),
-            textSize(
-                Expression.interpolate(
-                    Expression.linear(),
-                    Expression.zoom(),
-                    Expression.stop(14.8, 0.0f),
-                    Expression.stop(15.2, 10.5f),
-                    Expression.stop(17.0, 12.5f),
-                ),
-            ),
-            textColor("#241E18"),
-            textHaloColor("#FAF2E1"),
-            textHaloWidth(1.8f),
-            textOffset(arrayOf(0f, 0.8f)),
-            textAnchor(Property.TEXT_ANCHOR_TOP),
-            textMaxWidth(10.0f),
-            textAllowOverlap(false),
-            textOptional(true),
         ),
     )
     style.addLayer(
@@ -1761,15 +1718,6 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             ),
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
-            textField(Expression.get("username")),
-            textFont(arrayOf("Noto Sans Bold")),
-            textSize(11.0f),
-            textColor("#1E221D"),
-            textHaloColor("#FAF2E1"),
-            textHaloWidth(1.6f),
-            textOffset(arrayOf(0f, 0.45f)),
-            textAnchor(Property.TEXT_ANCHOR_TOP),
-            textOptional(true),
         ),
     )
     style.addLayer(
@@ -1815,10 +1763,10 @@ private fun GameUiState.occupiedH3(): Set<String> =
     findingsById.values.map { it.h3Index }.toSet() + structuresById.values.map { it.h3Index }.toSet()
 
 private fun GameUiState.previewTarget(): Pair<LatLngDto?, Int> {
-    val hex = (selectedSheet as? SelectedSheet.Hex)?.hex ?: return null to 0
+    val hex = (selectedSheet as? SelectedSheet.Hex)?.hex?.takeIf { it.isActive } ?: return null to 0
     val radius = StructureBlueprints.buildRadiusFor(previewBuildKind)
     if (radius <= 0) return null to 0
-    return hex.center to radius
+    return hex.center?.let { it to radius } ?: (null to 0)
 }
 
 private fun syncWorldSources(style: Style, state: GameUiState) {
@@ -1835,9 +1783,9 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius))
     style.getSourceAs<GeoJsonSource>(SRC_MARKET_VALID)
         ?.setGeoJson(GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market"))
-    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.center } }
+    val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center } }
     style.getSourceAs<GeoJsonSource>(SRC_HOME_PLACE_RING)
-        ?.setGeoJson(GeoJsonBuilder.buildHomePlacementRingGeoJson(state.currentLat, state.currentLon, !state.territory.hasHome))
+        ?.setGeoJson(buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3))
     style.getSourceAs<GeoJsonSource>(SRC_RELOCATE_RING)
         ?.setGeoJson(GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null))
     style.getSourceAs<GeoJsonSource>(SRC_RESOURCES)
@@ -1845,7 +1793,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_SHROUD)
         ?.setGeoJson(GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values))
     style.getSourceAs<GeoJsonSource>(SRC_FOG)
-        ?.setGeoJson(GeoJsonBuilder.buildFogGeoJson(state.regions, state.hexesById.values))
+        ?.setGeoJson(GeoJsonBuilder.buildFogGeoJson(state.hexesById.values))
     style.getSourceAs<GeoJsonSource>(SRC_HARVEST_PIPS)
         ?.setGeoJson(GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
@@ -1855,7 +1803,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
         ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
-        ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers))
+        ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById))
 }
 
 private fun handleMapFeatureTap(

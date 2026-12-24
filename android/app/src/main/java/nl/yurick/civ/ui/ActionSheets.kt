@@ -979,6 +979,12 @@ private fun HexSheetContent(
     onOpenStructure: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    if (!hex.isActive) {
+        Text(text = "Unexplored hex", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(text = "H3: ${hex.h3Index} • hidden until explored", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    if (hex.center == null) return
     Text(
         text = "${hex.terrainType.replaceFirstChar { it.uppercase() }} Hex",
         style = MaterialTheme.typography.titleLarge,
@@ -999,7 +1005,8 @@ private fun HexSheetContent(
         )
     }
 
-    val node = hex.resourceNode
+    val node = hex.resourceNode.takeIf { hex.visibility == "active" }
+    val yields = hex.baseYields.takeIf { hex.visibility == "active" } ?: Resources()
     if (!node.isNullOrBlank()) {
         val nodeTitle = resourceNodeTitle(node)
         val verb = resourceNodeVerb(node)
@@ -1024,7 +1031,7 @@ private fun HexSheetContent(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 } else {
-                    ResourceIconRow(label = "Yields:", resources = hex.baseYields)
+                    ResourceIconRow(label = "Yields:", resources = yields)
                 }
             }
         }
@@ -1038,7 +1045,7 @@ private fun HexSheetContent(
             }
             !isInRange -> "Move closer to $verb"
             node == "food_fish" -> verb
-            else -> "$verb (${formatResources(hex.baseYields)})"
+            else -> "$verb (${formatResources(yields)})"
         }
 
         Button(
@@ -1165,7 +1172,7 @@ private fun HexSheetContent(
         val marketBlockedReason = when {
             !isMarketSelected -> null
             hex.marketSpacingBlocked -> "Too close: another Market already exists within 3 hexes."
-            !hex.marketCommercialOk -> "Requires a supermarket or commercial tile within 2 hexes (highlighted on map)."
+            !hex.marketCommercialOk -> "Requires a shop within 2 hexes (highlighted on map)."
             else -> null
         }
         val canAffordMarket = !isMarketSelected || (

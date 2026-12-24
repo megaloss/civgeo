@@ -13,7 +13,6 @@ import (
 	"civ-server/internal/geo"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // AppError represents a structured domain error mapped to an HTTP status and code.
@@ -44,17 +43,20 @@ type querier interface {
 
 func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.PlayerProfile, error) {
 	var p domain.PlayerProfile
-	var resRaw []byte
+	var resRaw, claimedRaw []byte
 	err := q.QueryRow(ctx, `
 		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.coins, p.era_score,
+		       COALESCE((SELECT jsonb_agg(r.era ORDER BY r.era) FROM player_era_rewards r WHERE r.player_id = p.id), '[]'::jsonb),
 		       p.walked_meters, p.home_structure_id::text, COALESCE(h.level, 0), p.beacon_buff_expires_at,
-		       p.last_h3, p.last_lat, p.last_lon
+		       CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_h3 ELSE NULL END,
+		   CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_lat ELSE NULL END,
+		   CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_lon ELSE NULL END
 		FROM players p
 		JOIN factions f ON f.id = p.faction_id
 		LEFT JOIN structures h ON h.id = p.home_structure_id
 		WHERE p.id = $1
 	`, playerID).Scan(
-		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore,
+		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore, &claimedRaw,
 		&p.WalkedMeters, &p.HomeStructureID, &p.HomeLevel, &p.BeaconBuffExpiresAt,
 		&p.LastH3, &p.LastLat, &p.LastLon,
 	)
@@ -66,6 +68,10 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	}
 	if err := json.Unmarshal(resRaw, &p.Resources); err != nil {
 		return p, fmt.Errorf("decode player resources: %w", err)
+	}
+	p.EraProgress = BuildEraProgress(p.EraScore)
+	if err := json.Unmarshal(claimedRaw, &p.EraProgress.ClaimedRewardEras); err != nil {
+		return p, fmt.Errorf("decode claimed era rewards: %w", err)
 	}
 	return p, nil
 }
@@ -104,8 +110,12 @@ func scanHexRows(rows pgx.Rows) ([]domain.HexDTO, error) {
 		); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(yieldsRaw, &h.BaseYields); err != nil {
-			return nil, err
+		if len(yieldsRaw) > 0 && string(yieldsRaw) != "null" {
+			var yields domain.Resources
+			if err := json.Unmarshal(yieldsRaw, &yields); err != nil {
+				return nil, err
+			}
+			h.BaseYields = &yields
 		}
 		boundary, err := geo.CellBoundary(h.H3Index)
 		if err != nil {
@@ -195,8 +205,26 @@ func scanFindingRows(rows pgx.Rows) ([]domain.FindingDTO, error) {
 	return list, nil
 }
 
-func latestEventSeq(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
-	var seq int64
-	err := pool.QueryRow(ctx, `SELECT COALESCE(MAX(seq), 0) FROM region_events`).Scan(&seq)
-	return seq, err
+// redactShroudedHexes clears every non-active detail before serialization.
+// HexDTO.MarshalJSON independently enforces the exact three-field fog shape.
+func redactShroudedHexes(hexes []domain.HexDTO) {
+	for i := range hexes {
+		if hexes[i].Visibility == "active" {
+			continue
+		}
+		hexes[i].ParentH3 = ""
+		hexes[i].RegionID = ""
+		hexes[i].TerrainType = ""
+		hexes[i].Center = domain.LatLng{}
+		hexes[i].BaseYields = nil
+		hexes[i].ResourceNode = nil
+		hexes[i].OwnerFactionID = nil
+		hexes[i].FirstDiscoveredBy = nil
+		hexes[i].NextHarvestAt = nil
+		hexes[i].InTerritory = false
+		hexes[i].IsFrontier = false
+		hexes[i].IsCommercial = false
+		hexes[i].MarketCommercialOK = false
+		hexes[i].MarketSpacingBlocked = false
+	}
 }

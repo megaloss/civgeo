@@ -81,14 +81,19 @@ type NPCTradeResponse struct {
 
 // ComputeMarketTax computes Steward tax for a P2P sale: max(1, floor(price * taxPct)).
 func ComputeMarketTax(priceCoins int, taxPct float64) int {
-	if priceCoins <= 0 {
+	if priceCoins <= 0 || taxPct <= 0 || math.IsNaN(taxPct) || math.IsInf(taxPct, 0) {
 		return 0
 	}
-	tax := int(math.Floor(float64(priceCoins)*taxPct + 1e-9))
-	if tax < 1 {
+	taxFloat := math.Floor(float64(priceCoins)*taxPct + 1e-9)
+	// Tax can never exceed the payment. This also makes float-to-int conversion
+	// safe for extreme configured rates and preserves non-negative seller pay.
+	if taxFloat >= float64(priceCoins) {
+		return priceCoins
+	}
+	if taxFloat < 1 {
 		return 1
 	}
-	return tax
+	return int(taxFloat)
 }
 
 // ComputeGranaryCoinTaper computes soft-tapered daily coins (5 -> 3 -> 1 -> 0 per 20 Food chunk).
@@ -129,16 +134,25 @@ func ComputeGranaryCoinTaper(depositedFood, alreadyMintedToday int) (coinsGained
 
 // ComputeNPCSellPayout clamps an NPC sale's coin payout to the player's remaining daily till cap.
 func ComputeNPCSellPayout(batches, sellRate, dailyCap, alreadyMinted int) (coinsEarned, tillRemainingAfter int) {
+	if batches <= 0 || sellRate <= 0 || dailyCap <= 0 {
+		return 0, 0
+	}
 	if alreadyMinted < 0 {
 		alreadyMinted = 0
+	}
+	if alreadyMinted > dailyCap {
+		alreadyMinted = dailyCap
 	}
 	remaining := dailyCap - alreadyMinted
 	if remaining <= 0 {
 		return 0, 0
 	}
-	desired := batches * sellRate
-	if desired <= 0 {
-		return 0, remaining
+	desired, ok := checkedMulPositive(batches, sellRate)
+	if !ok {
+		// A valid positive request can exceed int range. Its payout is still
+		// bounded by the till, so saturation here is safe; callers separately
+		// clamp the batch count to inventory before calculating units.
+		desired = maxIntValue
 	}
 	if desired > remaining {
 		return remaining, 0
@@ -146,17 +160,92 @@ func ComputeNPCSellPayout(batches, sellRate, dailyCap, alreadyMinted int) (coins
 	return desired, remaining - desired
 }
 
+// checkedMulPositive multiplies positive int values without signed overflow.
+func checkedMulPositive(a, b int) (int, bool) {
+	if a <= 0 || b <= 0 || a > maxIntValue/b {
+		return 0, false
+	}
+	return a * b, true
+}
+
+func checkedAddNonNegative(a, b int) (int, bool) {
+	if a < 0 || b < 0 || a > maxIntValue-b {
+		return 0, false
+	}
+	return a + b, true
+}
+
+const maxIntValue = int(^uint(0) >> 1)
+const maxDatabaseInt = int64(1<<31 - 1)
+const minDatabaseInt = -maxDatabaseInt - 1
+
+func fitsDatabaseInt(v int) bool {
+	wide := int64(v)
+	return wide >= minDatabaseInt && wide <= maxDatabaseInt
+}
+
+func invalidTradeSize(msg string) *AppError {
+	return newAppError(http.StatusBadRequest, "invalid_trade_size", msg)
+}
+
+// addResourceAmountChecked applies one inventory delta without signed overflow.
+func addResourceAmountChecked(res domain.Resources, name string, delta int) (domain.Resources, bool) {
+	if name != "wood" && name != "stone" && name != "food" {
+		return res, false
+	}
+	current := getResourceAmount(res, name)
+	updated, ok := checkedAddSigned(current, delta)
+	if !ok || updated < 0 || !fitsDatabaseInt(updated) {
+		return res, false
+	}
+	return addResourceAmount(res, name, delta), true
+}
+
+func checkedAddSigned(a, b int) (int, bool) {
+	if b > 0 && a > maxIntValue-b {
+		return 0, false
+	}
+	minIntValue := -maxIntValue - 1
+	if b < 0 && a < minIntValue-b {
+		return 0, false
+	}
+	return a + b, true
+}
+
+func checkedCoinBalance(current, delta int) (int, bool) {
+	updated, ok := checkedAddSigned(current, delta)
+	return updated, ok && updated >= 0 && fitsDatabaseInt(updated)
+}
+
+func addResourcesChecked(base, delta domain.Resources) (domain.Resources, bool) {
+	values := [][2]int{
+		{base.Food, delta.Food},
+		{base.Wood, delta.Wood},
+		{base.Stone, delta.Stone},
+		{base.Science, delta.Science},
+	}
+	updated := make([]int, len(values))
+	for i, pair := range values {
+		value, ok := checkedAddSigned(pair[0], pair[1])
+		if !ok || value < 0 || !fitsDatabaseInt(value) {
+			return base, false
+		}
+		updated[i] = value
+	}
+	return domain.Resources{Food: updated[0], Wood: updated[1], Stone: updated[2], Science: updated[3]}, true
+}
+
 func defaultEconomyConfig() domain.EconomyConfig {
 	return domain.EconomyConfig{
-		MarketTaxPct:         0.10,
-		MarketCharterWood:    50,
-		MarketCharterStone:   40,
-		MarketCharterCoins:   50,
-		ExpeditionCoinReward: 5,
-		RareRelicCoinReward:  15,
-		CaravanCoinReward:    10,
-		NPCSellRate:          8,
-		NPCBuyRate:           15,
+		MarketTaxPct:           0.10,
+		MarketCharterWood:      50,
+		MarketCharterStone:     40,
+		MarketCharterCoins:     50,
+		ExpeditionCoinReward:   5,
+		RareRelicCoinReward:    15,
+		CaravanCoinReward:      10,
+		NPCSellRate:            8,
+		NPCBuyRate:             15,
 		NPCDailyTillCap:        60,
 		ListingTTLHours:        72,
 		StructureRelocateCoins: 15,
@@ -222,21 +311,40 @@ func addDailyCoinMint(ctx context.Context, q querier, playerID, source string, d
 	if delta <= 0 {
 		return nil
 	}
-	_, err := q.Exec(ctx, `
+	if !fitsDatabaseInt(delta) {
+		return fmt.Errorf("daily coin mint delta exceeds database integer range")
+	}
+	tag, err := q.Exec(ctx, `
 		INSERT INTO daily_coin_mint (day, player_id, source, coins_minted)
 		VALUES ((now() AT TIME ZONE 'UTC')::date, $1, $2, $3)
 		ON CONFLICT (day, player_id, source) DO UPDATE
-		SET coins_minted = daily_coin_mint.coins_minted + EXCLUDED.coins_minted
+		SET coins_minted = (daily_coin_mint.coins_minted::bigint + EXCLUDED.coins_minted::bigint)::int
+		WHERE daily_coin_mint.coins_minted::bigint + EXCLUDED.coins_minted::bigint
+			BETWEEN -2147483648 AND 2147483647
 	`, playerID, source, delta)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("daily coin mint exceeds database integer range")
+	}
+	return nil
 }
 
-func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain.HexDTO) error {
+func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain.HexDTO, visible map[string]struct{}) error {
 	if len(hexes) == 0 {
 		return nil
 	}
+	visibleList := visibleCellList(visible)
+	if len(visibleList) == 0 {
+		for i := range hexes {
+			hexes[i].MarketCommercialOK = false
+			hexes[i].MarketSpacingBlocked = false
+		}
+		return nil
+	}
 
-	commRows, err := q.Query(ctx, `SELECT h3_index FROM hexes WHERE is_commercial = TRUE`)
+	commRows, err := q.Query(ctx, `SELECT h3_index FROM hexes WHERE is_commercial = TRUE AND h3_index = ANY($1)`, visibleList)
 	if err != nil {
 		return fmt.Errorf("query commercial hexes: %w", err)
 	}
@@ -264,7 +372,8 @@ func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain
 		SELECT h3_index
 		FROM structures
 		WHERE kind = 'market' AND status IN ('under_construction', 'active')
-	`)
+		  AND h3_index = ANY($1)
+	`, visibleList)
 	if err != nil {
 		return fmt.Errorf("query existing markets: %w", err)
 	}
@@ -346,6 +455,10 @@ func (s *MarketService) loadMarketAndCheckAccess(
 	if forUpdate {
 		lockClause = " FOR UPDATE"
 	}
+	playerLockClause := ""
+	if forUpdate {
+		playerLockClause = " FOR UPDATE"
+	}
 	var costRaw, progRaw []byte
 	err = q.QueryRow(ctx, `
 		SELECT id::text, h3_index, faction_id::text, builder_id::text, kind, status,
@@ -377,10 +490,9 @@ func (s *MarketService) loadMarketAndCheckAccess(
 	}
 
 	err = q.QueryRow(ctx, `
-		SELECT faction_id::text, last_h3
+		SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
 		FROM players
-		WHERE id = $1
-	`, playerID).Scan(&playerFactionID, &lastH3)
+		WHERE id = $1`+playerLockClause, playerID).Scan(&playerFactionID, &lastH3)
 	if err != nil {
 		return st, "", nil, fmt.Errorf("load player for market: %w", err)
 	}
@@ -392,6 +504,9 @@ func (s *MarketService) loadMarketAndCheckAccess(
 	}
 	if dist, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || dist > s.cfg.InteractionRadius {
 		return st, "", nil, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to trade at this Market")
+	}
+	if err := authorizeVisibleStructureAction(ctx, q, playerID, st); err != nil {
+		return st, "", nil, err
 	}
 	return st, playerFactionID, lastH3, nil
 }
@@ -416,9 +531,9 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 	if err != nil {
 		return domain.MarketDetailsResponse{}, err
 	}
-	tillRem := econCfg.NPCDailyTillCap - mintedToday
-	if tillRem < 0 {
-		tillRem = 0
+	tillRem := 0
+	if mintedToday >= 0 && mintedToday < econCfg.NPCDailyTillCap {
+		tillRem = econCfg.NPCDailyTillCap - mintedToday
 	}
 
 	rows, err := s.pool.Query(ctx, `
@@ -479,11 +594,11 @@ func (s *MarketService) CreateListing(ctx context.Context, playerID, structureID
 	if err != nil {
 		return CreateListingResponse{}, err
 	}
-	if qty <= 0 {
-		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_qty", "quantity must be greater than zero")
+	if qty <= 0 || !fitsDatabaseInt(qty) {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_qty", "quantity must be a positive database-sized integer")
 	}
-	if priceCoins <= 0 {
-		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_price", "price must be greater than zero")
+	if priceCoins <= 0 || !fitsDatabaseInt(priceCoins) {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_price", "price must be a positive database-sized integer")
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -510,11 +625,17 @@ func (s *MarketService) CreateListing(ctx context.Context, playerID, structureID
 	if err := json.Unmarshal(resRaw, &res); err != nil {
 		return CreateListingResponse{}, err
 	}
+	if res.HasNegative() {
+		return CreateListingResponse{}, fmt.Errorf("invalid negative resource balance")
+	}
 	if getResourceAmount(res, resName) < qty {
 		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", fmt.Sprintf("not enough %s to list", resName))
 	}
 
-	newRes := addResourceAmount(res, resName, -qty)
+	newRes, ok := addResourceAmountChecked(res, resName, -qty)
+	if !ok {
+		return CreateListingResponse{}, invalidTradeSize("listing would create an invalid resource balance")
+	}
 	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return CreateListingResponse{}, err
@@ -616,28 +737,48 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 
 	buyer := locked[buyerID]
 	seller := locked[listing.SellerID]
+	if listing.Qty <= 0 || listing.PriceCoins <= 0 || !fitsDatabaseInt(listing.Qty) || !fitsDatabaseInt(listing.PriceCoins) {
+		return BuyListingResponse{}, invalidTradeSize("listing contains an invalid quantity or price")
+	}
+	if _, err := validateMarketResource(listing.Resource); err != nil {
+		return BuyListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+	}
+	if buyer.coins < 0 || seller.coins < 0 || buyer.res.HasNegative() || seller.res.HasNegative() || st.TaxCoinsPending < 0 {
+		return BuyListingResponse{}, fmt.Errorf("invalid negative market balance")
+	}
 	if buyer.coins < listing.PriceCoins {
 		return BuyListingResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", "not enough Coins to buy this listing")
 	}
 
 	tax := ComputeMarketTax(listing.PriceCoins, econCfg.MarketTaxPct)
 	sellerPaid := listing.PriceCoins - tax
-	if sellerPaid < 0 {
-		sellerPaid = 0
+	buyerCoins, ok := checkedCoinBalance(buyer.coins, -listing.PriceCoins)
+	if !ok {
+		return BuyListingResponse{}, invalidTradeSize("purchase would create an invalid buyer balance")
 	}
-
-	buyerRes := addResourceAmount(buyer.res, listing.Resource, listing.Qty)
+	sellerCoins, ok := checkedCoinBalance(seller.coins, sellerPaid)
+	if !ok {
+		return BuyListingResponse{}, invalidTradeSize("purchase would overflow seller balance")
+	}
+	taxPending, ok := checkedAddNonNegative(st.TaxCoinsPending, tax)
+	if !ok || !fitsDatabaseInt(taxPending) {
+		return BuyListingResponse{}, invalidTradeSize("purchase would overflow pending market tax")
+	}
+	buyerRes, ok := addResourceAmountChecked(buyer.res, listing.Resource, listing.Qty)
+	if !ok {
+		return BuyListingResponse{}, invalidTradeSize("purchase would overflow buyer resources")
+	}
 	buyerResRaw, err := json.Marshal(buyerRes)
 	if err != nil {
 		return BuyListingResponse{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins - $1, resources = $2 WHERE id = $3`, listing.PriceCoins, buyerResRaw, buyerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1, resources = $2 WHERE id = $3`, buyerCoins, buyerResRaw, buyerID); err != nil {
 		return BuyListingResponse{}, fmt.Errorf("debit buyer: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, sellerPaid, listing.SellerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1 WHERE id = $2`, sellerCoins, listing.SellerID); err != nil {
 		return BuyListingResponse{}, fmt.Errorf("credit seller: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = tax_coins_pending + $1 WHERE id = $2`, tax, structureID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = $1 WHERE id = $2`, taxPending, structureID); err != nil {
 		return BuyListingResponse{}, fmt.Errorf("add market tax: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'sold' WHERE id = $1`, listingID); err != nil {
@@ -726,7 +867,17 @@ func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID
 	if err := json.Unmarshal(resRaw, &res); err != nil {
 		return CancelListingResponse{}, err
 	}
-	newResRaw, err := json.Marshal(addResourceAmount(res, listing.Resource, listing.Qty))
+	if listing.Qty <= 0 || res.HasNegative() {
+		return CancelListingResponse{}, fmt.Errorf("invalid listing refund balance")
+	}
+	if _, err := validateMarketResource(listing.Resource); err != nil {
+		return CancelListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+	}
+	newRes, ok := addResourceAmountChecked(res, listing.Resource, listing.Qty)
+	if !ok {
+		return CancelListingResponse{}, invalidTradeSize("refund would overflow resource balance")
+	}
+	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return CancelListingResponse{}, err
 	}
@@ -779,10 +930,18 @@ func (s *MarketService) CollectTax(ctx context.Context, playerID, structureID st
 		return CollectTaxResponse{StructureID: structureID, CoinsCollected: 0, Player: profile}, nil
 	}
 
+	var coins int
+	if err := tx.QueryRow(ctx, `SELECT coins FROM players WHERE id = $1`, playerID).Scan(&coins); err != nil {
+		return CollectTaxResponse{}, fmt.Errorf("load steward coins: %w", err)
+	}
+	newCoins, ok := checkedCoinBalance(coins, pending)
+	if !ok {
+		return CollectTaxResponse{}, invalidTradeSize("tax collection would overflow coin balance")
+	}
 	if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = 0 WHERE id = $1`, structureID); err != nil {
 		return CollectTaxResponse{}, fmt.Errorf("reset tax pending: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, pending, playerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1 WHERE id = $2`, newCoins, playerID); err != nil {
 		return CollectTaxResponse{}, fmt.Errorf("credit steward tax: %w", err)
 	}
 
@@ -805,6 +964,50 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	if batches <= 0 {
 		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "invalid_batches", "batches must be at least 1")
 	}
+	if _, ok := checkedMulPositive(batches, NPCTradeBatchSize); !ok {
+		return NPCTradeResponse{}, invalidTradeSize("batches is too large")
+	}
+
+	// Read the current balances once to handle empty inventory/till without
+	// opening a write transaction. The transaction below relocks and rechecks
+	// everything before any trade is persisted.
+	var initialCoins int
+	var initialResRaw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT coins, resources FROM players WHERE id = $1`, playerID).Scan(&initialCoins, &initialResRaw); err != nil {
+		return NPCTradeResponse{}, fmt.Errorf("load player for npc sell: %w", err)
+	}
+	var initialRes domain.Resources
+	if err := json.Unmarshal(initialResRaw, &initialRes); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	initialMinted, err := getDailyCoinMint(ctx, s.pool, playerID, "npc_sell")
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	econCfg, err := LoadEconomyConfig(ctx, s.pool)
+	if err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if initialCoins >= 0 && !initialRes.HasNegative() && initialMinted >= 0 &&
+		econCfg.NPCSellRate > 0 && econCfg.NPCDailyTillCap >= 0 &&
+		initialMinted <= econCfg.NPCDailyTillCap {
+		available := getResourceAmount(initialRes, resName)
+		tillRemaining := econCfg.NPCDailyTillCap - initialMinted
+		if available/NPCTradeBatchSize == 0 || tillRemaining == 0 {
+			if _, _, _, err := s.loadMarketAndCheckAccess(ctx, s.pool, playerID, structureID, false); err != nil {
+				return NPCTradeResponse{}, err
+			}
+			profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+			if err != nil {
+				return NPCTradeResponse{}, err
+			}
+			message := DiegeticTillEmptyMsg
+			if tillRemaining > 0 {
+				message = fmt.Sprintf("You need a full batch of %d %s to sell", NPCTradeBatchSize, resName)
+			}
+			return NPCTradeResponse{Resource: resName, TillRemaining: tillRemaining, Message: message, Player: profile}, nil
+		}
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -812,54 +1015,109 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, false); err != nil {
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true); err != nil {
 		return NPCTradeResponse{}, err
 	}
-	econCfg, err := LoadEconomyConfig(ctx, tx)
+	econCfg, err = LoadEconomyConfig(ctx, tx)
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-
+	if econCfg.NPCSellRate <= 0 || econCfg.NPCDailyTillCap < 0 {
+		return NPCTradeResponse{}, fmt.Errorf("invalid NPC sell economy config")
+	}
+	var coins int
 	var resRaw []byte
-	if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&resRaw); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coins, resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&coins, &resRaw); err != nil {
 		return NPCTradeResponse{}, fmt.Errorf("lock player for npc sell: %w", err)
+	}
+	if coins < 0 {
+		return NPCTradeResponse{}, fmt.Errorf("invalid negative coin balance")
+	}
+	var res domain.Resources
+	if err := json.Unmarshal(resRaw, &res); err != nil {
+		return NPCTradeResponse{}, err
+	}
+	if res.HasNegative() {
+		return NPCTradeResponse{}, fmt.Errorf("invalid negative resource balance")
 	}
 	mintedToday, err := getDailyCoinMint(ctx, tx, playerID, "npc_sell")
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
+	if mintedToday < 0 || mintedToday > econCfg.NPCDailyTillCap {
+		return NPCTradeResponse{}, fmt.Errorf("invalid NPC daily mint balance")
+	}
 
-	coinsEarned, tillAfter := ComputeNPCSellPayout(batches, econCfg.NPCSellRate, econCfg.NPCDailyTillCap, mintedToday)
-	if coinsEarned <= 0 {
+	// Clamp before deriving units and payout. This avoids both overflow and
+	// charging for resources the player does not own when the till is small.
+	available := getResourceAmount(res, resName)
+	maxInventoryBatches := available / NPCTradeBatchSize
+	if batches > maxInventoryBatches {
+		batches = maxInventoryBatches
+	}
+	tillRemaining := econCfg.NPCDailyTillCap - mintedToday
+	maxTillBatches := 0
+	if tillRemaining > 0 {
+		maxTillBatches = 1 + (tillRemaining-1)/econCfg.NPCSellRate
+	}
+	if batches > maxTillBatches {
+		batches = maxTillBatches
+	}
+	if batches == 0 {
 		profile, pErr := loadPlayerProfile(ctx, tx, playerID)
 		if pErr != nil {
 			return NPCTradeResponse{}, pErr
+		}
+		message := DiegeticTillEmptyMsg
+		if tillRemaining > 0 && maxInventoryBatches == 0 {
+			message = fmt.Sprintf("You need a full batch of %d %s to sell", NPCTradeBatchSize, resName)
+		}
+		if err := tx.Rollback(ctx); err != nil {
+			return NPCTradeResponse{}, fmt.Errorf("finish empty npc sell tx: %w", err)
 		}
 		return NPCTradeResponse{
 			Resource:      resName,
 			UnitsTraded:   0,
 			CoinsDelta:    0,
-			TillRemaining: 0,
-			Message:       DiegeticTillEmptyMsg,
+			TillRemaining: tillRemaining,
+			Message:       message,
 			Player:        profile,
 		}, nil
 	}
 
-	units := batches * NPCTradeBatchSize
-	var res domain.Resources
-	if err := json.Unmarshal(resRaw, &res); err != nil {
-		return NPCTradeResponse{}, err
+	units, ok := checkedMulPositive(batches, NPCTradeBatchSize)
+	if !ok || units > available {
+		return NPCTradeResponse{}, invalidTradeSize("trade size is invalid")
 	}
-	if getResourceAmount(res, resName) < units {
-		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", fmt.Sprintf("need %d %s to sell", units, resName))
+	desiredPayout, ok := checkedMulPositive(batches, econCfg.NPCSellRate)
+	if !ok {
+		return NPCTradeResponse{}, invalidTradeSize("payout is too large")
 	}
-
-	newResRaw, err := json.Marshal(addResourceAmount(res, resName, -units))
+	coinsEarned := desiredPayout
+	if coinsEarned > tillRemaining {
+		coinsEarned = tillRemaining
+	}
+	if coinsEarned <= 0 {
+		return NPCTradeResponse{}, fmt.Errorf("invalid non-positive NPC payout")
+	}
+	newCoins, ok := checkedCoinBalance(coins, coinsEarned)
+	if !ok {
+		return NPCTradeResponse{}, fmt.Errorf("NPC sell overflows coin balance")
+	}
+	newRes, ok := addResourceAmountChecked(res, resName, -units)
+	if !ok {
+		return NPCTradeResponse{}, invalidTradeSize("trade would create an invalid resource balance")
+	}
+	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, newResRaw, coinsEarned, playerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, newResRaw, newCoins, playerID); err != nil {
 		return NPCTradeResponse{}, fmt.Errorf("update player npc sell: %w", err)
+	}
+	newMinted, ok := checkedAddNonNegative(mintedToday, coinsEarned)
+	if !ok || newMinted > econCfg.NPCDailyTillCap || !fitsDatabaseInt(newMinted) {
+		return NPCTradeResponse{}, invalidTradeSize("NPC sell overflows daily mint")
 	}
 	if err := addDailyCoinMint(ctx, tx, playerID, "npc_sell", coinsEarned); err != nil {
 		return NPCTradeResponse{}, err
@@ -876,10 +1134,11 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
+	tillAfter := tillRemaining - coinsEarned
 	msg := ""
 	if tillAfter == 0 {
 		msg = DiegeticTillEmptyMsg
-	} else if coinsEarned < batches*econCfg.NPCSellRate {
+	} else if coinsEarned < desiredPayout {
 		msg = fmt.Sprintf("The merchant paid their last %d Coins for today—more carts arrive at dawn", coinsEarned)
 	}
 	return NPCTradeResponse{
@@ -901,6 +1160,9 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	if batches <= 0 {
 		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "invalid_batches", "batches must be at least 1")
 	}
+	if _, ok := checkedMulPositive(batches, NPCTradeBatchSize); !ok {
+		return NPCTradeResponse{}, invalidTradeSize("batches is too large")
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -908,34 +1170,61 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, false); err != nil {
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true); err != nil {
 		return NPCTradeResponse{}, err
 	}
 	econCfg, err := LoadEconomyConfig(ctx, tx)
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-
+	if econCfg.NPCBuyRate <= 0 || econCfg.NPCDailyTillCap < 0 {
+		return NPCTradeResponse{}, fmt.Errorf("invalid NPC buy economy config")
+	}
 	var coins int
 	var resRaw []byte
 	if err := tx.QueryRow(ctx, `SELECT coins, resources FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&coins, &resRaw); err != nil {
 		return NPCTradeResponse{}, fmt.Errorf("lock player for npc buy: %w", err)
 	}
-	costCoins := batches * econCfg.NPCBuyRate
-	if coins < costCoins {
-		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", fmt.Sprintf("need %d Coins to buy", costCoins))
+	if coins < 0 {
+		return NPCTradeResponse{}, fmt.Errorf("invalid negative coin balance")
 	}
-
-	units := batches * NPCTradeBatchSize
 	var res domain.Resources
 	if err := json.Unmarshal(resRaw, &res); err != nil {
 		return NPCTradeResponse{}, err
 	}
-	newResRaw, err := json.Marshal(addResourceAmount(res, resName, units))
+	if res.HasNegative() {
+		return NPCTradeResponse{}, fmt.Errorf("invalid negative resource balance")
+	}
+
+	// Clamp to what the player can actually afford before deriving units/cost.
+	maxAffordableBatches := coins / econCfg.NPCBuyRate
+	if batches > maxAffordableBatches {
+		batches = maxAffordableBatches
+	}
+	if batches == 0 {
+		return NPCTradeResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", fmt.Sprintf("need %d Coins to buy one batch", econCfg.NPCBuyRate))
+	}
+	costCoins, ok := checkedMulPositive(batches, econCfg.NPCBuyRate)
+	if !ok || costCoins > coins {
+		return NPCTradeResponse{}, invalidTradeSize("trade cost is invalid")
+	}
+	units, ok := checkedMulPositive(batches, NPCTradeBatchSize)
+	if !ok {
+		return NPCTradeResponse{}, invalidTradeSize("trade size is too large")
+	}
+	newRes, ok := addResourceAmountChecked(res, resName, units)
+	if !ok {
+		return NPCTradeResponse{}, invalidTradeSize("trade would overflow resource balance")
+	}
+	newCoins, ok := checkedCoinBalance(coins, -costCoins)
+	if !ok {
+		return NPCTradeResponse{}, invalidTradeSize("trade would create an invalid coin balance")
+	}
+	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins - $1, resources = $2 WHERE id = $3`, costCoins, newResRaw, playerID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1, resources = $2 WHERE id = $3`, newCoins, newResRaw, playerID); err != nil {
 		return NPCTradeResponse{}, fmt.Errorf("update player npc buy: %w", err)
 	}
 	ref := fmt.Sprintf("market:%s", structureID)
@@ -946,9 +1235,9 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-	tillRem := econCfg.NPCDailyTillCap - mintedToday
-	if tillRem < 0 {
-		tillRem = 0
+	tillRem := 0
+	if mintedToday >= 0 && mintedToday < econCfg.NPCDailyTillCap {
+		tillRem = econCfg.NPCDailyTillCap - mintedToday
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -1018,7 +1307,17 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 
 	refunds := make(map[string]domain.Resources, len(sellerIDs))
 	for _, r := range expired {
-		refunds[r.sellerID] = addResourceAmount(refunds[r.sellerID], r.resource, r.qty)
+		if r.qty <= 0 {
+			return 0, fmt.Errorf("expired listing %d has invalid quantity", r.id)
+		}
+		if _, err := validateMarketResource(r.resource); err != nil {
+			return 0, fmt.Errorf("expired listing %d has invalid resource: %w", r.id, err)
+		}
+		updated, ok := addResourceAmountChecked(refunds[r.sellerID], r.resource, r.qty)
+		if !ok {
+			return 0, fmt.Errorf("expired listing refunds overflow for seller %s", r.sellerID)
+		}
+		refunds[r.sellerID] = updated
 	}
 	for _, sid := range sellerIDs {
 		var raw []byte
@@ -1029,7 +1328,14 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		if err := json.Unmarshal(raw, &res); err != nil {
 			return 0, err
 		}
-		newRaw, err := json.Marshal(res.Add(refunds[sid]))
+		if res.HasNegative() {
+			return 0, fmt.Errorf("invalid negative resource balance for seller %s", sid)
+		}
+		updated, ok := addResourcesChecked(res, refunds[sid])
+		if !ok {
+			return 0, fmt.Errorf("expired listing refund overflows seller %s", sid)
+		}
+		newRaw, err := json.Marshal(updated)
 		if err != nil {
 			return 0, err
 		}

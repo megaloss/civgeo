@@ -60,7 +60,7 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 	var playerResRaw []byte
 	var beaconExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT last_h3, username, resources, beacon_buff_expires_at
+		SELECT CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, username, resources, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -103,6 +103,9 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 	}
 	if dist > s.cfg.InteractionRadius {
 		return ClaimFindingResponse{}, newAppError(http.StatusForbidden, "too_far", "move closer to interact with this finding")
+	}
+	if err := authorizeVisibleCellAction(ctx, tx, playerID, targetH3); err != nil {
+		return ClaimFindingResponse{}, err
 	}
 
 	var reward domain.Resources
@@ -175,6 +178,9 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		WHERE id = $4
 	`, newResRaw, eraBonus, coinsGained, playerID); err != nil {
 		return ClaimFindingResponse{}, fmt.Errorf("credit player reward: %w", err)
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return ClaimFindingResponse{}, err
 	}
 	if coinsGained > 0 {
 		ref := findingID

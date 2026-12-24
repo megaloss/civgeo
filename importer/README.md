@@ -39,14 +39,6 @@ docker compose --profile tools run --rm --no-deps --entrypoint python osm-import
 # Import real Pijnacker-Delft PBF and prune stale unclaimed findings
 docker compose --profile tools run --rm osm-importer --prune-region-findings
 
-# Render self-hosted Minish Cap XYZ PNG tiles (z11-z17) + places.geojson
-docker compose --profile tools run --rm --entrypoint python osm-importer -m importer.tiles \
-  --region pijnacker-delft \
-  --pbf-file /app/cache/zuid-holland-latest.osm.pbf \
-  --out-dir /app/tiles \
-  --min-zoom 11 \
-  --max-zoom 17
-
 # Run continuous frontier map expansion worker (polled every 30s in docker-compose.yml)
 docker compose up -d --build expansion-worker
 
@@ -60,11 +52,8 @@ docker exec civ-expansion-worker-1 python3 -m importer.backfill_commercial --pbf
 
 ## Dynamic Frontier Worker (`importer/worker.py`)
 
-Polls `map_expansion_jobs` under PostgreSQL advisory lock (`pg_try_advisory_lock`), extracts the adjacent ~2×2 km sector from cached `zuid-holland-latest.osm.pbf`, appends new hexes/findings (`expand_region_bounds=True` via `LEAST`/`GREATEST`), renders Minish Cap XYZ tiles (`merge_places=True`), recomputes `hexes.is_frontier`, awards `+50 Era Score` to triggering structure contributors, and emits `FrontierExpanded` into `region_events`.
+Polls `map_expansion_jobs` under PostgreSQL advisory lock (`pg_try_advisory_lock`), extracts the adjacent ~2×2 km sector from cached `zuid-holland-latest.osm.pbf`, appends new hexes/findings (`expand_region_bounds=True` via `LEAST`/`GREATEST`), recomputes `hexes.is_frontier`, awards `+50 Era Score` to triggering structure contributors, grants any due Pioneer/Founder rewards in the same transaction, and emits `FrontierExpanded` into `region_events`. Permanent claim marks prevent duplicate rewards after reset.
 
-## Custom Minish Cap Tile Renderer (`importer/tiles.py`)
+## Strict-fog map policy
 
-Generates seamless `256×256` WebMercator XYZ PNG tiles (`MARGIN = 64` px padded render crop) and `places.geojson` directly from `.osm.pbf` with zero runtime dependency on OpenStreetMap/OpenFreeMap tile servers:
-* **Base & Biomes**: World-anchored Minish grass (`#6EC64A`), meadow farmland furrows, spring wildflower parks, pedestrian stone plazas, and world-grid scalloped Minish Woods tree canopies (`z >= 13`).
-* **Baked Houses, Landmarks & Greenery (`z >= 15`)**: Composites approved `importer/assets/` sprites — front-up 3/4 `tile_house_*` (`32px` at `z=16` with open `4.6e-6` urban spacing) beside residential streets, ~2× larger courtyard-anchored real-POI civic/market/farm+chicken `tile_bldg_*` landmarks (`62px` at `z=16`, capped at `124px` at `z=17`), and `tile_bush_round` / `tile_tulips_mix` / `tile_wildflowers` — strictly avoiding roads and water via `occupied_mask`.
-* **Water & Paths**: Unified 4-pass canal/lake rendering (earth shadow → sandy ledge → aqua shallow rim → shimmering azure) and two-pass packed-earth paths/roads with merged intersections.
+The legacy `importer/tiles.py` renderer and baked tile/place outputs are **not served or mounted**. The expansion worker does not generate them. Clients receive only authenticated H3 DTOs: fog hexes contain exactly `h3_index`, `boundary`, and `visibility`; active hexes alone receive terrain and permitted gameplay fields. There are no public place labels. Obsolete renderer code and baked artifacts can be removed in a later cleanup.

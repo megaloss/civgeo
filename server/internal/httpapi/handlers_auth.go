@@ -49,6 +49,27 @@ func handleLogin(svc *service.AuthService, logger *slog.Logger) http.HandlerFunc
 	}
 }
 
+func handleRecoverLocation(svc *service.AuthService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			CurrentPassword string `json:"current_password"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		if err := svc.RecoverLocation(r.Context(), playerID, req.CurrentPassword); err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "location_recovery_started"})
+	}
+}
+
 func handleChangePassword(svc *service.AuthService, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		playerID, ok := mustPlayerID(w, r)
@@ -60,10 +81,11 @@ func handleChangePassword(svc *service.AuthService, logger *slog.Logger) http.Ha
 			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
 			return
 		}
-		if err := svc.ChangePassword(r.Context(), playerID, req.CurrentPassword, req.NewPassword); err != nil {
+		res, err := svc.ChangePassword(r.Context(), playerID, req.CurrentPassword, req.NewPassword)
+		if err != nil {
 			writeServiceError(w, logger, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "password_updated"})
+		writeJSON(w, http.StatusOK, res)
 	}
 }

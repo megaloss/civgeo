@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	FrontierRimDiskK      = 3
-	ExpansionHalfSpanLat  = 0.0090
-	ExpansionHalfSpanLon  = 0.0145
+	FrontierRimDiskK     = 3
+	ExpansionHalfSpanLat = 0.0090
+	ExpansionHalfSpanLon = 0.0145
 )
 
 // ExpansionBBox represents a WGS84 bounding box for a ~2x2 km sector import.

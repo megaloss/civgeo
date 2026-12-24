@@ -1,0 +1,246 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"civ-server/internal/auth"
+	"civ-server/internal/config"
+	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func setStaleVerifiedLocation(t *testing.T, ctx context.Context, pool *pgxpool.Pool, playerID, cell string, lat, lon float64) {
+	t.Helper()
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
+		       last_reported_lon = $4, last_reported_at = now() - interval '11 minutes',
+		       last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = now() - interval '11 minutes',
+		       last_location_at = now() - interval '11 minutes',
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, cell, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStaleVerifiedLocationPostgresBlocksAllProximityActions(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-stale-actions", 0)
+	const lat = 52.0615
+	const lon = 4.4825
+	cell := insertEraLocationHex(t, ctx, pool, "security-stale-actions-test", lat, lon, `{"food":0,"wood":5,"stone":0,"science":0}`, "tree_oak")
+	setStaleVerifiedLocation(t, ctx, pool, playerID, cell, lat, lon)
+
+	cfg := config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}
+	bus := eventbus.NewInMemoryBus(nil)
+	world := NewWorldService(pool, cfg, bus)
+	if _, err := world.HarvestHex(ctx, playerID, cell); err == nil {
+		t.Fatal("stale location harvested a node")
+	} else {
+		requireSecurityErrorCode(t, err, "location_required")
+	}
+
+	var findingID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO findings (h3_index, kind, claim_mode, title, reward, lat, lon)
+		VALUES ($1, 'resource_cache', 'per_player', 'Stale test cache', '{"food":1,"wood":0,"stone":0,"science":0}', $2, $3)
+		RETURNING id::text
+	`, cell, lat, lon).Scan(&findingID); err != nil {
+		t.Fatal(err)
+	}
+	findings := NewFindingService(pool, cfg, bus)
+	if _, err := findings.Claim(ctx, playerID, findingID); err == nil {
+		t.Fatal("stale location claimed a finding")
+	} else {
+		requireSecurityErrorCode(t, err, "location_required")
+	}
+
+	structures := NewStructureService(pool, cfg, bus)
+	if _, err := structures.PlaceHome(ctx, playerID, cell); err == nil {
+		t.Fatal("stale location placed a Home")
+	} else {
+		requireSecurityErrorCode(t, err, "location_required")
+	}
+	if _, err := structures.Create(ctx, playerID, cell, "watchtower"); err == nil {
+		t.Fatal("stale location created a structure")
+	} else {
+		requireSecurityErrorCode(t, err, "location_required")
+	}
+
+	var structureID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, completed_at)
+		SELECT $1, faction_id, $2, 'market', 'active', '{"food":0,"wood":50,"stone":40,"science":0}', '{"food":0,"wood":50,"stone":40,"science":0}', 2, 4, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, cell, playerID).Scan(&structureID); err != nil {
+		t.Fatal(err)
+	}
+	markets := NewMarketService(pool, cfg, bus)
+	if _, err := markets.GetMarket(ctx, playerID, structureID); err == nil {
+		t.Fatal("stale location accessed a Market")
+	} else {
+		requireSecurityErrorCode(t, err, "location_required")
+	}
+
+	bootstrap, err := world.Bootstrap(ctx, playerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bootstrap.Player.LastH3 != nil || bootstrap.Player.LastLat != nil || bootstrap.Player.LastLon != nil || len(bootstrap.InRangeH3) != 0 || len(bootstrap.HomePlaceH3) != 0 {
+		t.Fatalf("stale bootstrap exposed placement state: %+v", bootstrap.Player)
+	}
+}
+
+func TestLegacyLocationRecoveryPostgresRequiresPasswordAndPreservesProgress(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-recovery", 300)
+	const lat = 52.0715
+	const lon = 4.4925
+	oldCell := insertEraLocationHex(t, ctx, pool, "security-recovery-old-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	newLat := lat + 0.01 // legitimately far away from the legacy recovery anchor
+	insertEraLocationHex(t, ctx, pool, "security-recovery-new-test", newLat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	// Migration 015 leaves legacy accounts with only this untrusted raw baseline.
+	// The player is now far away and must not have to return to the old anchor.
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
+		       last_reported_lon = $4, last_reported_at = now() - interval '25 hours',
+		       last_h3 = NULL, last_lat = NULL, last_lon = NULL,
+		       verified_location_at = NULL, location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, oldCell, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+	// Existing permanent claims must survive both recovery and later onboarding.
+	grantEraIntegrationReward(t, ctx, pool, playerID, true)
+
+	const password = "location-recovery-password"
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE players SET password_hash = $1 WHERE id = $2`, hash, playerID); err != nil {
+		t.Fatal(err)
+	}
+	beforeResources, beforeClaims := readEraIntegrationState(t, ctx, pool, playerID)
+	authService := NewAuthService(pool, "location-recovery-test-secret")
+	if err := authService.RecoverLocation(ctx, playerID, "wrong-password"); err == nil {
+		t.Fatal("wrong password recovered location")
+	} else {
+		requireSecurityErrorCode(t, err, "invalid_credentials")
+	}
+	var rawH3 *string
+	if err := pool.QueryRow(ctx, `SELECT last_reported_h3 FROM players WHERE id = $1`, playerID).Scan(&rawH3); err != nil {
+		t.Fatal(err)
+	}
+	if rawH3 == nil || *rawH3 != oldCell {
+		t.Fatal("wrong password changed location state")
+	}
+
+	if err := authService.RecoverLocation(ctx, playerID, password); err != nil {
+		t.Fatal(err)
+	}
+	afterResources, afterClaims := readEraIntegrationState(t, ctx, pool, playerID)
+	if beforeResources != afterResources || beforeClaims != afterClaims {
+		t.Fatalf("recovery changed gameplay progress: resources %+v -> %+v, claims %d -> %d", beforeResources, afterResources, beforeClaims, afterClaims)
+	}
+	var score, coins int
+	var walked float64
+	var rawAt, verifiedAt *time.Time
+	var gameplayH3 *string
+	var required bool
+	if err := pool.QueryRow(ctx, `SELECT era_score, coins, walked_meters, last_reported_at, verified_location_at, last_h3, location_revalidation_required FROM players WHERE id = $1`, playerID).Scan(&score, &coins, &walked, &rawAt, &verifiedAt, &gameplayH3, &required); err != nil {
+		t.Fatal(err)
+	}
+	if score != 300 || coins != 100 || walked != 0 || rawAt != nil || verifiedAt != nil || gameplayH3 != nil || required {
+		t.Fatalf("recovery did not clear only location trust: score=%d coins=%d walked=%v raw=%v verified=%v h3=%v required=%v", score, coins, walked, rawAt, verifiedAt, gameplayH3, required)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 0, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	first, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: newLat, Lon: lon, AccuracyM: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.MovementAccepted || first.Player.LastH3 != nil || first.DistanceGainedM != 0 {
+		t.Fatalf("first post-recovery report granted trust: %+v", first)
+	}
+	// Make the second report a credible ten-second walk, as the real client does.
+	if _, err := pool.Exec(ctx, `UPDATE players SET last_reported_at = $2 WHERE id = $1`, playerID, time.Now().UTC().Add(-10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	moveLat := newLat + 0.00018
+	insertEraLocationHex(t, ctx, pool, "security-recovery-new-test", moveLat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	second, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: moveLat, Lon: lon, AccuracyM: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.MovementAccepted || second.Player.LastH3 == nil || second.DistanceGainedM <= 0 {
+		t.Fatalf("away-from-legacy player could not re-onboard: %+v", second)
+	}
+	_, claimsAfterOnboarding := readEraIntegrationState(t, ctx, pool, playerID)
+	if claimsAfterOnboarding != beforeClaims {
+		t.Fatalf("onboarding duplicated permanent Era claims: before=%d after=%d", beforeClaims, claimsAfterOnboarding)
+	}
+}
+
+func TestStaleVerifiedLocationPostgresKeepsCoveredRemoteLogistics(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-stale-remote", 0)
+	const lat = 52.0815
+	const lon = 4.5025
+	homeCell := insertEraLocationHex(t, ctx, pool, "security-stale-remote-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	siteCell := insertEraLocationHex(t, ctx, pool, "security-stale-remote-test", lat+0.00018, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	setStaleVerifiedLocation(t, ctx, pool, playerID, homeCell, lat, lon)
+
+	var factionID, homeID, siteID string
+	if err := pool.QueryRow(ctx, `SELECT faction_id::text FROM players WHERE id = $1`, playerID).Scan(&factionID); err != nil {
+		t.Fatal(err)
+	}
+	zero := `{"food":0,"wood":0,"stone":0,"science":0}`
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		VALUES ($1, $2, $3, 'hut', 'active', $4::jsonb, $4::jsonb, 5, 8, 2, now())
+		RETURNING id::text
+	`, homeCell, factionID, playerID, `{"food":0,"wood":15,"stone":5,"science":0}`).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius)
+		VALUES ($1, $2, $3, 'watchtower', 'under_construction', $4::jsonb, $5::jsonb, 2, 8)
+		RETURNING id::text
+	`, siteCell, factionID, playerID, `{"food":0,"wood":30,"stone":15,"science":0}`, zero).Scan(&siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE players SET home_structure_id = $2 WHERE id = $1`, playerID, homeID); err != nil {
+		t.Fatal(err)
+	}
+	for id, share := range map[string][2]int{homeID: {15, 5}, siteID: {1, 0}} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO structure_shares (structure_id, player_id, wood, stone)
+			VALUES ($1, $2, $3, $4)
+		`, id, playerID, share[0], share[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	structures := NewStructureService(pool, config.Config{InteractionRadius: 0}, eventbus.NewInMemoryBus(nil))
+	// This adjacent fixture is visible through Home vision and must retain the
+	// full response contract, independent of stale GPS.
+	if _, err := pool.Exec(ctx, `INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at) VALUES ($1, $2, now())`, playerID, siteCell); err != nil {
+		t.Fatal(err)
+	}
+	response, err := structures.Contribute(ctx, playerID, siteID, domain.Resources{Wood: 1})
+	if err != nil {
+		t.Fatalf("covered Remote Logistics was blocked by stale GPS: %v", err)
+	}
+	if response.Applied == nil || response.Applied.Wood != 1 {
+		t.Fatalf("Remote Logistics contribution = %+v, want 1 wood", response.Applied)
+	}
+}

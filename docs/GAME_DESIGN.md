@@ -9,7 +9,7 @@ This document describes the **actual implemented mechanics** across the Go API s
 **CivGeo** is a co-op geolocation *Civilization*-inspired mobile game played over the real world, starting in **Pijnacker – Delft, Netherlands** (`51.995°–52.038° N, 4.345°–4.455° E`).
 
 The core gameplay loop consists of five interconnected loops:
-1. **Walk & Reveal**: Move physically outdoors (or tap to move in **Walk Sim** mode) to lift the **Fog of War** over **H3 Resolution 10** hexagons and earn first-discoverer bonuses.
+1. **Walk & Reveal**: Move physically outdoors to lift the **Fog of War** over **H3 Resolution 10** hexagons and earn first-discoverer bonuses.
 2. **Walk & Cycle Milestones**: Server-verified real-world walking and cycling fills your **Supply Cart (500m)** and **Expedition (2 km)** distance milestones automatically.
 3. **Discover & Claim**: Tap real-world landmarks and balanced terrain caches revealed on the map to gather **Food**, **Wood**, **Stone**, **Science**, and **Era Score**.
 4. **Harvest Fixed Neighborhood Nodes**: Only ~1 in 8–9 hexes (`340` of `2,849` in Pijnacker–Delft) hosts a fixed resource node (**Oak/Pine Trees**, **Boulders/Quarries**, **Wheat/Cows/Berries**, bank-accessible **Canal Fishing Spots** with random luck, or **Civic Study Spots** at real libraries/schools/churches) harvestable every **6 hours**. Plain hexes have no harvest button and stay open for exploring and building.
@@ -47,17 +47,18 @@ Each hex is assigned one terrain type based on the dominant intersecting OpenStr
   * **Science**: `0`
   * **Era Score**: `0`
   * **Walked Distance**: `0 m`
-* **Nearby Player Presence**: Players who reported their location within the **last 10 minutes** in adjacent Resolution 7 map buckets appear on nearby players' maps, **snapped to the center of their current H3 hex** (raw GPS coordinates are never shared with other players).
+* **Nearby Player Presence**: Players who reported their location within the **last 10 minutes** in adjacent Resolution 7 map buckets appear on nearby players' maps only while their current H3 is **active for the viewer**, **snapped to the center of their current H3 hex** (raw GPS coordinates are never shared with other players).
 
 ---
 
 ## 4. Exploration, Vision, Fog of War & Compass
 
 ### Fog of War & 3-State Visibility
-The Android client renders a **100% opaque** painted acrylic cloud/canvas Fog-of-War layer over unexplored regions, cutting out polygonal holes only where the player or their faction has vision:
-* **Unexplored (`100%` opaque)**: Completely hidden under the painted `fog_canvas` veil (`fillOpacity = 1.0`). No streets, terrain, findings, or structures are revealed until explored.
-* **Active Vision (`active`)**: Clear, vibrant map for hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by any **active** (completed) faction structure (`Watchtower`, `Outpost`, or `Monument` within its `vision_radius`). Every movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
-* **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit (and outside active Home-connected faction structures), explored hexes become covered by the same painted `fog_canvas` Fog of War texture at barely transparent **`0.84` opacity** (`fillOpacity = 0.84`). All findings and live players inside shrouded hexes are completely hidden until you physically revisit or keep an active connected structure nearby whose `vision_radius` covers the hex (`active`).
+The Android client renders a neutral backdrop plus **100% opaque** painted acrylic cloud/canvas Fog-of-War polygons. There are no public raster tiles, street/terrain images, town-place GeoJSON, or place labels. Authenticated hex responses are the only map-detail source:
+* **Unexplored / fog-only (`shrouded`)**: The server serializes exactly `h3_index`, `boundary`, and `visibility`. It never serializes terrain type/color, center, region/parent identifiers, yields, nodes, ownership/discovery, harvest, territory/commercial flags, findings, structures, or other-player details. The client renders only the boundary and opaque fog artwork; blank or translucent terrain is never a fallback.
+* **Active Vision (`active`)**: Hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by an **active** connected faction structure within its `vision_radius`. Only these hexes may include terrain type/color, center, and permitted gameplay fields. Every accepted movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
+* **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit and outside active connected faction vision, a formerly active hex returns to the same three-field fog-only DTO. All findings, structures, contributor details, territory zones/boundaries, claimed map relics, live players, and H3-bearing region events inside it are hidden by the **server**. Client filters are defense-in-depth, not the security boundary. Events without an H3 are visible only to their actor. Faction-economy totals remain documented faction-wide aggregates.
+* **Cache invalidation**: Bootstrap replaces the entire hex map. A location update replaces the whole cached hex object; an active-to-shrouded transition immediately removes its terrain and every cached gameplay overlay/detail. Bootstrap refreshes on resume and periodically while the map is visible. Logout/account switch clears all map state. There is no map-detail disk cache.
 
 ### First-Discoverer Bonuses
 The very first player in the world to uncover a hex (`first_discovered_by IS NULL`) receives:
@@ -67,34 +68,38 @@ The very first player in the world to uncover a hex (`first_discovered_by IS NUL
 
 ### Compass Heading Indicator
 * The Android client reads the device's hardware **Rotation Vector** sensor (falling back to **Accelerometer + Magnetometer**) with shortest-arc exponential smoothing.
-* A directional **heading arrow** rotates live on the map above the player's marker, paired with a compact cardinal + degree badge (e.g., `NE 42°`) in the top HUD.
+* A directional **heading arrow** rotates live on the map above the player's marker, paired with a compact cardinal + degree badge (e.g., `NE 42°`) in the collapsible HUD drawer.
 * **Heading-Up Compass Camera**: An optional toggle in **Settings** rotates the map camera smoothly with your live compass bearing while following your movement.
 
 ### Movement, GPS & Background Exploration
 * **Configurable GPS Profiles**: The Android client uses `FusedLocationProviderClient` with user-selectable battery/accuracy profiles in **Settings**: **High (`6s`)**, **Balanced (`12s`)**, and **Saver (`25s`)**.
 * **Background / Screen-Off Exploration Mode**: An optional toggle in **Settings** runs an Android Foreground Service (`ExplorationForegroundService`, requiring notification + Allow-All-The-Time background location permission) with a persistent notification and **"Stop"** action so Fog of War continues lifting, distance milestones accrue, and customizable Finding/Milestone alerts fire with vibration even with the screen off.
 * **Validation (when `DEV_MODE=false`)**:
-  * Rejects GPS readings coarser than **`MAX_ACCURACY_M = 100.0m`** (`422 low_gps_accuracy`).
-  * Rejects movements >150m whose implied speed exceeds **`MAX_SPEED_MPS = 35.0 m/s`** (~126 km/h) (`422 impossible_movement`).
-* **Desk Testing (`DEV_MODE=true` + Walk Sim)**: When `DEV_MODE=true` is enabled on the server, accuracy/speed limits are bypassed so toggling **Walk Sim** on the Android HUD lets players tap anywhere inside Pijnacker–Delft to simulate walking (`simulated: true` so fake taps do not credit distance milestones).
+  * Rejects GPS readings coarser than **`MAX_ACCURACY_M = 100.0m`** (`422 low_gps_accuracy`). Distance credit and gameplay verification additionally require `accuracy_m <= 50m`.
+  * The first report only establishes a raw GPS baseline; it does not reveal hexes, grant rewards, or unlock proximity actions. A subsequent credible report of at least `15m` is required for onboarding.
+  * Every later report is checked against the server-held raw baseline, or the last verified anchor for an existing player, using server elapsed time, implied speed, and H3 travel. Ordinary sub-`15m` fixes are GPS noise and do not advance that baseline or earn rewards, so split reports cannot bypass validation. The explicit exception is reward-free revalidation: after a stale/zero-credit report, a fix within `15m` of the trusted anchor may refresh the verified timestamp and clear the flag without movement credit, discoveries, anchor displacement, or nearby map deltas. Repeating nearby fixes can keep that anchor fresh, but cannot move it or reveal new cells. Onboarding revalidation only refreshes the original raw baseline clock; its H3/coordinates stay fixed and credible movement is still required.
+  * Reports more than **30 seconds** after the validation anchor are stale and earn nothing. This covers the 6s/12s/25s Android profiles with scheduling tolerance. Displacement inside that window is capped at **12 m/s × elapsed seconds**; excessive displacement returns `422 impossible_movement`, regardless of a raised outer speed config or cycling Relic buff. A long-gap or zero-credit report sets **revalidation required** for both new and existing players. Only a report within `15m` of the trusted anchor can clear it, without rewards; a distant report cannot move that anchor. Existing players revalidate their verified fix. Onboarding players refresh only their original raw baseline clock, never its H3/coordinates, and still need a second credible movement. While the flag is set, profile coordinates, placement data, proximity actions, and nearby presence are unavailable; covered Remote Logistics contributions remain allowed. This prevents stale jumps, driving, or oversized reports followed by a small walk from becoming a teleport.
+  * A complete verified fix authorizes proximity actions and placement data for **10 minutes**. After that it is hidden and proximity actions return `400 location_required`; players must report again. This is a freshness rule, not a change to the separate 72-hour activity/shroud rules. Covered Remote Logistics contributions remain available.
+  * **Location recovery without progress loss**: Settings → **Restart Location Verification** requires the current account password. `POST /api/v1/account/location-recovery` accepts no coordinates and clears only raw/verified location trust. Inventory, discoveries, claims, structures, coins, walked distance, Era progress, and permanent reward claims are preserved. The app returns to the map and normal first-report onboarding requires two credible reports at the player's actual position. This also lets legacy players who moved away from their pre-migration coordinates recover safely without returning there or resetting gameplay. A stolen token alone is insufficient because the password is required; the endpoint is rate-limited per player.
+  * Accepted gameplay movement must earn positive walking/cycling credit: `15m <= delta <= 500m`, accurate GPS, and speed within the cycling cap. Driving, coarse fixes, and oversized jumps do not reveal hexes or verify location.
 * **Map Boundary**: Coordinates outside loaded playable hexes return `400 outside_playable_area`.
 
 ---
 
 ## 5. Walked & Cycled Distance Milestones
 
-Every real GPS heartbeat (`simulated = false`) with valid GPS precision (`accuracy_m <= 50m`) and real movement (`15m <= delta <= 500m`) is credited server-side toward `walked_meters`:
+Only accepted, server-verified movement with valid GPS precision (`accuracy_m <= 50m`) and real movement (`15m <= delta <= 500m`) is credited toward `walked_meters`. Clients cannot request simulated credit; unaccepted reports earn no distance, discoveries, or Era rewards:
 
 | Movement Speed | Mode | Distance Credit |
 | :--- | :--- | :---: |
 | `<= 4.5 m/s` (~16.2 km/h) | Walking / Jogging | **100%** |
 | `4.5 – 7.0 m/s` (~16.2 – 25.2 km/h) | Cycling | **50%** |
-| `> 7.0 m/s` (> 25.2 km/h) or `simulated = true` | Driving / Train / Walk Sim | **0%** |
+| `> 7.0 m/s` (> 25.2 km/h) | Driving / Train | **0%** |
 
 ### Automatic Distance Rewards
 * **Supply Cart (Every `500m`)**: Automatically awards **`+5 Food, +5 Wood, +3 Stone`** and **`+5 Era Score`**.
 * **Expedition Milestone (Every `2,000m` / 2 km)**: Automatically awards **`+10 Science`** and **`+20 Era Score`**.
-* Unlocking a milestone records a `MilestoneReached` event and triggers a banner notification in the Android app, while the top HUD shows a live `0–500m` **Supply Cart progress bar** and total kilometers walked.
+* Unlocking a milestone records a `MilestoneReached` event and triggers a banner notification in the Android app, while the expanded HUD drawer shows a live `0–500m` **Supply Cart progress bar** and total kilometers walked.
 
 ---
 
@@ -129,7 +134,7 @@ To ensure **Pijnacker, Delfgauw, and the polders** are just as rewarding to walk
 * **Deterministic Relic Sprites (`findings.sprite_key`)**: Every `ancient_ruin` and `rare_relic` finding is deterministically assigned one of **31 collectible Relic sprites** (`relic_*`) from the hash of `COALESCE(osm_id, id::text)`.
 * **Landmark Provenance (`relic_title`)**: The server pairs the curated item display name with the real OSM landmark title (e.g., `"Copper Kettle of Koningshof"`), returning `sprite_key`, `relic_title`, `landmark_name`, and `kind` on claim and exposing `collected_relics` plus `claimed_rare_relics` in `GET /api/v1/state` and `GET /api/v1/world/bootstrap`.
 * **Claim Celebration Modal**: Claiming a finding triggers confirmation haptic feedback (`CONFIRM`) and opens a celebratory dialog animating the unearthed Relic sprite (`0.6x → 1.1x → 1.0x` spring over a soft golden glow), `"Unearthed at {landmark_name}"`, resource/Era chips, and a gold **First Discoverer** badge for exclusive `rare_relic` discoveries.
-* **Relic Vault**: Tapping the top HUD Relic counter opens a **3-column Relic Vault** displaying all 31 collectible relics (full-color with provenance & status for collected items, dark `"???"` silhouettes for undiscovered items) and a detail dialog explaining each relic's claim date, consumption status (`Available` / `Slotted` / `Used`), and role (`ancient_ruin` for Home Hut upgrades & personal slots; `rare_relic` for public Monument aura slots & First Discoverer bragging rights).
+* **Relic Vault**: Tapping the HUD Relic Vault counter opens a **3-column Relic Vault** displaying all 31 collectible relics (full-color with provenance & status for collected items, dark `"???"` silhouettes for undiscovered items) and a detail dialog explaining each relic's claim date, consumption status (`Available` / `Slotted` / `Used`), and role (`ancient_ruin` for Home Hut upgrades & personal slots; `rare_relic` for public Monument aura slots & First Discoverer bragging rights).
 
 ---
 
@@ -157,7 +162,7 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 ## 8. Home Hut, Co-Op Structures & Connected Territory Control
 
 ### Home (`hut`) Anchor & Flexible Shared Placement
-* New players begin with `Food 20, Wood 20, Stone 10`, enough to place their first **Home Hut (`hut`)** (`Wood 15, Stone 5`) on **any non-water hex within `k <= 2` or `<= 150 m`** of their reported GPS (`POST /api/v1/home/place`), immediately activating **5-hex vision** and an **8-hex build radius** (`+25 Era Score`).
+* New players begin with `Food 20, Wood 20, Stone 10`, enough to place their first **Home Hut (`hut`)** (`Wood 15, Stone 5`) on **any non-water hex within `k <= 2` or `<= 150 m`** of their server-verified GPS (`POST /api/v1/home/place`), immediately activating **5-hex vision** and an **8-hex build radius** (`+25 Era Score`).
 * **Shared Buildings**: Multiple players can share the same Home hex (e.g., roommates or family in the same apartment building). Each player retains their own independent Home Hut instance, upgrade tier, and Relic slots tied to `builder_id`. Uniqueness per hex applies strictly to non-`hut` structures.
 * Players must establish a Home Hut before placing or contributing to other structures (`home_required`).
 * Home Huts can be relocated up to `k <= 2` for a flat Coin fee (or demolished for a 25% refund with slotted Relics returned to Vault); using **Restart Gameplay** also clears `home_structure_id`.
@@ -178,12 +183,12 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 | **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to a **`120 Food` silo cap** (~60h); walk to `k <= 1` to harvest |
 
 * **Co-Op Contributions & Completion**:
-  * Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**).
+  * Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**). The target must also be active for the requester through recent discovery or connected faction vision. Hidden physical actions are rejected. Covered hidden Remote Logistics still commits, but its response is empty `{}` so site progress, actor IDs, contributors, rewards, and profile state do not leak; a later visible sync reveals committed state.
   * The server locks the `structures` row and `players` row (`FOR UPDATE`), **clamps** the player's offered resources to only what remains needed (`cost - progress`), deducts from the player, and records an entry in `structure_contributions`.
   * When `progress >= cost`, status transitions to **`active`**, awarding **`+25 Era Score`** and unlocking the structure's connected vision and build-extension radius (and initializing production on Polder Farms).
 
 ### Structure Lifecycle (Cancel Blueprint, Demolish, Sale & Relocate)
-* All lifecycle actions require **`k <= 1` proximity** to the structure's current hex.
+* All lifecycle actions require **`k <= 1` proximity** and an active-visible source cell; relocation also requires an active-visible destination. GPS proximity alone never authorizes hidden structure details.
 * **Cancel Blueprint (`POST /api/v1/structures/{id}/cancel-blueprint`)**: Allowed on `under_construction` sites by the original builder or sole contributor. **Zero punishment**: refunds **`100%`** of every contributor's exact contributed resources back to their accounts and frees the hex immediately.
 * **Demolish Active Structure (`POST /api/v1/structures/{id}/demolish`)**: Allowed only when `status = 'active'`, caller is owner/steward, **`sole_funded = TRUE`** (100% of build contributions belong to caller), `tax_coins_pending = 0`, and zero active `market_listings`. Automatically returns any slotted Relics to the owner's Vault (`consumed_for = NULL`), refunds **`25%`** of original build cost (`wood`, `stone`, `food`, and `25%` of `market_charter_coins` logged as `'demolish_refund'`), releases orphaned Outpost hexes if applicable, and removes the structure.
 * **Put on Sale / Cancel Sale / Buyout (`for-sale`, `cancel-sale`, `buy-structure`)**: Non-`hut` structures meeting the same eligibility checks as Demolish can be listed at **`50%` of build cost** (`sale_resources_json` + `50%` charter coins for `market`, configurable via `economy_config.structure_sale_mode`). On buyout (`k <= 1`), payment transfers atomically buyer → seller, any slotted Relics return to the seller's Vault, `builder_id` and 100% Steward equity transfer to the buyer, and `is_for_sale` clears.
@@ -251,8 +256,8 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
   * The Market's current **Steward** collects accumulated `tax_coins_pending` into `players.coins` via `collect-tax`.
   * A periodic background expiry worker marks listings `'expired'` after `expires_at` and refunds escrowed resources to sellers.
 * **Town Vendor (NPC, `k <= 1` proximity)**:
-  * **Buy 10 units** of `wood`, `stone`, or `food` for **`15 Coins`** (spread burns coins from the economy).
-  * **Sell 10 units** for **`8 Coins`**, clamped to the player's remaining **`npc_daily_till_cap` (`60 Coins/day`)** in `daily_coin_mint` (`source = 'npc_sell'`). When empty, returns `200 OK` with diegetic copy (*"The merchant's till is empty—more carts arrive at dawn"*).
+  * **Buy full batches of 10 units** of `wood`, `stone`, or `food` for **`15 Coins` per batch**, clamped to the buyer's affordable batch count (spread burns coins from the economy). Batch multiplication, costs, payouts, and resulting balances are checked for overflow; unreasonable numeric inputs return `400 invalid_trade_size` without changes.
+  * **Sell full batches of 10 units** for **`8 Coins` per batch**, clamped to complete inventory batches and the player's remaining **`npc_daily_till_cap` (`60 Coins/day`)** in `daily_coin_mint` (`source = 'npc_sell'`). When empty, returns `200 OK` with diegetic copy (*"The merchant's till is empty—more carts arrive at dawn"*).
 
 ---
 
@@ -274,28 +279,42 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | Complete a co-op structure (or Home Hut) | `+10 Coins` per contributor on co-op completion | **`+25`** |
 | Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + Minish tiles | **`+50`** |
 
+### Era Goals & One-Time Rewards
+Era Score remains cumulative and all existing score sources are unchanged. Current era and next-goal progress are derived from score on the server and shown in the existing collapsible HUD using `hud_era`:
+
+| Era | Era Score | One-time account reward |
+| :--- | :--- | :--- |
+| **I — Settler** | `0–99` | Existing starting kit |
+| **II — Pioneer** | `100–299` | `+10 Science, +10 Wood, +10 Stone` |
+| **III — Founder** | `300+` | `+25 Science, +20 Food, +20 Wood, +20 Stone` |
+
+Crossing a threshold grants every newly reached reward exactly once, including when one action jumps multiple eras. Rewards do not add Era Score. Claim marks are permanent account state: **Account Reset sets Era Score to `0` and HUD progress returns to Settler, but does not clear Pioneer/Founder claim marks**, preventing reward farming. Existing accounts at or above a threshold receive any unclaimed reward on login or the next score-awarding write; read-only bootstrap never grants rewards. First-session guidance uses the existing **Build Home** banner, **QuickFieldAction** pill for nearby claim/harvest actions, and structure action sheets: place Home, claim/harvest, then contribute to a co-op structure and read its remaining needs.
+
+### Away Rules (Unchanged)
+The current rules remain: explored hexes shroud after **72 hours** without vision coverage; Famine keeps its **48-hour grace** before structure decay; and the daily sweep applies **50% share regression after 30 days inactivity**. This iteration only clarifies existing warning/help copy; it does not change durations, grace, decay, or share calculations.
+
 ---
 
 ## 10. Map Visual Language (Android UI)
 
-The Android client renders **self-hosted Minish Cap–style PNG raster tiles (`?v=minish4`, baked with less-dense front-up houses in towns, ~2× larger courtyard-anchored civic/market/farm landmarks, and bushes/tulips/daisies)** underneath interactive fixed-node overlays, 3D elevated findings, fortified co-op structures, and a 100% opaque painted Fog-of-War mask per [docs/VISUAL_STYLE.md](VISUAL_STYLE.md) and [docs/SPRITE_CATALOG.md](SPRITE_CATALOG.md):
+The Android client renders a **neutral fixed background plus authenticated H3 polygons**. There are no public raster tiles, street/terrain images, town-place GeoJSON, remote map-data URLs, or place labels. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required for this playable.
 
 | Map Layer | Visual Color / Style | Meaning |
 | :--- | :--- | :--- |
-| **Fog of War (`fog-fill`, `fog-wisps-fill`, `fog-edge-*`)** | Seamless `512×512` painted `fog_canvas` (`100%` opaque) + `384×384` `fog_wisps` cloud tufts (`58%`) + sepia inner shadow (`#4A3E2D`, `18%`) & blurred `#DDD4C2` feathering over `places-label` | Unexplored territory framed by soft atmospheric cloud edges |
-| **Shroud (`shroud-fill`, `shroud-edge-feather`)** | Seamless `fog_canvas` (`0.84` opacity) + soft `#DDD4C2` blurred cloud edge | Explored > 3 days ago without nearby active structure coverage (all findings hidden) |
-| **Minish Overworld Tiles (`minish-base`)** | `z=11..17` self-hosted PNGs muted slightly (`raster-saturation: -0.15`, `raster-brightness-max: 0.96`) + baked `tile_house_*`, `tile_bldg_*`, greenery | Grasslands, polders, canals, roads, open town lawns & landmarks tuned for foreground sprite contrast |
-| **Harvest Overlays (`resource-nodes-pedestal`, `resource-nodes-symbol`)** | Warm parchment `#FFF8E7` ground pedestals (`#4A3E2D` stroke) beneath `#FFFDF4`-rimmed, drop-shadowed `res_*` sprites (`zoom >= 13.5`) | Fixed ~1-in-9 neighborhood nodes (hidden while hex is on 6h cooldown) |
-| **In-Range / Current Hex Outline** | Dark `#4A3E2D` casing underneath `#FFE066` / `#FFB300` gold lines | Crisp `k=1` interaction ring & occupied hex over both grass and sandy roads |
-| **Frontier Edge Outline (`hex-frontier-outline`)** | `#26A69A` dashed (`2.4px`) | Outer region boundary where Watchtower/Outpost completion expands the map |
-| **Corner Harvest Pip (`harvest-pip-symbol`)** | Zoom-scaled `res_harvest_ready` pip | In-range hex ready to harvest |
-| **Findings & First Discoverer Plaques (`findings-*`, `claimed-relics-symbol`)** | Standardized category pins (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest`) over map-aligned `#FFFDF4` halos + faded (`40%`) claimed `rare_relic` plaque markers showing `★ <username>` | Clear outdoor category pins for claimable sightings + First Discoverer plaques on claimed exclusives |
-| **Player Territory (`territory-*`, `hex-outside-territory-tint`, `market-valid-*`)** | Warm gold boundary & inner glow (`#FFB830`/`#F4A618`), cool outer contrast tint (`#2C405A`), grey dashed orphan rings (`#788696`), orange dashed placement preview ring, teal/gold Market-eligible hex highlights when previewing `market` | Controlled buildable territory vs. outer area, disconnected structures, blueprint reach preview, and valid commercial Market sites |
-| **Structures (`structures-halo-layer`, `structures-symbol`)** | Map-aligned `#FFFDF4`-rimmed faction halos (`circle-pitch-alignment: map`) centered under plinth-seated `struct_{hut,hut_lv2,hut_lv3,hut_lv4,farm,market,watchtower,outpost,monument,building}` (`icon-offset`) + labels (`zoom >= 14.5`, showing silo Food badge on active Farms) | Active 4-tier Home Hut, Polder Farms, Markets & active/under-construction faction structures |
-| **Nearby Teammate (`players-symbol`)** | `player_ally` hooded pawn sprite + username label | Active player snapped to hex center (hidden in shrouded hexes) |
-| **You + Compass (`self-pulse-ring`, `self-circle`, `self-heading-symbol`)** | Pulsing blue beacon ring + cobalt orb & golden heading arrow rendered atop structures | Your live GPS position & compass heading |
-| **Map Controls & HUD** | Tightened collapsible top HUD (`hud_*` resources incl. `hud_coin`, clickable **Relic Vault** counter pill, Era & Granary `cap/cap (+overflow)` surplus format; expands to show Supply Cart, 2 km Expedition, full Economy, slotted Relics & live Wayfarer's Beacon countdown), bottom-right **Compass Pill** with red North tip, **Home Quick-Jump FAB**, **Center on Me** FAB, **One-Tap Reachable Action Pill**, Claim Celebration modal, Market P2P/Vendor sheet, and illustrated action sheets | Maximum vertical map space, tactile relic collection, trading, and one-handed field controls |
-| **App Identity & Update Check** | Minish Cap adaptive launcher icon (`mipmap-*`: golden-rimmed H3 hex crest with Home Hut, Watchtower, canal & compass star over sunlit polder/sky) + startup `GET /api/v1/app/version` comparison against `BuildConfig.VERSION_CODE` | Distinctive Android app identity & one-tap **Download Update** prompt (plus **Check for Updates** in Settings) |
+| **Neutral backdrop** | Fixed `CanvasPrimed` / muted neutral canvas | Unknown area only; never derived from region bounds or hidden terrain |
+| **Active hex fills** | Server-supplied terrain color, only when `visibility == "active"` | Explored terrain; fog-only DTOs cannot supply terrain or center data |
+| **Fog and shroud** | Authenticated H3 boundaries with `fog_canvas` and `fog_wisps` at **100% opacity** | Unexplored and expired hexes hide every underlying detail; translucency never reveals old data |
+| **Harvest overlays** | Existing `res_*` sprites and parchment pedestals | Fixed nodes on active hexes only, hidden during cooldown |
+| **In-Range / Current Hex Outline** | Dark `#4A3E2D` casing beneath `#FFE066` / `#FFB300` gold lines | Server-authorized interaction ring and occupied hex |
+| **Frontier Edge Outline** | `#26A69A` dashed line | Active frontier edge only |
+| **Findings & First Discoverer Plaques** | Existing category pins, halos, and faded claimed-relic plaques | Active-cell findings/relics only |
+| **Player Territory** | Warm gold boundary, orphan rings, and placement previews | Only requester-authorized zones; polygons fail closed if covered cells are hidden |
+| **Structures** | Existing `struct_*` sprites, halos, and labels | Active-cell structures only; hidden cached structures are removed |
+| **Nearby Teammate** | `player_ally` pawn and username | Fresh nearby players on active hexes only |
+| **You + Compass** | Existing blue beacon and golden heading arrow | Own live GPS marker; cosmetic only |
+| **Map Controls & HUD** | Existing HUD, Relic Vault, Granary, action sheets, and Market sheet | Gameplay behavior is unchanged |
+
+Fog-only hex JSON contains exactly `h3_index`, `boundary`, and `visibility`. Active hexes alone may include terrain type/color, center, and permitted gameplay fields. Bootstrap replaces the whole cached hex map. A location update replaces the whole hex object; an active-to-shrouded transition immediately removes terrain, findings, structures, claimed relics, nearby players, territory previews, and selected details. Bootstrap refreshes on resume and every 60 seconds while the map is visible. No map-detail disk cache survives logout or account/server changes.
 
 ---
 

@@ -85,10 +85,10 @@ func TestComputeActiveBuffsAndModifiers(t *testing.T) {
 	// Standard 7.0 m/s ceiling rejects 8.0 m/s, whereas Canal Compass (+1.5 -> 8.5 m/s) credits 50%.
 	dist := 400.0
 	elapsed := 50.0 // 8.0 m/s
-	if got := CreditedWalkDistanceWithCap(dist, elapsed, 10.0, false, 7.0); got != 0 {
+	if got := CreditedWalkDistanceWithCap(dist, elapsed, 10.0, 7.0); got != 0 {
 		t.Fatalf("expected 0 at 8.0 m/s with base cap 7.0, got %.1f", got)
 	}
-	if got := CreditedWalkDistanceWithCap(dist, elapsed, 10.0, false, 7.0+buffs.CyclingCapBonus); got != 200.0 {
+	if got := CreditedWalkDistanceWithCap(dist, elapsed, 10.0, 7.0+buffs.CyclingCapBonus); got != 200.0 {
 		t.Fatalf("expected 200m (50%% cycling credit) at 8.0 m/s with Canal Compass, got %.1f", got)
 	}
 

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	"civ-server/internal/config"
@@ -87,4 +89,41 @@ func TestMarketBlueprintAndConfig(t *testing.T) {
 	if got := cfg.BuildRadiusFor("market"); got != 4 {
 		t.Fatalf("default BuildRadiusFor(market) = %d, want 4", got)
 	}
+}
+
+func TestMarketArithmeticRejectsOverflowAndKeepsBalancesValid(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("exact overflow vectors require 64-bit int")
+	}
+	if _, ok := checkedMulPositive(5534023222112865484, NPCTradeBatchSize); ok {
+		t.Fatal("overflowing batch unit multiplication succeeded")
+	}
+	if _, ok := checkedMulPositive(3689348814741910323, 15); ok {
+		t.Fatal("overflowing batch cost multiplication succeeded")
+	}
+	if _, ok := checkedCoinBalance(maxIntValue, 1); ok {
+		t.Fatal("overflowing coin balance succeeded")
+	}
+	if _, ok := addResourceAmountChecked(domain.Resources{Wood: maxDatabaseIntValueForTest()}, "wood", 1); ok {
+		t.Fatal("overflowing resource balance succeeded")
+	}
+	if got, ok := addResourceAmountChecked(domain.Resources{Wood: 20}, "wood", -30); ok || got.Wood != 20 {
+		t.Fatalf("negative resource result accepted: %+v %v", got, ok)
+	}
+	if got := ComputeMarketTax(maxIntValue, math.Inf(1)); got != 0 {
+		t.Fatalf("infinite tax rate produced %d", got)
+	}
+	if got := ComputeMarketTax(100, 2); got != 100 {
+		t.Fatalf("tax exceeds payment: got %d", got)
+	}
+	if got := ComputeMarketTax(100, math.NaN()); got != 0 {
+		t.Fatalf("NaN tax rate produced %d", got)
+	}
+	if got := MaintenanceScore(maxIntValue, maxIntValue, 0, 0); got <= 0 || math.IsInf(got, 0) || math.IsNaN(got) {
+		t.Fatalf("maintenance score overflowed or became invalid: %v", got)
+	}
+}
+
+func maxDatabaseIntValueForTest() int {
+	return int(maxDatabaseInt)
 }

@@ -130,54 +130,163 @@ type LatLng struct {
 	Lon float64 `json:"lon"`
 }
 
-// RegionDTO describes an ingested playable map region.
-type RegionDTO struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	MinLat       float64 `json:"min_lat"`
-	MaxLat       float64 `json:"max_lat"`
-	MinLon       float64 `json:"min_lon"`
-	MaxLon       float64 `json:"max_lon"`
-	H3Resolution int     `json:"h3_resolution"`
-}
-
 // PlayerProfile is returned on auth, bootstrap, and location updates.
-type PlayerProfile struct {
-	ID                  string     `json:"id"`
-	Username            string     `json:"username"`
-	FactionID           string     `json:"faction_id"`
-	Faction             string     `json:"faction_name"`
-	Resources           Resources  `json:"resources"`
-	Coins               int        `json:"coins"`
-	EraScore            int        `json:"era_score"`
-	WalkedMeters        float64    `json:"walked_meters"`
-	HomeStructureID     *string    `json:"home_structure_id,omitempty"`
-	HomeLevel           int        `json:"home_level"`
-	BeaconBuffExpiresAt *time.Time `json:"beacon_buff_expires_at,omitempty"`
-	LastH3              *string    `json:"last_h3,omitempty"`
-	LastLat             *float64   `json:"last_lat,omitempty"`
-	LastLon             *float64   `json:"last_lon,omitempty"`
+// EraProgress describes cumulative Era Score and the next era goal for HUD display.
+type EraProgress struct {
+	Era               int     `json:"era"`
+	Name              string  `json:"name"`
+	EraScore          int     `json:"era_score"`
+	NextEra           int     `json:"next_era,omitempty"`
+	NextEraName       string  `json:"next_era_name,omitempty"`
+	NextThreshold     int     `json:"next_threshold,omitempty"`
+	ScoreToNext       int     `json:"score_to_next,omitempty"`
+	EraStartScore     int     `json:"era_start_score"`
+	EraEndScore       int     `json:"era_end_score,omitempty"`
+	ProgressPercent   float64 `json:"progress_percent"`
+	ClaimedRewardEras []int   `json:"claimed_reward_eras"`
 }
 
-// HexDTO represents a playable H3 hex tile and its boundary for rendering.
+type PlayerProfile struct {
+	ID                  string      `json:"id"`
+	Username            string      `json:"username"`
+	FactionID           string      `json:"faction_id"`
+	Faction             string      `json:"faction_name"`
+	Resources           Resources   `json:"resources"`
+	Coins               int         `json:"coins"`
+	EraScore            int         `json:"era_score"`
+	EraProgress         EraProgress `json:"era_progress"`
+	WalkedMeters        float64     `json:"walked_meters"`
+	HomeStructureID     *string     `json:"home_structure_id,omitempty"`
+	HomeLevel           int         `json:"home_level"`
+	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
+	LastH3              *string     `json:"last_h3,omitempty"`
+	LastLat             *float64    `json:"last_lat,omitempty"`
+	LastLon             *float64    `json:"last_lon,omitempty"`
+}
+
+// HexDTO represents a playable H3 hex and its requester-authorized details.
+// ParentH3 and RegionID remain internal scan fields and are never serialized.
 type HexDTO struct {
-	H3Index           string     `json:"h3_index"`
-	ParentH3          string     `json:"parent_h3"`
-	RegionID          string     `json:"region_id"`
-	TerrainType       string     `json:"terrain_type"`
-	BaseYields        Resources  `json:"base_yields"`
-	ResourceNode      *string    `json:"resource_node,omitempty"`
-	OwnerFactionID    *string    `json:"owner_faction_id,omitempty"`
-	FirstDiscoveredBy *string    `json:"first_discovered_by,omitempty"`
+	H3Index              string     `json:"h3_index"`
+	ParentH3             string     `json:"-"`
+	RegionID             string     `json:"-"`
+	TerrainType          string     `json:"-"`
+	BaseYields           *Resources `json:"-"`
+	ResourceNode         *string    `json:"-"`
+	OwnerFactionID       *string    `json:"-"`
+	FirstDiscoveredBy    *string    `json:"-"`
 	Visibility           string     `json:"visibility"`
-	InTerritory          bool       `json:"in_territory"`
-	IsFrontier           bool       `json:"is_frontier,omitempty"`
-	IsCommercial         bool       `json:"is_commercial,omitempty"`
-	MarketCommercialOK   bool       `json:"market_commercial_ok,omitempty"`
-	MarketSpacingBlocked bool       `json:"market_spacing_blocked,omitempty"`
-	NextHarvestAt        *time.Time `json:"next_harvest_at,omitempty"`
-	Center            LatLng     `json:"center"`
-	Boundary          []LatLng   `json:"boundary"`
+	InTerritory          bool       `json:"-"`
+	IsFrontier           bool       `json:"-"`
+	IsCommercial         bool       `json:"-"`
+	MarketCommercialOK   bool       `json:"-"`
+	MarketSpacingBlocked bool       `json:"-"`
+	NextHarvestAt        *time.Time `json:"-"`
+	Center               LatLng     `json:"-"`
+	Boundary             []LatLng   `json:"boundary"`
+}
+
+// TerrainColor returns the client fill color for an authorized active hex.
+func TerrainColor(terrainType string) string {
+	switch terrainType {
+	case "forest":
+		return "#2E6F38"
+	case "water":
+		return "#2A74B8"
+	case "park":
+		return "#5CA961"
+	case "farmland":
+		return "#BFCF76"
+	case "urban":
+		return "#9EA7AD"
+	default:
+		return "#D2D96C"
+	}
+}
+
+// MarshalJSON enforces the strict-fog wire contract. Empty strings and
+// omitempty cannot protect a struct field, so fog uses a separate three-field
+// shape. Unknown visibility values fail closed to the same shape.
+func (h HexDTO) MarshalJSON() ([]byte, error) {
+	boundary := h.Boundary
+	if boundary == nil {
+		boundary = []LatLng{}
+	}
+	if h.Visibility != "active" {
+		return json.Marshal(struct {
+			H3Index    string   `json:"h3_index"`
+			Boundary   []LatLng `json:"boundary"`
+			Visibility string   `json:"visibility"`
+		}{h.H3Index, boundary, h.Visibility})
+	}
+	return json.Marshal(struct {
+		H3Index              string     `json:"h3_index"`
+		TerrainType          string     `json:"terrain_type"`
+		TerrainColor         string     `json:"terrain_color"`
+		BaseYields           *Resources `json:"base_yields,omitempty"`
+		ResourceNode         *string    `json:"resource_node,omitempty"`
+		OwnerFactionID       *string    `json:"owner_faction_id,omitempty"`
+		FirstDiscoveredBy    *string    `json:"first_discovered_by,omitempty"`
+		Visibility           string     `json:"visibility"`
+		InTerritory          bool       `json:"in_territory,omitempty"`
+		IsFrontier           bool       `json:"is_frontier,omitempty"`
+		IsCommercial         bool       `json:"is_commercial,omitempty"`
+		MarketCommercialOK   bool       `json:"market_commercial_ok,omitempty"`
+		MarketSpacingBlocked bool       `json:"market_spacing_blocked,omitempty"`
+		NextHarvestAt        *time.Time `json:"next_harvest_at,omitempty"`
+		Center               LatLng     `json:"center"`
+		Boundary             []LatLng   `json:"boundary"`
+	}{
+		H3Index: h.H3Index, TerrainType: h.TerrainType, TerrainColor: TerrainColor(h.TerrainType),
+		BaseYields: h.BaseYields, ResourceNode: h.ResourceNode, OwnerFactionID: h.OwnerFactionID,
+		FirstDiscoveredBy: h.FirstDiscoveredBy, Visibility: h.Visibility, InTerritory: h.InTerritory,
+		IsFrontier: h.IsFrontier, IsCommercial: h.IsCommercial, MarketCommercialOK: h.MarketCommercialOK,
+		MarketSpacingBlocked: h.MarketSpacingBlocked, NextHarvestAt: h.NextHarvestAt,
+		Center: h.Center, Boundary: boundary,
+	})
+}
+
+// UnmarshalJSON decodes the strict wire shape without reintroducing parent or
+// region identifiers. Fog-only input intentionally leaves all details empty.
+func (h *HexDTO) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		H3Index              string     `json:"h3_index"`
+		TerrainType          string     `json:"terrain_type"`
+		BaseYields           *Resources `json:"base_yields"`
+		ResourceNode         *string    `json:"resource_node"`
+		OwnerFactionID       *string    `json:"owner_faction_id"`
+		FirstDiscoveredBy    *string    `json:"first_discovered_by"`
+		Visibility           string     `json:"visibility"`
+		InTerritory          bool       `json:"in_territory"`
+		IsFrontier           bool       `json:"is_frontier"`
+		IsCommercial         bool       `json:"is_commercial"`
+		MarketCommercialOK   bool       `json:"market_commercial_ok"`
+		MarketSpacingBlocked bool       `json:"market_spacing_blocked"`
+		NextHarvestAt        *time.Time `json:"next_harvest_at"`
+		Center               LatLng     `json:"center"`
+		Boundary             []LatLng   `json:"boundary"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	h.H3Index = wire.H3Index
+	h.TerrainType = wire.TerrainType
+	h.BaseYields = wire.BaseYields
+	h.ResourceNode = wire.ResourceNode
+	h.OwnerFactionID = wire.OwnerFactionID
+	h.FirstDiscoveredBy = wire.FirstDiscoveredBy
+	h.Visibility = wire.Visibility
+	h.InTerritory = wire.InTerritory
+	h.IsFrontier = wire.IsFrontier
+	h.IsCommercial = wire.IsCommercial
+	h.MarketCommercialOK = wire.MarketCommercialOK
+	h.MarketSpacingBlocked = wire.MarketSpacingBlocked
+	h.NextHarvestAt = wire.NextHarvestAt
+	h.Center = wire.Center
+	h.Boundary = wire.Boundary
+	h.ParentH3 = ""
+	h.RegionID = ""
+	return nil
 }
 
 // FindingDTO represents an interactive POI/ruin/resource node in the world.
@@ -362,7 +471,7 @@ type NearbyPlayerDTO struct {
 // RegionEventDTO is a spatial event returned in delta sync responses.
 type RegionEventDTO struct {
 	Seq       int64          `json:"seq"`
-	ParentH3  string         `json:"parent_h3"`
+	ParentH3  string         `json:"-"`
 	EventType string         `json:"event_type"`
 	Payload   map[string]any `json:"payload"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -370,15 +479,15 @@ type RegionEventDTO struct {
 
 // EconomyConfig mirrors the single-row economy_config table.
 type EconomyConfig struct {
-	MarketTaxPct         float64 `json:"market_tax_pct"`
-	MarketCharterWood    int     `json:"market_charter_wood"`
-	MarketCharterStone   int     `json:"market_charter_stone"`
-	MarketCharterCoins   int     `json:"market_charter_coins"`
-	ExpeditionCoinReward int     `json:"expedition_coin_reward"`
-	RareRelicCoinReward  int     `json:"rare_relic_coin_reward"`
-	CaravanCoinReward    int     `json:"caravan_coin_reward"`
-	NPCSellRate          int     `json:"npc_sell_rate"`
-	NPCBuyRate           int     `json:"npc_buy_rate"`
+	MarketTaxPct           float64 `json:"market_tax_pct"`
+	MarketCharterWood      int     `json:"market_charter_wood"`
+	MarketCharterStone     int     `json:"market_charter_stone"`
+	MarketCharterCoins     int     `json:"market_charter_coins"`
+	ExpeditionCoinReward   int     `json:"expedition_coin_reward"`
+	RareRelicCoinReward    int     `json:"rare_relic_coin_reward"`
+	CaravanCoinReward      int     `json:"caravan_coin_reward"`
+	NPCSellRate            int     `json:"npc_sell_rate"`
+	NPCBuyRate             int     `json:"npc_buy_rate"`
 	NPCDailyTillCap        int     `json:"npc_daily_till_cap"`
 	ListingTTLHours        int     `json:"listing_ttl_hours"`
 	StructureRelocateCoins int     `json:"structure_relocate_coins"`

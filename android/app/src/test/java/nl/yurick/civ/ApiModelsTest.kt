@@ -4,14 +4,17 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import nl.yurick.civ.data.ApiErrorEnvelope
+import nl.yurick.civ.data.AuthResponse
 import nl.yurick.civ.data.AppVersionDto
 import nl.yurick.civ.data.BootstrapResponse
 import nl.yurick.civ.data.ChangePasswordRequest
 import nl.yurick.civ.data.ClaimFindingResponse
 import nl.yurick.civ.data.DepositFoodResponse
+import nl.yurick.civ.data.EraProgressDto
 import nl.yurick.civ.data.FactionEconomyDto
 import nl.yurick.civ.data.HarvestFarmResponse
 import nl.yurick.civ.data.HarvestHexResponse
+import nl.yurick.civ.data.LocationRecoveryRequest
 import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.NPCTradeResponse
@@ -31,18 +34,26 @@ class ApiModelsTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun decodesEraProgressAndDerivesItForOlderResponses() {
+        val raw = """{"era":2,"name":"Pioneer","era_score":150,"next_era":3,"next_era_name":"Founder","next_threshold":300,"score_to_next":150,"era_start_score":100,"era_end_score":300,"progress_percent":25.0}"""
+        val progress = json.decodeFromString<EraProgressDto>(raw)
+        assertEquals(2, progress.era)
+        assertEquals("Pioneer", progress.name)
+        assertEquals(150, progress.scoreToNext)
+        assertEquals(25.0, progress.progressPercent, 0.01)
+
+        assertEquals("Settler", EraProgressDto.fromScore(99).name)
+        assertEquals(1, EraProgressDto.fromScore(99).scoreToNext)
+        assertEquals("Pioneer", EraProgressDto.fromScore(100).name)
+        assertEquals(200, EraProgressDto.fromScore(100).scoreToNext)
+        assertEquals("Founder", EraProgressDto.fromScore(300).name)
+        assertEquals(0, EraProgressDto.fromScore(300).nextEra)
+    }
+
+    @Test
     fun decodesBootstrapAndLocationAndErrorResponses() {
         val bootRaw = """
             {
-              "regions": [{
-                "id": "pijnacker-delft",
-                "name": "Pijnacker - Delft",
-                "min_lat": 51.995,
-                "max_lat": 52.038,
-                "min_lon": 4.345,
-                "max_lon": 4.455,
-                "h3_resolution": 10
-              }],
               "player": {
                 "id": "p-1",
                 "username": "yurick",
@@ -56,66 +67,12 @@ class ApiModelsTest {
               "in_range_h3": ["8a1968b654c7fff"],
               "discovered_hexes": [{
                 "h3_index": "8a1968b654c7fff",
-                "parent_h3": "871968b65ffffff",
-                "region_id": "pijnacker-delft",
-                "terrain_type": "forest",
-                "base_yields": {"food": 1, "wood": 5, "stone": 0, "science": 0},
-                "resource_node": "tree_oak",
                 "visibility": "shrouded",
-                "in_territory": true,
-                "is_frontier": true,
-                "next_harvest_at": "2099-01-01T00:00:00Z",
-                "center": {"lat": 52.016, "lon": 4.383},
                 "boundary": []
               }],
               "findings": [],
-              "structures": [{
-                "id": "s-home",
-                "h3_index": "8a1968b654c7fff",
-                "faction_id": "f-1",
-                "builder_id": "p-1",
-                "kind": "hut",
-                "status": "active",
-                "cost": {"food": 0, "wood": 15, "stone": 5, "science": 0},
-                "progress": {"food": 0, "wood": 15, "stone": 5, "science": 0},
-                "vision_radius": 5,
-                "build_radius": 8,
-                "connected": true,
-                "in_territory": true,
-                "steward_id": "p-1",
-                "steward_username": "yurick",
-                "steward_score": 20.0,
-                "my_share_score": 20.0,
-                "my_share_percent": 100.0,
-                "contributors": [{
-                  "player_id": "p-1",
-                  "username": "yurick",
-                  "wood": 15,
-                  "stone": 5,
-                  "food": 0,
-                  "granary_food_fed": 0,
-                  "maintenance_score": 20.0,
-                  "share_percent": 100.0
-                }],
-                "created_at": "2026-12-13T10:00:00Z"
-              }],
-              "territory": {
-                "has_home": true,
-                "home_structure_id": "s-home",
-                "zones": [{
-                  "structure_id": "s-home",
-                  "kind": "hut",
-                  "center_h3": "8a1968b654c7fff",
-                  "center": {"lat": 52.016, "lon": 4.383},
-                  "build_radius": 8,
-                  "connected": true,
-                  "status": "active"
-                }],
-                "boundary_geojson": {
-                  "type": "Polygon",
-                  "coordinates": [[[4.38, 52.01], [4.39, 52.01], [4.39, 52.02], [4.38, 52.02], [4.38, 52.01]]]
-                }
-              },
+              "structures": [],
+              "territory": {"has_home": false, "zones": []},
               "faction_economy": {
                 "faction_id": "f-1",
                 "faction_name": "Pijnacker-Delft Settlers",
@@ -169,28 +126,24 @@ class ApiModelsTest {
         """.trimIndent()
 
         val boot = json.decodeFromString<BootstrapResponse>(bootRaw)
-        assertEquals("pijnacker-delft", boot.regions.first().id)
         assertEquals("s-home", boot.player.homeStructureId)
         assertEquals(listOf("8a1968b654c7fff"), boot.inRangeH3)
         assertEquals("shrouded", boot.discoveredHexes.first().visibility)
-        assertTrue(boot.discoveredHexes.first().inTerritory)
-        assertTrue(boot.discoveredHexes.first().isFrontier)
-        assertEquals("tree_oak", boot.discoveredHexes.first().resourceNode)
-        assertEquals(true, boot.discoveredHexes.first().isHarvestable)
-        assertEquals(true, boot.discoveredHexes.first().isHarvestOnCooldown(1_797_100_000_000L))
-        assertEquals(8, boot.structures.first().buildRadius)
-        assertTrue(boot.structures.first().connected)
+        assertFalse(boot.discoveredHexes.first().inTerritory)
+        assertFalse(boot.discoveredHexes.first().isFrontier)
+        assertEquals(null, boot.discoveredHexes.first().baseYields)
+        assertEquals(null, boot.discoveredHexes.first().resourceNode)
+        assertEquals(null, boot.discoveredHexes.first().nextHarvestAt)
+        assertFalse(boot.discoveredHexes.first().isHarvestable)
+        assertFalse(boot.discoveredHexes.first().isHarvestOnCooldown(1_797_100_000_000L))
+        assertEquals(null, boot.discoveredHexes.first().center)
+        assertEquals("", boot.discoveredHexes.first().terrainType)
+        assertEquals(null, boot.discoveredHexes.first().terrainColor)
         assertEquals(3, boot.player.homeLevel)
         assertEquals(1, boot.availableRelics.size)
         assertEquals("Canal Compass", boot.availableRelics.first().buffName)
         assertEquals(1, boot.slottedRelics.size)
         assertEquals("Lodge", boot.homeTier?.title)
-        assertEquals("yurick", boot.structures.first().stewardUsername)
-        assertEquals(100.0, boot.structures.first().mySharePercent, 0.01)
-        assertEquals(1, boot.structures.first().contributors.size)
-        assertTrue(boot.territory.hasHome)
-        assertEquals(1, boot.territory.zones.size)
-        assertNotNull(boot.territory.boundaryGeoJson?.jsonObject)
         assertEquals(12, boot.factionEconomy?.population)
         assertEquals(250, boot.factionEconomy?.granaryCap)
         assertEquals(false, boot.factionEconomy?.inFamine)
@@ -212,6 +165,7 @@ class ApiModelsTest {
               "newly_discovered_h3": ["8a1968b654c7fff"],
               "distance_gained_m": 42.5,
               "milestones_unlocked": ["supply_cart_500m"],
+              "movement_accepted": true,
               "hexes": [],
               "findings": [],
               "structures": [],
@@ -224,6 +178,7 @@ class ApiModelsTest {
         assertEquals(35, loc.player.eraScore)
         assertEquals(525.5, loc.player.walkedMeters, 0.01)
         assertEquals(listOf("supply_cart_500m"), loc.milestonesUnlocked)
+        assertTrue(loc.movementAccepted)
         assertEquals(14L, loc.latestSeq)
 
         val harvestRaw = """
@@ -275,12 +230,22 @@ class ApiModelsTest {
         assertEquals("oldpass", cpDecoded.currentPassword)
         assertEquals("newpass123", cpDecoded.newPassword)
 
+        val recoveryJson = json.encodeToString(LocationRecoveryRequest("oldpass"))
+        assertEquals("""{"current_password":"oldpass"}""", recoveryJson)
+        assertEquals("oldpass", json.decodeFromString<LocationRecoveryRequest>(recoveryJson).currentPassword)
+
         val rpJson = json.encodeToString(ResetProgressRequest(resetStructures = false))
         val rpDecoded = json.decodeFromString<ResetProgressRequest>(rpJson)
         assertEquals(false, rpDecoded.resetStructures)
 
         val status = json.decodeFromString<StatusResponse>("""{"status":"password_updated"}""")
         assertEquals("password_updated", status.status)
+
+        val rotated = json.decodeFromString<AuthResponse>(
+            """{"token":"replacement-jwt","player":{"id":"p-1","username":"yurick","faction_id":"f-1","faction_name":"Settlers","resources":{"food":20,"wood":20,"stone":10,"science":0},"era_score":0}}""",
+        )
+        assertEquals("replacement-jwt", rotated.token)
+        assertEquals("yurick", rotated.player.username)
 
         val farmHarvestRaw = """
             {
@@ -433,7 +398,6 @@ class ApiModelsTest {
 
         val bootWithRelicsRaw = """
             {
-              "regions": [],
               "player": {
                 "id": "p-1",
                 "username": "yurick",
@@ -583,7 +547,6 @@ class ApiModelsTest {
     fun decodesStructureLifecycleAndHomePlaceFields() {
         val bootRaw = """
             {
-              "regions": [],
               "player": {
                 "id": "p-1",
                 "username": "yurick",

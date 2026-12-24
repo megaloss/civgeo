@@ -11,7 +11,6 @@ import nl.yurick.civ.data.FindingDto
 import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.LatLngDto
 import nl.yurick.civ.data.NearbyPlayerDto
-import nl.yurick.civ.data.RegionDto
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
 import kotlin.math.PI
@@ -97,17 +96,12 @@ object GeoJsonBuilder {
         return if (isForSale) "$base [FOR SALE]" else base
     }
 
-    fun buildFogGeoJson(regions: List<RegionDto>, discoveredHexes: Collection<HexDto>): String {
-        val regMinLon = regions.minOfOrNull { it.minLon } ?: 4.0
-        val regMaxLon = regions.maxOfOrNull { it.maxLon } ?: 5.0
-        val regMinLat = regions.minOfOrNull { it.minLat } ?: 51.5
-        val regMaxLat = regions.maxOfOrNull { it.maxLat } ?: 52.5
-
-        val minLon = minOf(-30.0, regMinLon - 5.0)
-        val maxLon = maxOf(45.0, regMaxLon + 5.0)
-        val minLat = minOf(20.0, regMinLat - 5.0)
-        val maxLat = maxOf(72.0, regMaxLat + 5.0)
-
+    fun buildFogGeoJson(discoveredHexes: Collection<HexDto>): String {
+        // Fixed neutral backdrop; never derive map bounds from hidden regions.
+        val minLon = -30.0
+        val maxLon = 45.0
+        val minLat = 20.0
+        val maxLat = 72.0
         val outerRing = ensureWinding(
             listOf(
                 minLon to minLat,
@@ -118,15 +112,10 @@ object GeoJsonBuilder {
             ),
             wantClockwise = false,
         )
-
         val holes = discoveredHexes.mapNotNull { hex ->
-            if (hex.boundary.size < 3) return@mapNotNull null
-            if (hex.center.lat !in minLat..maxLat || hex.center.lon !in minLon..maxLon) {
-                return@mapNotNull null
-            }
+            if (!hex.isActive || hex.boundary.size < 3) return@mapNotNull null
             ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = true)
         }
-
         val features = buildJsonArray {
             add(
                 feature(
@@ -134,14 +123,10 @@ object GeoJsonBuilder {
                         put("type", "Polygon")
                         put("coordinates", buildJsonArray {
                             add(ringToJson(outerRing))
-                            for (hole in holes) {
-                                add(ringToJson(hole))
-                            }
+                            for (hole in holes) add(ringToJson(hole))
                         })
                     },
-                    properties = buildJsonObject {
-                        put("world_fog", true)
-                    },
+                    properties = buildJsonObject { put("world_fog", true) },
                 ),
             )
         }
@@ -178,14 +163,13 @@ object GeoJsonBuilder {
     ): String {
         val features = buildJsonArray {
             for (hex in hexes) {
-                if (hex.boundary.size < 3) continue
+                // Fog polygons are rendered exclusively by buildShroudGeoJson.
+                // No terrain, center, gameplay flag, or translucent fill leaks here.
+                if (!hex.isActive || hex.boundary.size < 3) continue
+                val center = hex.center ?: continue
                 val ring = ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = false)
                 val harvested = hex.isHarvestable && hex.isHarvestOnCooldown(nowEpochMs)
-                val fillOpacity = when {
-                    hex.visibility == "shrouded" -> 0.18
-                    harvested -> 0.13
-                    else -> 0.30
-                }
+                val fillOpacity = if (harvested) 0.13 else 0.30
                 add(
                     feature(
                         geometry = buildJsonObject {
@@ -195,7 +179,7 @@ object GeoJsonBuilder {
                         properties = buildJsonObject {
                             put("h3_index", hex.h3Index)
                             put("terrain_type", hex.terrainType)
-                            put("fill_color", terrainFillColor(hex.terrainType))
+                            put("fill_color", hex.terrainColor ?: terrainFillColor(hex.terrainType))
                             put("fill_opacity", fillOpacity)
                             put("is_current", hex.h3Index == currentH3)
                             put("is_in_range", hex.h3Index in inRangeH3)
@@ -204,6 +188,8 @@ object GeoJsonBuilder {
                             put("in_territory", hex.inTerritory)
                             put("outside_territory", hasHome && !hex.inTerritory)
                             put("is_frontier", hex.isFrontier)
+                            put("center_lat", center.lat)
+                            put("center_lon", center.lon)
                         },
                     ),
                 )
@@ -232,13 +218,15 @@ object GeoJsonBuilder {
     ): String {
         val features = buildJsonArray {
             for (hex in hexes) {
+                if (!hex.isActive) continue
                 val (sprite, actionLabel) = resourceNodeSprite(hex.resourceNode) ?: continue
+                val center = hex.center ?: continue
                 if (hex.h3Index in occupiedH3) continue
                 if (hex.isHarvestOnCooldown(nowEpochMs)) continue
 
                 val hash = mixedHash(hex.h3Index)
-                var lon = hex.center.lon
-                var lat = hex.center.lat
+                var lon = center.lon
+                var lat = center.lat
                 if (hex.boundary.isNotEmpty()) {
                     val vertex = hex.boundary[hash % hex.boundary.size]
                     lon += 0.16 * (vertex.lon - lon)
@@ -270,11 +258,12 @@ object GeoJsonBuilder {
             for (hex in hexes) {
                 if (!hex.isHarvestable) continue
                 if (hex.h3Index !in inRangeH3) continue
-                if (hex.visibility != "active") continue
+                if (!hex.isActive) continue
                 if (hex.isHarvestOnCooldown(nowEpochMs)) continue
                 val vertex = hex.boundary.maxByOrNull { it.lat + it.lon } ?: continue
-                val pipLon = hex.center.lon + 0.62 * (vertex.lon - hex.center.lon)
-                val pipLat = hex.center.lat + 0.62 * (vertex.lat - hex.center.lat)
+                val center = hex.center ?: continue
+                val pipLon = center.lon + 0.62 * (vertex.lon - center.lon)
+                val pipLat = center.lat + 0.62 * (vertex.lat - center.lat)
                 add(
                     pointFeature(
                         lon = pipLon,
@@ -295,7 +284,7 @@ object GeoJsonBuilder {
     ): String {
         val features = buildJsonArray {
             for (f in findings) {
-                if (hexesById != null && hexesById[f.h3Index]?.visibility != "active") continue
+                if (hexesById != null && hexesById[f.h3Index]?.isActive != true) continue
                 add(
                     pointFeature(
                         lon = f.lon,
@@ -322,7 +311,7 @@ object GeoJsonBuilder {
     ): String {
         val features = buildJsonArray {
             for (c in claimed) {
-                if (hexesById != null && hexesById[c.h3Index]?.visibility != "active") continue
+                if (hexesById != null && hexesById[c.h3Index]?.isActive != true) continue
                 add(
                     pointFeature(
                         lon = c.lon,
@@ -346,7 +335,8 @@ object GeoJsonBuilder {
         structures: Collection<StructureDto>,
         hexesById: Map<String, HexDto>,
     ): String {
-        val byHex = structures.groupBy { it.h3Index }
+        val activeStructures = structures.filter { hexesById[it.h3Index]?.isActive == true }
+        val byHex = activeStructures.groupBy { it.h3Index }
         val features = buildJsonArray {
             for ((_, group) in byHex) {
                 val sorted = group.sortedBy { it.createdAt }
@@ -387,9 +377,13 @@ object GeoJsonBuilder {
         return featureCollection(features)
     }
 
-    fun buildNearbyPlayersGeoJson(players: Collection<NearbyPlayerDto>): String {
+    fun buildNearbyPlayersGeoJson(
+        players: Collection<NearbyPlayerDto>,
+        hexesById: Map<String, HexDto>,
+    ): String {
         val features = buildJsonArray {
             for (p in players) {
+                if (hexesById[p.h3Index]?.isActive != true) continue
                 add(
                     pointFeature(
                         lon = p.center.lon,
@@ -492,7 +486,7 @@ object GeoJsonBuilder {
         val features = buildJsonArray {
             if (active) {
                 for (hex in hexes) {
-                    if (hex.boundary.size < 3) continue
+                    if (!hex.isActive || hex.boundary.size < 3) continue
                     if (hex.terrainType == "water") continue
                     if (!hex.inTerritory) continue
                     if (!hex.marketCommercialOk || hex.marketSpacingBlocked) continue

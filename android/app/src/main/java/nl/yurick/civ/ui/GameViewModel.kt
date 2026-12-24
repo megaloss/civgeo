@@ -27,7 +27,6 @@ import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.PlayerProfile
-import nl.yurick.civ.data.RegionDto
 import nl.yurick.civ.data.RelicItemDto
 import nl.yurick.civ.data.SessionStore
 import nl.yurick.civ.data.SlottedRelicDto
@@ -50,7 +49,6 @@ data class GameUiState(
     val authError: String? = null,
     val isSyncing: Boolean = false,
     val player: PlayerProfile? = null,
-    val regions: List<RegionDto> = emptyList(),
     val inRangeH3: Set<String> = emptySet(),
     val homePlaceH3: Set<String> = emptySet(),
     val relocatingStructureId: String? = null,
@@ -70,8 +68,8 @@ data class GameUiState(
     val pendingClaimCelebration: ClaimFindingResponse? = null,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     val currentH3: String? = null,
-    val currentLat: Double? = null,
-    val currentLon: Double? = null,
+    val gpsLat: Double? = null,
+    val gpsLon: Double? = null,
     val cameraLat: Double? = null,
     val cameraLon: Double? = null,
     val cameraZoom: Double = 15.8,
@@ -81,7 +79,6 @@ data class GameUiState(
     val hasCenteredOnLiveGps: Boolean = false,
     val headingDeg: Float = 0f,
     val latestSeq: Long = 0L,
-    val tileRefreshNonce: Int = 0,
     val settings: GameSettings = GameSettings(),
     val showSettings: Boolean = false,
     val isSettingsBusy: Boolean = false,
@@ -93,12 +90,15 @@ data class GameUiState(
     val bannerMessage: String? = null,
 ) {
     val isLoggedIn: Boolean get() = !token.isNullOrBlank()
+    val displayLat: Double? get() = gpsLat ?: player?.lastLat
+    val displayLon: Double? get() = gpsLon ?: player?.lastLon
 }
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionStore = SessionStore(application)
     private val api = CivApiClient()
     private val alertedFindingIds = mutableSetOf<String>()
+    private var authAttempt = 0L
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
@@ -106,8 +106,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             ExplorationBus.events.collect { sync ->
+                val current = _state.value
+                if (current.token != sync.token || current.serverUrl != sync.serverUrl) return@collect
                 _state.update { prev ->
-                    applyLocationSync(prev, sync.lat, sync.lon, sync.response)
+                    if (prev.token != sync.token || prev.serverUrl != sync.serverUrl) prev
+                    else applyLocationSync(prev, sync.lat, sync.lon, sync.response)
                 }
                 if (sync.response.events.any { it.eventType == "FrontierExpanded" }) {
                     refreshBootstrap()
@@ -178,15 +181,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(authError = "Server URL, username, and password are required") }
             return
         }
-
+        val attempt = ++authAttempt
+        ExplorationForegroundService.stop(getApplication())
+        alertedFindingIds.clear()
+        _state.update {
+            GameUiState(
+                serverUrl = cleanUrl,
+                settings = it.settings,
+                isAuthBusy = true,
+            )
+        }
         viewModelScope.launch {
-            _state.update { it.copy(isAuthBusy = true, authError = null) }
             try {
                 val res = if (isRegister) {
                     api.register(cleanUrl, username.trim(), password)
                 } else {
                     api.login(cleanUrl, username.trim(), password)
                 }
+                if (attempt != authAttempt) return@launch
                 sessionStore.saveAuth(cleanUrl, res.token, res.player.username)
                 _state.update {
                     it.copy(
@@ -199,6 +211,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshBootstrap()
             } catch (err: Exception) {
+                if (attempt != authAttempt) return@launch
                 _state.update {
                     it.copy(
                         isAuthBusy = false,
@@ -210,6 +223,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        authAttempt++
         ExplorationForegroundService.stop(getApplication())
         alertedFindingIds.clear()
         sessionStore.clearAuth()
@@ -229,23 +243,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val boot = api.bootstrap(url, token)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     val hexMap = boot.discoveredHexes.associateBy { it.h3Index }
                     val activeFindings = boot.findings
-                        .filter { hexMap[it.h3Index]?.visibility == "active" }
+                        .filter { hexMap[it.h3Index]?.isActive == true }
                         .associateBy { it.id }
-                    val updatedStructs = boot.structures.associateBy { it.id }
-                    val refreshedSheet = (prev.selectedSheet as? SelectedSheet.Structure)?.let { s ->
-                        updatedStructs[s.structure.id]?.let { SelectedSheet.Structure(it) }
-                    } ?: prev.selectedSheet
+                    val updatedStructs = boot.structures
+                        .filter { hexMap[it.h3Index]?.isActive == true }
+                        .associateBy { it.id }
+                    val refreshedSheet = when (val sheet = prev.selectedSheet) {
+                        is SelectedSheet.Structure ->
+                            updatedStructs[sheet.structure.id]?.let { SelectedSheet.Structure(it) }
+                        is SelectedSheet.Finding ->
+                            activeFindings[sheet.finding.id]?.let { SelectedSheet.Finding(it) }
+                        is SelectedSheet.Hex -> hexMap[sheet.hex.h3Index]
+                            ?.takeIf { it.isActive }
+                            ?.let { SelectedSheet.Hex(it) }
+                        null -> null
+                    }
+                    val hiddenSheet = refreshedSheet == null && prev.selectedSheet != null
                     prev.copy(
                         isSyncing = false,
                         player = boot.player,
-                        regions = boot.regions,
                         inRangeH3 = boot.inRangeH3.toSet(),
                         homePlaceH3 = boot.homePlaceH3.toSet(),
                         hexesById = hexMap,
                         findingsById = activeFindings,
-                        claimedRareRelics = boot.claimedRareRelics,
+                        claimedRareRelics = boot.claimedRareRelics.filter {
+                            hexMap[it.h3Index]?.isActive == true
+                        },
                         structuresById = updatedStructs,
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
@@ -254,13 +280,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         collectedRelics = boot.collectedRelics,
                         homeTier = boot.homeTier,
                         selectedSheet = refreshedSheet,
-                        currentH3 = boot.player.lastH3 ?: prev.currentH3,
-                        currentLat = boot.player.lastLat ?: prev.currentLat,
-                        currentLon = boot.player.lastLon ?: prev.currentLon,
+                        currentH3 = boot.player.lastH3,
+                        gpsLat = prev.gpsLat ?: boot.player.lastLat,
+                        gpsLon = prev.gpsLon ?: boot.player.lastLon,
                         latestSeq = maxOf(prev.latestSeq, boot.latestSeq),
+                        nearbyPlayers = emptyList(),
+                        relocatingStructureId = prev.relocatingStructureId?.takeIf {
+                            updatedStructs.containsKey(it)
+                        },
+                        previewBuildKind = if (hiddenSheet) null else prev.previewBuildKind,
+                        marketDetails = if (hiddenSheet) null else prev.marketDetails,
+                        marketError = if (hiddenSheet) null else prev.marketError,
+                        isMarketLoading = false,
                     )
                 }
             } catch (err: ApiException) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 if (err.status == 401) {
                     logout()
                     _state.update { it.copy(authError = "Session expired, please sign in again") }
@@ -268,6 +303,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
                 }
             } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
             }
         }
@@ -303,12 +339,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(hasCenteredOnLiveGps = true, hasCenteredOnBootstrap = true) }
     }
 
-    fun reportLocation(lat: Double, lon: Double, accuracyM: Float, simulated: Boolean = false) {
+    fun reportLocation(lat: Double, lon: Double, accuracyM: Float) {
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl
         val sinceSeq = _state.value.latestSeq
         viewModelScope.launch {
-            _state.update { it.copy(isSyncing = true, currentLat = lat, currentLon = lon) }
+            _state.update { it.copy(isSyncing = true, gpsLat = lat, gpsLon = lon) }
             try {
                 val res = api.updateLocation(
                     url,
@@ -318,9 +354,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         lon = lon,
                         accuracyM = accuracyM,
                         sinceSeq = sinceSeq,
-                        simulated = simulated,
                     ),
                 )
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 val curSettings = _state.value.settings
                 val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
                 var alertedAny = false
@@ -336,13 +372,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     AlertNotifier.triggerVibration(getApplication(), curSettings)
                 }
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     applyLocationSync(prev, lat, lon, res)
                 }
-                if (res.events.any { it.eventType == "FrontierExpanded" }) {
+                if (_state.value.token == token && _state.value.serverUrl == url &&
+                    res.events.any { it.eventType == "FrontierExpanded" }
+                ) {
                     refreshBootstrap()
                 }
             } catch (err: Exception) {
-                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) prev
+                    else prev.copy(isSyncing = false, bannerMessage = formatError(err))
+                }
             }
         }
     }
@@ -353,23 +395,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         lon: Double,
         res: LocationResponse,
     ): GameUiState {
-        val mergedHexes = prev.hexesById.toMutableMap().apply {
-            for (h in res.hexes) put(h.h3Index, h)
+        val cache = reduceLocationMapCache(
+            MapDetailCache(
+                hexesById = prev.hexesById,
+                findingsById = prev.findingsById,
+                structuresById = prev.structuresById,
+                claimedRareRelics = prev.claimedRareRelics,
+                nearbyPlayers = prev.nearbyPlayers,
+            ),
+            res,
+        )
+        val mergedHexes = cache.hexesById
+        val mergedFindings = cache.findingsById
+        val mergedStructures = cache.structuresById
+        val mergedClaimedRelics = cache.claimedRareRelics
+        val visibleNearby = cache.nearbyPlayers
+        val refreshedSheet = when (val sheet = prev.selectedSheet) {
+            is SelectedSheet.Hex -> mergedHexes[sheet.hex.h3Index]
+                ?.takeIf { it.isActive }
+                ?.let { SelectedSheet.Hex(it) }
+            is SelectedSheet.Finding -> mergedFindings[sheet.finding.id]
+                ?.let { SelectedSheet.Finding(it) }
+            is SelectedSheet.Structure -> mergedStructures[sheet.structure.id]
+                ?.let { SelectedSheet.Structure(it) }
+            null -> null
         }
-        val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
-        val mergedFindings = prev.findingsById.toMutableMap().apply {
-            entries.removeAll { (_, f) ->
-                f.h3Index in visibleHexIds || mergedHexes[f.h3Index]?.visibility != "active"
-            }
-            for (f in res.findings) {
-                if (mergedHexes[f.h3Index]?.visibility == "active") {
-                    put(f.id, f)
-                }
-            }
-        }
-        val mergedStructures = prev.structuresById.toMutableMap().apply {
-            for (s in res.structures) put(s.id, s)
-        }
+        val hiddenSheet = refreshedSheet == null && prev.selectedSheet != null
         val expandedEv = res.events.lastOrNull { it.eventType == "FrontierExpanded" }
         val chartingEv = res.events.lastOrNull { it.eventType == "FrontierChartingStarted" }
         val expandedDir = expandedEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -394,23 +445,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 "${res.events.last().eventType} nearby"
             else -> prev.bannerMessage
         }
+        val nextBanner = when {
+            res.movementAccepted -> banner
+            res.player.lastH3.isNullOrBlank() ->
+                "Report again from your current area to re-establish verified location"
+            else -> "GPS report not accepted; verified location unchanged"
+        }
         return prev.copy(
             isSyncing = false,
             player = res.player,
-            currentH3 = res.currentH3,
-            currentLat = lat,
-            currentLon = lon,
-            inRangeH3 = res.inRangeH3.ifEmpty { visibleHexIds }.toSet(),
+            currentH3 = res.currentH3?.takeIf { it.isNotBlank() },
+            gpsLat = lat,
+            gpsLon = lon,
+            inRangeH3 = res.inRangeH3.toSet(),
             homePlaceH3 = res.homePlaceH3.toSet(),
             hexesById = mergedHexes,
             findingsById = mergedFindings,
             structuresById = mergedStructures,
-            territory = res.territory,
+            territory = if (res.movementAccepted) res.territory else prev.territory,
             factionEconomy = res.factionEconomy ?: prev.factionEconomy,
-            nearbyPlayers = res.nearbyPlayers,
+            nearbyPlayers = visibleNearby,
+            claimedRareRelics = mergedClaimedRelics,
+            selectedSheet = refreshedSheet,
+            previewBuildKind = if (hiddenSheet) null else prev.previewBuildKind,
+            marketDetails = if (hiddenSheet) null else prev.marketDetails,
+            marketError = if (hiddenSheet) null else prev.marketError,
             latestSeq = maxOf(prev.latestSeq, res.latestSeq),
-            tileRefreshNonce = if (expandedEv != null) prev.tileRefreshNonce + 1 else prev.tileRefreshNonce,
-            bannerMessage = banner,
+            bannerMessage = nextBanner,
         )
     }
 
@@ -422,6 +483,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.harvestHex(url, token, h3Index)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     val updatedHex = prev.hexesById[h3Index]?.copy(nextHarvestAt = res.nextHarvestAt)
                     val updatedMap = if (updatedHex != null) {
                         prev.hexesById + (h3Index to updatedHex)
@@ -451,6 +513,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.claimFinding(url, token, findingId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -463,6 +526,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 refreshBootstrap()
             } catch (err: ApiException) {
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     val cleanedFindings = if (err.code == "already_claimed") {
                         prev.findingsById - findingId
                     } else {
@@ -489,6 +553,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val created = api.createStructure(url, token, h3Index, kind)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     val msg = when {
                         created.kind == "hut" && created.status == "active" ->
                             "Home Hut built! 5-hex vision & 8-hex territory unlocked."
@@ -532,22 +597,42 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.contributeStructure(url, token, structureId, offer)
+                val updatedStructure = res.structure
+                val updatedPlayer = res.player
+                if (updatedStructure == null || updatedPlayer == null) {
+                    // Hidden Remote Logistics target: mutation succeeded, but the
+                    // server returned no site, actor, reward, or profile details.
+                    _state.update {
+                        if (_state.value.token != token || _state.value.serverUrl != url) return@update it
+                        it.copy(
+                            isSyncing = false,
+                            selectedSheet = null,
+                            structuresById = it.structuresById - structureId,
+                            marketDetails = null,
+                            marketError = null,
+                            bannerMessage = "Resources delivered. Site details remain outside active vision.",
+                        )
+                    }
+                    refreshBootstrap()
+                    return@launch
+                }
                 _state.update { prev ->
-                    val msg = if (res.completed) {
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    val msg = if (res.completed == true) {
                         val coinPart = if (res.coinsGained > 0) ", +${res.coinsGained} Coins" else ""
-                        "${res.structure.kind.replaceFirstChar { it.uppercase() }} completed! (+25 Era$coinPart)"
+                        "${updatedStructure.kind.replaceFirstChar { it.uppercase() }} completed! (+25 Era$coinPart)"
                     } else {
-                        "Contributed resources to ${res.structure.kind}"
+                        "Contributed resources to ${updatedStructure.kind}"
                     }
                     prev.copy(
                         isSyncing = false,
-                        player = res.player,
-                        structuresById = prev.structuresById + (res.structure.id to res.structure),
-                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        player = updatedPlayer,
+                        structuresById = prev.structuresById + (updatedStructure.id to updatedStructure),
+                        selectedSheet = SelectedSheet.Structure(updatedStructure),
                         bannerMessage = msg,
                     )
                 }
-                if (res.completed) {
+                if (res.completed == true) {
                     refreshBootstrap()
                 }
             } catch (err: Exception) {
@@ -568,6 +653,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     if (res.relicBonusApplied) append(" (+Relic Buff!)")
                 }
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -598,6 +684,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         "Deposited ${res.foodDeposited} Food to Granary! (+${res.eraScoreGained} Era Score)"
                 }
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -620,6 +707,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.upgradeHome(url, token)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -645,6 +733,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.slotRelic(url, token, slotIndex, findingClaimId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -689,9 +778,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(settingsFeedback = "Server URL cannot be empty") }
             return
         }
+        authAttempt++
+        ExplorationForegroundService.stop(getApplication())
         sessionStore.saveServerUrl(clean)
-        _state.update { it.copy(serverUrl = clean, settingsFeedback = "Saved server URL") }
-        refreshBootstrap()
+        sessionStore.clearAuth()
+        _state.update {
+            GameUiState(
+                serverUrl = clean,
+                settings = it.settings,
+                settingsFeedback = "Server URL changed. Sign in again.",
+            )
+        }
     }
 
     fun changePassword(currentPass: String, newPass: String, confirmPass: String) {
@@ -712,17 +809,57 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
             try {
-                api.changePassword(url, token, currentPass, newPass)
+                val res = api.changePassword(url, token, currentPass, newPass)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                sessionStore.saveAuth(url, res.token, res.player.username)
                 _state.update {
+                    if (_state.value.token != token || _state.value.serverUrl != url) return@update it
                     it.copy(
+                        token = res.token,
+                        player = res.player,
                         isSettingsBusy = false,
-                        settingsFeedback = "Password updated successfully.",
+                        settingsFeedback = "Password updated. Other sessions were signed out.",
                     )
                 }
+                refreshBootstrap()
             } catch (err: Exception) {
                 _state.update {
+                    if (_state.value.token != token || _state.value.serverUrl != url) return@update it
                     it.copy(isSettingsBusy = false, settingsFeedback = formatError(err))
                 }
+            }
+        }
+    }
+
+    fun recoverLocation(currentPassword: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        if (currentPassword.isBlank()) {
+            _state.update { it.copy(settingsFeedback = "Enter your current password") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
+            try {
+                api.recoverLocation(url, token, currentPassword)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSettingsBusy = false,
+                        player = prev.player?.copy(lastH3 = null, lastLat = null, lastLon = null),
+                        currentH3 = null,
+                        gpsLat = null,
+                        gpsLon = null,
+                        inRangeH3 = emptySet(),
+                        homePlaceH3 = emptySet(),
+                        nearbyPlayers = emptyList(),
+                        showSettings = false,
+                        bannerMessage = "Location verification restarted. Keep the map open and walk a short distance for two credible reports. Your gameplay progress is unchanged.",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                _state.update { it.copy(isSettingsBusy = false, settingsFeedback = formatError(err)) }
             }
         }
     }
@@ -736,16 +873,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val boot = api.resetProgress(url, token, resetStructures)
                 alertedFindingIds.clear()
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSettingsBusy = false,
                         showSettings = false,
                         player = boot.player,
-                        regions = boot.regions,
                         inRangeH3 = emptySet(),
                         hexesById = boot.discoveredHexes.associateBy { it.h3Index },
-                        findingsById = boot.findings.associateBy { it.id },
-                        claimedRareRelics = boot.claimedRareRelics,
-                        structuresById = boot.structures.associateBy { it.id },
+                        findingsById = boot.findings.filter {
+                            boot.discoveredHexes.firstOrNull { hex -> hex.h3Index == it.h3Index }?.isActive == true
+                        }.associateBy { it.id },
+                        claimedRareRelics = boot.claimedRareRelics.filter {
+                            boot.discoveredHexes.firstOrNull { hex -> hex.h3Index == it.h3Index }?.isActive == true
+                        },
+                        structuresById = boot.structures.filter {
+                            boot.discoveredHexes.firstOrNull { hex -> hex.h3Index == it.h3Index }?.isActive == true
+                        }.associateBy { it.id },
                         territory = boot.territory,
                         factionEconomy = boot.factionEconomy,
                         availableRelics = boot.availableRelics,
@@ -756,9 +899,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         previewBuildKind = null,
                         selectedSheet = null,
                         nearbyPlayers = emptyList(),
-                        currentH3 = null,
-                        currentLat = null,
-                        currentLon = null,
+                        currentH3 = boot.player.lastH3,
+                        gpsLat = null,
+                        gpsLon = null,
+                        homePlaceH3 = boot.homePlaceH3.toSet(),
                         cameraLat = null,
                         cameraLon = null,
                         hasCenteredOnBootstrap = false,
@@ -769,6 +913,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (err: Exception) {
                 _state.update {
+                    if (_state.value.token != token || _state.value.serverUrl != url) return@update it
                     it.copy(isSettingsBusy = false, settingsFeedback = formatError(err))
                 }
             }
@@ -789,6 +934,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val details = api.getMarket(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     val currentStruct = (prev.selectedSheet as? SelectedSheet.Structure)?.structure
                     if (currentStruct?.id == structureId) {
                         prev.copy(marketDetails = details, isMarketLoading = false, marketError = null)
@@ -798,6 +944,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (err: Exception) {
                 _state.update {
+                    if (_state.value.token != token || _state.value.serverUrl != url) return@update it
                     it.copy(isMarketLoading = false, marketError = formatError(err))
                 }
             }
@@ -812,6 +959,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.createMarketListing(url, token, structureId, resource, qty, priceCoins)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -833,6 +981,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.buyMarketListing(url, token, structureId, listingId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -854,6 +1003,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.cancelMarketListing(url, token, structureId, listingId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -875,6 +1025,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.collectMarketTax(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -901,6 +1052,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     else -> "Sold ${res.unitsTraded} ${res.resource} for +${res.coinsDelta} Coins."
                 }
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -922,6 +1074,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.npcBuy(url, token, structureId, resource, batches)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -960,6 +1113,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val created = api.placeHome(url, token, h3Index)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         structuresById = prev.structuresById + (created.id to created),
@@ -984,6 +1138,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.cancelBlueprint(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -1009,6 +1164,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val coinNote = if (res.coinsRefund > 0) ", +${res.coinsRefund} Coins" else ""
                 val relicNote = if (res.relicsReturned > 0) " (${res.relicsReturned} Relic(s) returned to Vault)" else ""
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -1032,6 +1188,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val updated = api.putStructureForSale(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         structuresById = prev.structuresById + (updated.id to updated),
@@ -1053,6 +1210,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val updated = api.cancelStructureSale(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         structuresById = prev.structuresById + (updated.id to updated),
@@ -1074,6 +1232,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.buyStructure(url, token, structureId)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -1112,6 +1271,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.relocateStructure(url, token, structureId, newH3Index)
                 _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
@@ -1130,7 +1290,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectHex(h3Index: String) {
         _state.update { prev ->
-            val h = prev.hexesById[h3Index] ?: return@update prev
+            val h = prev.hexesById[h3Index]?.takeIf { it.isActive } ?: return@update prev
             val hasNonHut = prev.structuresById.values.any { it.h3Index == h3Index && it.kind != "hut" }
             val autoPreview = when {
                 h.terrainType == "water" || hasNonHut -> null

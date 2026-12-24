@@ -56,15 +56,14 @@ Public endpoint (`Cache-Control: no-store`) reading `output-metadata.json` along
 
 ---
 
-### `GET /tiles/{z}/{x}/{y}.png` & `GET /tiles/places.geojson`
-Public self-hosted Minish Cap overworld raster tile and place-label endpoints served from `TILES_DIR`.
-* **`GET /tiles/{z}/{x}/{y}.png`**: Streams pre-rendered `256×256` Minish Cap PNG tiles (`z=11..17`), falling back cleanly to `fallback.png` (seamless grass tile) outside rendered bounds (`image/png`, `Cache-Control: public, max-age=86400`). Returns `400 invalid_tile_coords` for malformed or out-of-range XYZ indices.
-* **`GET /tiles/places.geojson`**: Streams the extracted town/neighborhood `FeatureCollection` (`application/geo+json`, `Cache-Control: public, max-age=3600`).
+### Removed public map endpoints
+
+`GET` and `HEAD` requests to `/tiles/{z}/{x}/{y}` and `/tiles/places.geojson` return `404`. There is no public raster terrain, street, town-name, or place-label feed. Map details come only from authenticated bootstrap/location responses and the requester's active-cell set.
 
 ---
 
 ### `POST /api/v1/auth/register`
-Registers a new player in the default `'settlers'` co-op faction and returns a 7-day HS256 JWT.
+Registers a new player in the default `'settlers'` co-op faction and returns a 7-day HS256 JWT bound to the player's server-side auth epoch.
 * **Request**:
   ```json
   {"username": "alice", "password": "password123"}
@@ -77,7 +76,7 @@ Registers a new player in the default `'settlers'` co-op faction and returns a 7
 ---
 
 ### `POST /api/v1/auth/login`
-Authenticates an existing player.
+Authenticates an existing player, reconciles due one-time Era rewards on this write path, and returns an epoch-bound JWT. Read-only bootstrap does not grant rewards.
 * **Request**: `{"username": "alice", "password": "password123"}`
 * **200 OK**: `{"token": "...", "player": PlayerProfile}`
 * **Errors**: `400 missing_credentials`, `401 invalid_credentials`
@@ -85,18 +84,18 @@ Authenticates an existing player.
 ---
 
 ### `POST /api/v1/account/password` *(Auth)*
-Verifies the authenticated player's current password and updates `players.password_hash`.
+Verifies the authenticated player's current password, updates `players.password_hash`, and atomically increments `auth_epoch`. Every older JWT is revoked; the response supplies a replacement token for the current session.
 * **Request**:
   ```json
   {"current_password": "password123", "new_password": "newpassword456"}
   ```
-* **200 OK**: `{"status": "password_updated"}`
+* **200 OK**: `{"token": "replacement-jwt", "player": PlayerProfile}`. Android stores the replacement immediately. Other sessions must sign in again.
 * **Errors**: `400 invalid_json | missing_credentials | invalid_password`, `401 invalid_credentials`, `404 player_not_found`
 
 ---
 
 ### `POST /api/v1/account/reset` *(Auth)*
-Resets the authenticated player's personal state identically to fresh registration: discoveries, harvests, finding claims, exclusive finding locks, slotted Relics, walked distance, Era Score (`0`), `daily_coin_mint`, active personal `market_listings`, `home_structure_id` (always removing the player's personal `hut`), `coins` (`100` with ledger delta), and starting inventory (`Food 20, Wood 20, Stone 10, Science 0`). Withdraws 100% of the player's non-`hut` `(wood, stone, food)` `structure_shares` while preserving teammates' shares and progress, transferring `builder_id` to the top remaining shareholder (new Steward) when needed. Shared Markets stay `active`; solo Markets are always removed after refunding 100% of other players' active escrowed listings (preventing charter bypass). Adjusts `factions.granary_food` proportionally by the player's `granary_food_fed` share across all faction structures (including `hut`) and clamps to surviving `granary_cap` (or resets to `100.0` and clears Famine if no other active members remain). When `reset_structures` is `true`, solo non-`hut` structures are also removed and any orphaned outpost hex ownership is cleared.
+Resets the authenticated player's personal state to a fresh gameplay start: discoveries, harvests, finding claims, exclusive finding locks, slotted Relics, walked distance, Era Score (`0`), `daily_coin_mint`, active personal `market_listings`, `home_structure_id` (always removing the player's personal `hut`), `coins` (`100` with ledger delta), and starting inventory (`Food 20, Wood 20, Stone 10, Science 0`). Pioneer/Founder one-time reward claim marks are permanent and survive reset, so those rewards cannot be claimed again. The returned HUD progress starts at Settler with score `0`. Withdraws 100% of the player's non-`hut` `(wood, stone, food)` `structure_shares` while preserving teammates' shares and progress, transferring `builder_id` to the top remaining shareholder (new Steward) when needed. Shared Markets stay `active`; solo Markets are always removed after refunding 100% of other players' active escrowed listings (preventing charter bypass). Adjusts `factions.granary_food` proportionally by the player's `granary_food_fed` share across all faction structures (including `hut`) and clamps to surviving `granary_cap` (or resets to `100.0` and clears Famine if no other active members remain). When `reset_structures` is `true`, solo non-`hut` structures are also removed and any orphaned outpost hex ownership is cleared.
 * **Request** *(optional body)*:
   ```json
   {"reset_structures": false}
@@ -107,11 +106,11 @@ Resets the authenticated player's personal state identically to fresh registrati
 ---
 
 ### `GET /api/v1/state` & `GET /api/v1/world/bootstrap` *(Auth)*
-Returns playable regions, player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, `is_frontier`, and `next_harvest_at`, claimable findings within `"active"` hexes (with `sprite_key`), `claimed_rare_relics` (faded First Discoverer plaques on active hexes), faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), connected `territory`, `faction_economy`, `available_relics`, `slotted_relics`, `collected_relics` (Relic Vault entries with `finding_claim_id`, `sprite_key`, `relic_title`, `landmark_name`, `kind`, `claimed_at`, `consumed_for`), `home_tier`, and `latest_seq`.
+Read-only endpoint: returns the player profile (including `home_structure_id`, `home_level`, `beacon_buff_expires_at`), `in_range_h3` (`k=1` disk around the server-verified `last_h3`), all hexes revealed personally **or** by connected active structures with `visibility`, `in_territory`, `is_frontier`, and `next_harvest_at`, claimable findings within `"active"` hexes (with `sprite_key`), `claimed_rare_relics` (faded First Discoverer plaques on active hexes), **visible** faction structures (annotated with `build_radius`, `level`, `connected`, `in_territory`, `in_home_range`, and live `stored_food` / `food_cap` / `food_per_hour` for active Farms), visible connected `territory` zones, `faction_economy`, `available_relics`, `slotted_relics`, `collected_relics` (Relic Vault entries with `finding_claim_id`, `sprite_key`, `relic_title`, `landmark_name`, `kind`, `claimed_at`, `consumed_for`), `home_tier`, and `latest_seq`.
+* A shrouded hex serializes **exactly** `h3_index`, `boundary`, and `visibility`; terrain type/color, center, parent/region IDs, yields, nodes, ownership, discovery, territory, commercial, and harvest fields are absent, not blank. Active hexes alone may include `terrain_type`, `terrain_color`, `center`, and permitted gameplay fields. Internal `parent_h3` and `region_id` are never serialized. Bootstrap returns known hexes only and no region names or bounds. The server also omits structures, contributors, territory zones/boundaries, findings, and claimed relics whose H3 is not active for the requester. A territory zone, boundary, or Android orphan ring is omitted whenever its source is hidden or any cell covered by its build radius is not active. Faction-economy totals remain faction-wide aggregate gameplay state, not per-structure map data. Android independently refuses to render resource overlays, structures, players, or details for non-active hexes and removes hidden cached structures. Profile `last_h3`/`last_lat`/`last_lon`, `in_range_h3`, and `home_place_h3` are exposed only while the verified fix is complete, not revalidation-required, and at most **10 minutes old**. Otherwise proximity actions return `400 location_required`, and the player is omitted from nearby presence. Level 2+ Remote Logistics remains available for covered contributions.
 * **200 OK**:
   ```json
   {
-    "regions": [RegionDTO],
     "player": PlayerProfile,
     "in_range_h3": ["8a1968b654c7fff"],
     "discovered_hexes": [HexDTO],
@@ -124,17 +123,17 @@ Returns playable regions, player profile (including `home_structure_id`, `home_l
     "available_relics": [RelicItemDTO],
     "slotted_relics": [SlottedRelicDTO],
     "home_tier": HomeTierInfoDTO,
-    "latest_seq": 42
+    "latest_seq": 0
   }
   ```
 
 ---
 
 ### `POST /api/v1/location` *(Auth)*
-Reports player GPS coordinates, reveals `k = 1 + fog_radius_bonus` H3 Res 10 ring (adjusted by slotted *Cartographer's Lens* rare relic), awards `+5 era_score` and `+2 science` per first-ever world discovery, credits server-verified walking/cycling distance (applying slotted *Canal Compass* cycling cap and Lv.2+ Home *Neighborhood Stride* `1.25×` within `k <= 5`), triggers Lv.4 teammate *Wayfarer's Beacon* shroud refresh + 30m `+10%` Era buff, unlocks **500m Supply Cart** and **2 km Expedition** milestones, and returns `in_range_h3`, visible tiles, findings, structures, nearby players, and regional delta events where `seq > since_seq`.
+Reports player GPS coordinates. Only accepted, server-verified movement reveals the `k = 1 + fog_radius_bonus` H3 Res 10 ring, awards `+5 era_score` and `+2 science` per first-ever world discovery, credits walking/cycling distance, triggers beacon/milestone effects, and returns newly visible hexes and nearby deltas. The first report only establishes a baseline. Later reports use server elapsed time, speed/H3 checks, a 15m noise threshold, and a **30-second** maximum report gap (covering Android's 6s/12s/25s profiles plus jitter). Displacement is also capped at **12 m/s × elapsed seconds**, independently of configurable outer speed and Relic credit buffs. Excess displacement inside the cadence returns `422 impossible_movement`. Existing verified locations are anchored to the last trusted fix; onboarding uses its original raw baseline. Long-gap or zero-credit reports set revalidation and never move that anchor. A nearby (<=15m), reward-free report is required before credible movement can resume. It refreshes only the verification/report clock: verified H3/coordinates, the raw baseline position, and the interaction disk never move without accepted movement. Onboarding likewise keeps its original baseline position and still requires a second credible movement. Clients cannot supply simulation flags or elapsed time.
 * **Request**:
   ```json
-  {"lat": 52.0185, "lon": 4.4325, "accuracy_m": 12.0, "since_seq": 0, "simulated": false}
+  {"lat": 52.0185, "lon": 4.4325, "accuracy_m": 12.0, "since_seq": 0}
   ```
 * **200 OK**:
   ```json
@@ -146,6 +145,7 @@ Reports player GPS coordinates, reveals `k = 1 + fog_radius_bonus` H3 Res 10 rin
     "distance_gained_m": 42.5,
     "milestones_unlocked": ["supply_cart_500m"],
     "beacon_activated": false,
+    "movement_accepted": true,
     "hexes": [HexDTO],
     "findings": [FindingDTO],
     "structures": [StructureDTO],
@@ -156,7 +156,17 @@ Reports player GPS coordinates, reveals `k = 1 + fog_radius_bonus` H3 Res 10 rin
     "latest_seq": 49
   }
   ```
-* **Errors**: `400 invalid_coordinates | invalid_accuracy | outside_playable_area`, `422 low_gps_accuracy | impossible_movement`
+* Bootstrap is a snapshot and always returns `latest_seq: 0`; it does not advance the client's event cursor. Location returns the last seq actually included in `events`, or the request's `since_seq` for an empty page. It never returns the global `MAX(seq)`. Known event types, active-cell visibility, and actor-private filtering are applied before the 200-event page limit, so hidden or unknown rows cannot consume the window. If more visible rows remain, the next request resumes after the returned cursor. Event payloads are rebuilt from per-event-type public whitelists: player/builder UUIDs, usernames, structure/finding/job IDs, contributor lists, and unrecognized fields are never serialized to other players, even when the event cell is visible. Non-H3 events remain actor-private. Event DTOs never expose the internal Res7 `parent_h3` bucket.
+* `current_h3` is the verified cell. It is `""` when no location has been verified or the previous fix is older than 10 minutes; an ordinary rejected report for an already verified player returns the previous cell only while that cell is fresh and revalidation is not required. Stale/zero-credit reports hide location while revalidation is required. `movement_accepted` is false for first reports, GPS noise, stale reports, zero-credit movement, and reward-free revalidation. Unaccepted reports do not return newly revealed hexes, findings, structures, players, events, or territory deltas; Android retains its last bootstrap territory until the next authoritative refresh. Location `structures`, `nearby_players`, and `events` are returned only for accepted movement; nearby players/events additionally require their H3 to be active for the requester. Events without an H3 are private to their actor. Visibility is filtered before the 200-event cursor limit so hidden rows cannot consume the window. Reward-free revalidation can refresh only the player's own verified timestamp at the unchanged anchor; it does not poll nearby map deltas or authorize a drifted interaction disk.
+* **Errors**: `400 invalid_coordinates | invalid_accuracy | outside_playable_area`, `422 low_gps_accuracy | impossible_movement`, `429 rate_limited`. Authenticated GET and POST routes have per-player/per-route limits; bootstrap and other GETs can return `429 rate_limited`.
+
+---
+
+### `POST /api/v1/account/location-recovery` *(Auth)*
+Restarts location-only onboarding after current-password verification. The request accepts **no coordinates**. It clears raw/verified GPS state and the revalidation flag but preserves inventory, discoveries, finding claims, structures, coins, walked distance, Era score, and permanent Era reward claims. The next location report establishes a baseline and a later credible movement verifies the player's actual position. This provides safe recovery for legacy players who are far from their old unvalidated coordinates and for users stuck in revalidation; it is not a gameplay reset and cannot be performed with only a stolen JWT.
+* **Request**: `{"current_password":"..."}`
+* **200 OK**: `{"status":"location_recovery_started"}`
+* **Errors**: `400 invalid_json | missing_credentials`, `401 invalid_credentials`, `404 player_not_found`, `429 rate_limited` (per player, one per minute with burst two)
 
 ---
 
@@ -178,7 +188,7 @@ Harvests a DB-assigned fixed `resource_node` hex (`+2 era_score`, or weighted Fi
   }
   ```
   *(Note: `resource_node`, `outcome_title`, and `outcome_message` are omitted when empty.)*
-* **Errors**: `400 location_required | not_harvestable`, `403 too_far`, `404 hex_not_found`, `429 harvest_cooldown`
+* **Errors**: `400 location_required | not_harvestable`, `403 too_far | structure_hidden`, `404 hex_not_found`, `429 harvest_cooldown`
 
 ---
 
@@ -200,7 +210,7 @@ Atomically claims a finding within `INTERACTION_RADIUS` (default `1` hex). Credi
   }
   ```
 *(Note: `coins_gained` is awarded on `rare_relic` claims from `economy_config.rare_relic_coin_reward`.)*
-* **Errors**: `400 invalid_finding_id | location_required`, `403 too_far`, `404 finding_not_found`, `409 already_claimed`, `410 finding_expired`
+* **Errors**: `400 invalid_finding_id | location_required`, `403 too_far | structure_hidden`, `404 finding_not_found`, `409 already_claimed`, `410 finding_expired`
 
 ---
 
@@ -239,8 +249,8 @@ Contributes player resources toward an `under_construction` faction structure in
   }
   ```
 *(Note: When a co-op structure completes, all contributors receive `+caravan_coin_reward` (`10`) Coins logged as `'coop_caravan'`.)*
-* **Errors**: `400 invalid_structure_id | invalid_contribution | insufficient_resources`, `403 wrong_faction | home_required | outside_territory | too_far`, `404 structure_not_found`, `409 already_completed`
-*(Requires physical proximity `k <= 1` unless covered by Level 2+ Home Hut **Remote Logistics**.)*
+* **Errors**: `400 invalid_structure_id | invalid_contribution | insufficient_resources`, `403 wrong_faction | home_required | outside_territory | too_far | structure_hidden`, `404 structure_not_found`, `409 already_completed`
+*(Requires physical proximity `k <= 1` unless covered by Level 2+ Home Hut **Remote Logistics**.)* Existing target cells must also be active for the requester through recent personal discovery or connected faction vision; hidden physical actions return `403 structure_hidden`. A covered hidden Remote Logistics contribution still commits, but returns `200 OK` with an empty `{}` body: no structure, progress, contributor, reward, completion, or profile data. Android refreshes bootstrap to synchronize its authoritative profile and visible world state. Visible targets retain the full response above.
 
 ---
 
@@ -256,7 +266,7 @@ Harvests stockpiled Food from an active Polder Farm (`kind == "farm"`) within `I
     "player": PlayerProfile
   }
   ```
-* **Errors**: `400 invalid_structure_id | not_a_farm | location_required | silo_empty`, `403 wrong_faction | too_far`, `404 structure_not_found`, `409 structure_not_active`
+* **Errors**: `400 invalid_structure_id | not_a_farm | location_required | silo_empty`, `403 wrong_faction | too_far | structure_hidden`, `404 structure_not_found`, `409 structure_not_active`
 
 ---
 
@@ -282,20 +292,20 @@ Deposits player Food into the faction's shared Granary at any active faction str
 
 ---
 
-### Market, Treasury & P2P Trade Endpoints *(Auth, require `k <= 1` to active `market`)*
+### Market, Treasury & P2P Trade Endpoints *(Auth, require `k <= 1` to active `market` and an active-visible target cell; hidden targets return `403 structure_hidden`)*
 
 * **`GET /api/v1/markets/{structure_id}`**: Returns active non-expired `listings` (`MarketListingDTO`), `npc_sell_rate`, `npc_buy_rate`, `npc_daily_till_cap`, `npc_till_remaining`, `market_tax_pct`, `listing_ttl_hours`, `steward_username`, `is_steward`, and `tax_coins_pending` (`0` for non-Stewards).
 * **`POST /api/v1/markets/{structure_id}/listings`**: Request `{"resource": "wood|stone|food", "qty": 20, "price_coins": 25}`. Atomically deducts `qty` into escrow with `expires_at = now() + listing_ttl_hours`. Returns `201 Created` (`{"listing": MarketListingDTO, "player": PlayerProfile}`).
 * **`POST /api/v1/markets/{structure_id}/listings/{listing_id}/buy`**: Atomically verifies buyer coins, computes `tax = max(1, floor(price_coins * market_tax_pct))`, credits `price_coins - tax` to seller, adds `tax` to `structures.tax_coins_pending`, grants escrowed goods to buyer, marks listing `'sold'`, and logs `'p2p_buy'`, `'p2p_sell'`, and `'market_tax'` in `coin_ledger`.
 * **`POST /api/v1/markets/{structure_id}/listings/{listing_id}/cancel`**: Seller cancels their active listing and receives refunded escrowed goods.
 * **`POST /api/v1/markets/{structure_id}/collect-tax`**: Steward (`steward_id == caller`) withdraws `structures.tax_coins_pending` into `players.coins` and resets pending tax to `0`.
-* **`POST /api/v1/markets/{structure_id}/npc/sell`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Sells batches of `10` units for `npc_sell_rate`, clamped to remaining `npc_daily_till_cap` (`daily_coin_mint` source `'npc_sell'`). When till is empty, returns `200 OK` with `units_traded: 0`, `coins_delta: 0`, `till_remaining: 0`, and diegetic `message` (no limit error).
-* **`POST /api/v1/markets/{structure_id}/npc/buy`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Buys batches of `10` units for `npc_buy_rate` Coins (spread burns coins from the economy).
-* **Errors**: `400 invalid_structure_id | invalid_deposit | location_required | insufficient_resources`, `403 wrong_faction | too_far`, `404 structure_not_found`, `409 structure_not_active | granary_full`
+* **`POST /api/v1/markets/{structure_id}/npc/sell`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Sells full batches of `10` units for `npc_sell_rate`, clamped to complete inventory batches and remaining `npc_daily_till_cap` (`daily_coin_mint` source `'npc_sell'`). When till is empty, returns `200 OK` with `units_traded: 0`, `coins_delta: 0`, `till_remaining: 0`, and diegetic `message` (no limit error).
+* **`POST /api/v1/markets/{structure_id}/npc/buy`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Buys full batches of `10` units for `npc_buy_rate` Coins, clamped to the buyer's affordable batch count (spread burns coins from the economy).
+* **Errors**: `400 invalid_structure_id | invalid_deposit | invalid_trade_size | invalid_batches | invalid_qty | invalid_price | location_required | insufficient_resources | insufficient_coins`, `403 wrong_faction | too_far | structure_hidden`, `404 structure_not_found`, `409 structure_not_active | granary_full`. Numeric inputs must fit database integer columns; multiplications and resulting balances are checked, and invalid/overflowing trades make no changes.
 
 ---
 
-### Structure Lifecycle Endpoints *(Auth, require `k <= 1` proximity)*
+### Structure Lifecycle Endpoints *(Auth, require `k <= 1` proximity and active-visible source/destination cells; hidden targets return `403 structure_hidden`)*
 
 * **`POST /api/v1/structures/{id}/cancel-blueprint`**: Cancels an `under_construction` blueprint (caller must be builder at `k <= 1`), refunds **100%** of each contributor's exact resources from `structure_shares`, and deletes the blueprint to free the hex. Returns `200 OK` (`{"structure_id", "h3_index", "refunded": Resources, "player": PlayerProfile}`).
 * **`POST /api/v1/structures/{id}/demolish`**: Demolishes an `active` structure when caller is owner/steward, `sole_funded == true` (or `hut`), `tax_coins_pending == 0`, and zero active `market_listings` exist. Returns any slotted Relics to the owner's Vault (`consumed_for = NULL`), refunds **25%** of build cost (logging 25% of `market_charter_coins` as `'demolish_refund'`), frees the hex (and releases orphaned outpost hexes). Returns `200 OK` (`{"structure_id", "h3_index", "resources_refund": Resources, "coins_refund", "relics_returned", "player": PlayerProfile}`).
@@ -306,7 +316,7 @@ Deposits player Food into the faction's shared Granary at any active faction str
 ---
 
 ### `POST /api/v1/home/place` *(Auth)*
-Flexible onboarding Home Hut placement allowing a player without `home_structure_id` to pick **any non-water hex within `k <= 2` rings OR `<= 150 m`** of their reported GPS location. Multiple players **may share the same `home_hex_id`**, each keeping their own `hut` instance, level, and Relic slots.
+Flexible onboarding Home Hut placement allowing a player without `home_structure_id` to pick **any non-water hex within `k <= 2` rings OR `<= 150 m`** of their server-verified GPS location. Multiple players **may share the same `home_hex_id`**, each keeping their own `hut` instance, level, and Relic slots.
 * **Request**: `{"h3_index": "8a1968b654c7fff"}`
 * **201 Created**: `StructureDTO`
 * **Errors**: `400 location_required | invalid_h3 | invalid_terrain | insufficient_resources`, `403 too_far`, `404 hex_not_found`, `409 home_already_exists | hex_occupied`
@@ -355,13 +365,27 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * `is_for_sale`, `sale_price_coins`, `sale_resources`, `sole_funded`: Structure lifecycle state for 50% buyouts, relocation, and 25% demolishes.
 * `contributors`: Array of `StructureShareDTO` (`player_id`, `username`, `wood`, `stone`, `food`, `granary_food_fed`, `maintenance_score`, `share_percent`).
 
+## Era Progress Fields (`PlayerProfile`)
+* `PlayerProfile.era_score`: Cumulative gameplay score. Era rewards do not add score.
+* `PlayerProfile.era_progress`: Server-derived `EraProgressDTO` with `era`, `name`, `era_score`, `next_era`, `next_era_name`, `next_threshold`, `score_to_next`, `era_start_score`, `era_end_score`, `progress_percent`, and `claimed_reward_eras`. The last field lists permanent Pioneer (`2`) and Founder (`3`) reward claims, including after reset, so clients do not offer those rewards again.
+* Eras: Settler `0–99`; Pioneer `100–299`; Founder `300+`. Founder has no next era: `next_era`, `next_era_name`, `next_threshold`, `score_to_next`, and `era_end_score` are omitted by the server; Android defaults them to zero/empty, and progress is `100`.
+* Reaching `100` grants `+10 Science, +10 Wood, +10 Stone` once. Reaching `300` grants `+25 Science, +20 Food, +20 Wood, +20 Stone` once. A jump past both thresholds grants both in the same transaction as the score award.
+* Rewards are applied before the returned `PlayerProfile`, so its `resources` include newly granted rewards. No separate claim endpoint is needed. Login and score-awarding write paths catch up eligible existing accounts; read-only bootstrap never grants rewards.
+* Claim rows in `player_era_rewards` are permanent account state and survive Account Reset. Reset score/`era_progress` to Settler `0`; do not grant those rewards again.
+
 ## Coins, Market & Home Placement Fields (`PlayerProfile`, `HexDTO`, `BootstrapResponse`, `LocationResponse`)
 * `PlayerProfile.coins`: Current Coin balance (starts at `100`).
-* `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Flags driving Market placement validation (`k <= 2` from curated OSM `shop` hex, `k > 3` from existing Market).
+* `HexDTO.is_commercial`, `market_commercial_ok`, `market_spacing_blocked`: Client hints for Market placement (`k <= 2` from curated OSM `shop` hex, `k > 3` from existing Market). Outward `in_territory`, structure `connected`/`in_territory`, and Market hint flags are computed only from sources visible to the requester; a false value can mean the source is hidden, not that placement is valid. Server-side action validation always uses the complete authoritative graph and remains the final check.
 * `BootstrapResponse.home_place_h3` / `LocationResponse.home_place_h3`: Non-water H3 hexes within `k <= 2` / `<= 150 m` eligible for onboarding Home Hut placement.
 * `LocationResponse.coins_gained`: Coins minted from `2 km Expedition` milestones (`+5` each).
 
 ---
+
+## Request Security & Rate Limits
+* Login/register use per-client-IP token buckets. Public landing/assets, health, APK/version, and tile/place routes also have separate per-client-IP buckets; health pings and file/metadata work happen only after the limiter admits a request. Authenticated location, gameplay, trade, reset, and read routes use separate per-player, per-route-pattern buckets; excess requests return `429 rate_limited` with `Retry-After`.
+* Forwarded client IPs are trusted only when the immediate peer matches `TRUSTED_PROXY_CIDRS`. Limits are in-memory/per-process; each limiter caps its key map at 4,096 entries and uses a shared overflow bucket for newer identities, so floods cannot grow memory without bound. Multi-replica deployments must also enforce equivalent limits at the reverse proxy or with a shared limiter.
+* JSON bodies are limited to 1 MiB, unknown fields are rejected, and exactly one JSON value is required.
+* `JWT_SECRET` must be a unique random value of at least 32 characters; known defaults are rejected. `DEV_MODE=true` is accepted only with `APP_ENV=development` and defaults to false in production.
 
 ## Domain Events (`region_events`)
 * `HexFirstDiscovered`

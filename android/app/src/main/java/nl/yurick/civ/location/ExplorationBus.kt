@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import nl.yurick.civ.data.LocationResponse
 
 data class BackgroundLocationSync(
+    val serverUrl: String,
+    val token: String,
     val lat: Double,
     val lon: Double,
     val response: LocationResponse,

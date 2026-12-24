@@ -3,7 +3,7 @@ services:
     image: postgis/postgis:16-3.4
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-civ}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-civ_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a unique POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-civ}
     ports:
       - "127.0.0.1:5432:5432"
@@ -23,15 +23,15 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET:-change_me_in_production_min_32_chars}
-      DEV_MODE: ${DEV_MODE:-true}
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set a unique random JWT_SECRET of at least 32 characters in .env}
+      APP_ENV: ${APP_ENV:-production}
+      DEV_MODE: ${DEV_MODE:-false}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       PORT: "8080"
       APK_FILE_PATH: /app/downloads/app-debug.apk
-      TILES_DIR: /app/tiles
     volumes:
       - ./android/app/build/outputs/apk/debug:/app/downloads:ro
-      - ./tiles:/app/tiles:ro
     ports:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped
@@ -44,10 +44,9 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
     volumes:
       - ./importer/cache:/app/cache
-      - ./tiles:/app/tiles
 
   expansion-worker:
     build:
@@ -57,13 +56,11 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD:-civ_dev_password}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-civ}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civ}?sslmode=disable
       PBF_FILE: /app/cache/zuid-holland-latest.osm.pbf
-      TILES_DIR: /app/tiles
       POLL_INTERVAL_SECONDS: "30"
     volumes:
       - ./importer/cache:/app/cache
-      - ./tiles:/app/tiles
     restart: unless-stopped
 
 volumes:

@@ -22,7 +22,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | **Civic Study Spots** *(Interactive)* | Study real civic archives to earn **Science** | Oak Lectern & Cyan-Cobalt Orb (`#2488F0` / `#5CE4FF`) | Open parchment codex on oak lectern under floating blue science orb |
 | **Rare Findings** *(3–5× sparser)* | Claim **Rare Relics**, **Ruins**, & **Treasure Chests** | Jewel **Magenta** (`#E01E68`), **Royal Violet** (`#7C38C8`), **Gold + Turquoise Chest** (`#FFD448` / `#2AD8E8`) | 3D RPG teardrop pin with `#FFFDF4` sticker rim, soft Gaussian aura, dark drop shadow, or cracked-open chest with golden sunbeams |
 | **Co-op Structures** | Build & anchor territory landmarks | **Straw Gold** (`#E6A832`), **Royal Cobalt** (`#246CE0`), **Crimson/Gold** (`#D83838`), **Ivory/Sapphire** (`#F6F2E4`/`#30A8FF`), **Amber** (`#F08020`) | Tall fortress or thatched Home Hut silhouette seated on a bright-rimmed stone plinth with ground halo & blurred drop shadow |
-| **HUD Resource Icons** | Top HUD & action sheets | Color-locked directly to map overlays | Baguette (`hud_food`), side-stacked logs (`hud_wood`), stone block (`hud_stone`), cyan flask (`hud_science`), gold coin (`hud_coin`), gold star (`hud_era`) |
+| **HUD Resource Icons** | Collapsible HUD drawer & action sheets | Color-locked directly to map overlays | Baguette (`hud_food`), side-stacked logs (`hud_wood`), stone block (`hud_stone`), cyan flask (`hud_science`), gold coin (`hud_coin`), gold star (`hud_era`) |
 
 ---
 
@@ -30,17 +30,17 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `tile_house_red` | Hyrule Cottage (Crimson) | Tile Environment | Baked on map tiles | `#D94E3E`, `#F27B58`, `#FAF0D2` | Approved & Integrated |
-| `tile_house_blue` | Canal House (Cobalt) | Tile Environment | Baked on map tiles | `#3886D8`, `#6CB4F4`, `#FAF0D2` | Approved & Integrated |
-| `tile_house_ochre` | Baker's Cottage (Ochre) | Tile Environment | Baked on map tiles | `#E29D34`, `#F8C458`, `#FAF0D2` | Approved & Integrated |
-| `tile_bush_round` | Hyrule Hedge Bush | Tile Environment | Baked on map tiles | `#2C863E`, `#52BE54`, `#8CE266` | Approved & Integrated |
-| `tile_tulips_mix` | Dutch Tulip Patch | Tile Environment | Baked on map tiles | `#E63B56`, `#FFD638`, `#D44EC8` | Approved & Integrated |
-| `tile_wildflowers` | Meadow Daisies & Tufts | Tile Environment | Baked on map tiles | `#4B9B32`, `#FFF9D6`, `#FFE45E` | Approved & Integrated |
-| `tile_bldg_academy` | Academy / Library | Civic Building (`library`, `school`, `university`) | Baked on map tiles | `#366C9C`, `#5A98CA`, `#F6ECD4` | Approved & Integrated |
-| `tile_bldg_church` | Church / Cathedral | Civic Building (`place_of_worship`) | Baked on map tiles | `#5C5278`, `#8478A4`, `#FFD448` | Approved & Integrated |
-| `tile_bldg_townhall` | Town Hall / Municipality | Civic Building (`townhall`, `public_building`) | Baked on map tiles | `#A83238`, `#D85458`, `#FFD448` | Approved & Integrated |
-| `tile_bldg_market` | Market / Store | Civic Building (`shop=supermarket`, `bakery`, `mall`) | Baked on map tiles | `#DF782C`, `#E03C3C`, `#FFF6E0` | Approved & Integrated |
-| `tile_bldg_farm` | Farm / Barn & Silo | Farm Building (`landuse=farmyard`, `building=farm/barn`) | Baked on map tiles | `#D89A3E`, `#C44A3C`, `#3C9E64` | Approved & Integrated |
+| `tile_house_red` | Hyrule Cottage (Crimson) | Tile Environment | Legacy tile art; not served | `#D94E3E`, `#F27B58`, `#FAF0D2` | Retired from strict-fog map |
+| `tile_house_blue` | Canal House (Cobalt) | Tile Environment | Legacy tile art; not served | `#3886D8`, `#6CB4F4`, `#FAF0D2` | Retired from strict-fog map |
+| `tile_house_ochre` | Baker's Cottage (Ochre) | Tile Environment | Legacy tile art; not served | `#E29D34`, `#F8C458`, `#FAF0D2` | Retired from strict-fog map |
+| `tile_bush_round` | Hyrule Hedge Bush | Tile Environment | Legacy tile art; not served | `#2C863E`, `#52BE54`, `#8CE266` | Retired from strict-fog map |
+| `tile_tulips_mix` | Dutch Tulip Patch | Tile Environment | Legacy tile art; not served | `#E63B56`, `#FFD638`, `#D44EC8` | Retired from strict-fog map |
+| `tile_wildflowers` | Meadow Daisies & Tufts | Tile Environment | Legacy tile art; not served | `#4B9B32`, `#FFF9D6`, `#FFE45E` | Retired from strict-fog map |
+| `tile_bldg_academy` | Academy / Library | Civic Building (`library`, `school`, `university`) | Legacy tile art; not served | `#366C9C`, `#5A98CA`, `#F6ECD4` | Retired from strict-fog map |
+| `tile_bldg_church` | Church / Cathedral | Civic Building (`place_of_worship`) | Legacy tile art; not served | `#5C5278`, `#8478A4`, `#FFD448` | Retired from strict-fog map |
+| `tile_bldg_townhall` | Town Hall / Municipality | Civic Building (`townhall`, `public_building`) | Legacy tile art; not served | `#A83238`, `#D85458`, `#FFD448` | Retired from strict-fog map |
+| `tile_bldg_market` | Market / Store | Civic Building (`shop=supermarket`, `bakery`, `mall`) | Legacy tile art; not served | `#DF782C`, `#E03C3C`, `#FFF6E0` | Retired from strict-fog map |
+| `tile_bldg_farm` | Farm / Barn & Silo | Farm Building (`landuse=farmyard`, `building=farm/barn`) | Legacy tile art; not served | `#D89A3E`, `#C44A3C`, `#3C9E64` | Retired from strict-fog map |
 | `res_tree_oak` | Choppable Oak Tree | Wood Resource | Interactive overlay | `#1E6B34`, `#3CA84C`, `#78DC62` | Approved & Integrated |
 | `res_tree_pine` | Choppable Pine Cluster | Wood Resource | Interactive overlay | `#1C5E4E`, `#2E8C6E`, `#62C492` | Approved & Integrated |
 | `res_rock_boulder` | Stone Boulder Outcrop | Stone Resource | Interactive overlay | `#566474`, `#8A9CAE`, `#D2DEE8` | Approved & Integrated |
@@ -77,10 +77,11 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ## Integration Summary
 
-All 42 sprites above are integrated into production:
-1. **Tile-Baked Environment (`importer/tiles.py`)**: Front-up 3/4 houses (`tile_house_*` with open ~`4.6e-6` urban spacing at `32px`), ~2× larger real-POI civic/market/farm landmarks (`tile_bldg_*` at `62px` / `124px` max anchored on warm stone/golden courtyards), and greenery (`tile_bush_round`, `tile_tulips_mix`, `tile_wildflowers`) are baked directly into `z=15..17` map PNG tiles (`MARGIN = 64`), respecting road and water clearances (`?v=minish4`).
-2. **Fixed ~1-in-8–9 Neighborhood Harvest Overlays (`hexgen.py`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`)**: Render server-assigned `res_tree_*`, `res_rock_*`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` strictly on the `340` DB-backed resource node hexes (spaced `>= 2` hexes apart, with boosted choppable trees in woods/parks and 3D sticker-rimmed `res_rock_quarry`, `res_rock_boulder`, and braided `res_food_wheat`), and automatically hide them while the hex is on its 6-hour harvest cooldown.
-3. **Elevated 3D Findings & Fortified Co-op Structures (`WorldMapScreen.kt`, `generate_sprite_catalog.py`)**: Map pins render standardized category sprites (`relic_golden_crown_pin`, `relic_ancient_ruin_pedestal`, `relic_treasure_chest`) over blurred ground halos & bright rings; Co-op Structures render on fortified `#FFFDF4`-rimmed stone plinths at larger bottom-anchored zoom scales (`?v=minish4`).
+1. **Strict-fog terrain**: No `tile_*` environment sprite is baked into or served as a map tile. Terrain fill comes only from active authenticated hex DTOs; unknown/shrouded terrain is neutral opaque fog.
+2. **Fixed neighborhood harvest overlays**: Existing `res_*` sprites render only on active DB-backed resource nodes and hide during cooldown.
+3. **Findings and co-op structures**: Existing category pins and `struct_*` sprites render only for requester-visible active cells. Hidden cached objects are removed.
+
+The legacy `tile_house_*`, `tile_bldg_*`, and tile greenery entries above are retained only as an art-catalog record, not as current map integrations.
 
 ---
 

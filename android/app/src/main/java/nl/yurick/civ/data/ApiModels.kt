@@ -33,15 +33,70 @@ data class LatLngDto(
 )
 
 @Serializable
-data class RegionDto(
-    val id: String,
-    val name: String,
-    @SerialName("min_lat") val minLat: Double,
-    @SerialName("max_lat") val maxLat: Double,
-    @SerialName("min_lon") val minLon: Double,
-    @SerialName("max_lon") val maxLon: Double,
-    @SerialName("h3_resolution") val h3Resolution: Int = 10,
-)
+data class EraProgressDto(
+    val era: Int = 1,
+    val name: String = "Settler",
+    @SerialName("era_score") val eraScore: Int = 0,
+    @SerialName("next_era") val nextEra: Int = 0,
+    @SerialName("next_era_name") val nextEraName: String = "",
+    @SerialName("next_threshold") val nextThreshold: Int = 0,
+    @SerialName("score_to_next") val scoreToNext: Int = 0,
+    @SerialName("era_start_score") val eraStartScore: Int = 0,
+    @SerialName("era_end_score") val eraEndScore: Int = 0,
+    @SerialName("progress_percent") val progressPercent: Double = 0.0,
+    @SerialName("claimed_reward_eras") val claimedRewardEras: List<Int> = emptyList(),
+) {
+    fun hasClaimedReward(era: Int): Boolean = era in claimedRewardEras
+
+    fun nextEraRewardText(): String? {
+        val reward = when (nextEra) {
+            2 -> "+10 Science, +10 Wood, +10 Stone"
+            3 -> "+25 Science, +20 Food, +20 Wood, +20 Stone"
+            else -> return null
+        }
+        return if (hasClaimedReward(nextEra)) {
+            "$nextEraName reward already claimed — permanent one-time reward"
+        } else {
+            "$nextEraName reward: $reward (one time)"
+        }
+    }
+
+    companion object {
+        fun fromScore(score: Int): EraProgressDto {
+            val safeScore = score.coerceAtLeast(0)
+            return when {
+                safeScore >= 300 -> EraProgressDto(
+                    era = 3,
+                    name = "Founder",
+                    eraScore = safeScore,
+                    eraStartScore = 300,
+                    progressPercent = 100.0,
+                )
+                safeScore >= 100 -> EraProgressDto(
+                    era = 2,
+                    name = "Pioneer",
+                    eraScore = safeScore,
+                    nextEra = 3,
+                    nextEraName = "Founder",
+                    nextThreshold = 300,
+                    scoreToNext = 300 - safeScore,
+                    eraStartScore = 100,
+                    eraEndScore = 300,
+                    progressPercent = (safeScore - 100) * 100.0 / 200.0,
+                )
+                else -> EraProgressDto(
+                    eraScore = safeScore,
+                    nextEra = 2,
+                    nextEraName = "Pioneer",
+                    nextThreshold = 100,
+                    scoreToNext = 100 - safeScore,
+                    eraEndScore = 100,
+                    progressPercent = safeScore.toDouble(),
+                )
+            }
+        }
+    }
+}
 
 @Serializable
 data class PlayerProfile(
@@ -52,6 +107,7 @@ data class PlayerProfile(
     val resources: Resources,
     val coins: Int = 0,
     @SerialName("era_score") val eraScore: Int,
+    @SerialName("era_progress") val eraProgress: EraProgressDto? = null,
     @SerialName("walked_meters") val walkedMeters: Double = 0.0,
     @SerialName("home_structure_id") val homeStructureId: String? = null,
     @SerialName("home_level") val homeLevel: Int = 0,
@@ -60,6 +116,8 @@ data class PlayerProfile(
     @SerialName("last_lat") val lastLat: Double? = null,
     @SerialName("last_lon") val lastLon: Double? = null,
 ) {
+    fun eraProgressOrDerived(): EraProgressDto = eraProgress ?: EraProgressDto.fromScore(eraScore)
+
     fun remainingBeaconMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
         val raw = beaconBuffExpiresAt ?: return 0L
         val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
@@ -72,24 +130,26 @@ data class PlayerProfile(
 @Serializable
 data class HexDto(
     @SerialName("h3_index") val h3Index: String,
-    @SerialName("parent_h3") val parentH3: String,
-    @SerialName("region_id") val regionId: String,
-    @SerialName("terrain_type") val terrainType: String,
-    @SerialName("base_yields") val baseYields: Resources,
+    @SerialName("terrain_type") val terrainType: String = "",
+    @SerialName("terrain_color") val terrainColor: String? = null,
+    @SerialName("base_yields") val baseYields: Resources? = null,
     @SerialName("resource_node") val resourceNode: String? = null,
     @SerialName("owner_faction_id") val ownerFactionId: String? = null,
     @SerialName("first_discovered_by") val firstDiscoveredBy: String? = null,
-    val visibility: String = "active",
+    val visibility: String = "shrouded",
     @SerialName("in_territory") val inTerritory: Boolean = false,
     @SerialName("is_frontier") val isFrontier: Boolean = false,
     @SerialName("is_commercial") val isCommercial: Boolean = false,
     @SerialName("market_commercial_ok") val marketCommercialOk: Boolean = false,
     @SerialName("market_spacing_blocked") val marketSpacingBlocked: Boolean = false,
     @SerialName("next_harvest_at") val nextHarvestAt: String? = null,
-    val center: LatLngDto,
+    val center: LatLngDto? = null,
     val boundary: List<LatLngDto> = emptyList(),
 ) {
+    val isActive: Boolean get() = visibility == "active"
+
     fun remainingCooldownMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        if (!isActive) return 0L
         val raw = nextHarvestAt ?: return 0L
         val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
         val diffMs = targetMs - nowEpochMs
@@ -100,7 +160,7 @@ data class HexDto(
     fun isHarvestOnCooldown(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
         remainingCooldownMinutes(nowEpochMs) > 0L
 
-    val isHarvestable: Boolean get() = !resourceNode.isNullOrBlank()
+    val isHarvestable: Boolean get() = isActive && !resourceNode.isNullOrBlank()
 }
 
 @Serializable
@@ -312,7 +372,6 @@ data class NearbyPlayerDto(
 @Serializable
 data class RegionEventDto(
     val seq: Long,
-    @SerialName("parent_h3") val parentH3: String,
     @SerialName("event_type") val eventType: String,
     val payload: JsonObject? = null,
     @SerialName("created_at") val createdAt: String,
@@ -332,7 +391,6 @@ data class AuthResponse(
 
 @Serializable
 data class BootstrapResponse(
-    val regions: List<RegionDto>,
     val player: PlayerProfile,
     @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
     @SerialName("home_place_h3") val homePlaceH3: List<String> = emptyList(),
@@ -355,13 +413,12 @@ data class LocationRequest(
     val lon: Double,
     @SerialName("accuracy_m") val accuracyM: Float,
     @SerialName("since_seq") val sinceSeq: Long,
-    val simulated: Boolean = false,
 )
 
 @Serializable
 data class LocationResponse(
     val player: PlayerProfile,
-    @SerialName("current_h3") val currentH3: String,
+    @SerialName("current_h3") val currentH3: String? = null,
     @SerialName("in_range_h3") val inRangeH3: List<String> = emptyList(),
     @SerialName("home_place_h3") val homePlaceH3: List<String> = emptyList(),
     @SerialName("newly_discovered_h3") val newlyDiscoveredH3: List<String>,
@@ -369,6 +426,7 @@ data class LocationResponse(
     @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
     @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("beacon_activated") val beaconActivated: Boolean = false,
+    @SerialName("movement_accepted") val movementAccepted: Boolean = false,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
     val structures: List<StructureDto>,
@@ -421,11 +479,11 @@ data class ContributeStructureRequest(
 
 @Serializable
 data class ContributeStructureResponse(
-    val structure: StructureDto,
-    val applied: Resources,
-    val completed: Boolean,
+    val structure: StructureDto? = null,
+    val applied: Resources? = null,
+    val completed: Boolean? = null,
     @SerialName("coins_gained") val coinsGained: Int = 0,
-    val player: PlayerProfile,
+    val player: PlayerProfile? = null,
 )
 
 @Serializable
@@ -620,6 +678,11 @@ data class ApiErrorEnvelope(
 data class ChangePasswordRequest(
     @SerialName("current_password") val currentPassword: String,
     @SerialName("new_password") val newPassword: String,
+)
+
+@Serializable
+data class LocationRecoveryRequest(
+    @SerialName("current_password") val currentPassword: String,
 )
 
 @Serializable

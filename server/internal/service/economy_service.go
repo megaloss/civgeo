@@ -559,6 +559,9 @@ func (s *EconomyService) processFactionTicks(ctx context.Context, factionID stri
 		`, p.sciFrac, p.eraFrac, p.eraGained, p.sciGained, p.id); err != nil {
 			return fmt.Errorf("update player citizen yield: %w", err)
 		}
+		if _, err := grantEraRewards(ctx, tx, p.id); err != nil {
+			return err
+		}
 	}
 
 	newTickAt := lastTickAt

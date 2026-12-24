@@ -33,7 +33,8 @@ type ShareRecord struct {
 
 // MaintenanceScore computes a contributor's total equity score on a structure.
 func MaintenanceScore(wood, stone, food, granaryFoodFed int) float64 {
-	return float64(wood+stone+food) + float64(granaryFoodFed)*GranaryFedScoreWeight
+	// Convert before addition so extreme stored values cannot wrap signed int.
+	return float64(wood) + float64(stone) + float64(food) + float64(granaryFoodFed)*GranaryFedScoreWeight
 }
 
 // ComputeStructureShares ranks contributors by MaintenanceScore and designates the top scorer (> 0) as Steward.
@@ -364,17 +365,33 @@ func upsertStructureShare(
 	if res.Wood == 0 && res.Stone == 0 && res.Food == 0 && granaryFoodFed == 0 {
 		return nil
 	}
-	_, err := q.Exec(ctx, `
+	values := []int{res.Wood, res.Stone, res.Food, granaryFoodFed}
+	for _, value := range values {
+		if value < 0 || !fitsDatabaseInt(value) {
+			return fmt.Errorf("structure share delta exceeds database integer range")
+		}
+	}
+	tag, err := q.Exec(ctx, `
 		INSERT INTO structure_shares (structure_id, player_id, wood, stone, food, granary_food_fed, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, now())
 		ON CONFLICT (structure_id, player_id) DO UPDATE
-		SET wood = structure_shares.wood + EXCLUDED.wood,
-		    stone = structure_shares.stone + EXCLUDED.stone,
-		    food = structure_shares.food + EXCLUDED.food,
-		    granary_food_fed = structure_shares.granary_food_fed + EXCLUDED.granary_food_fed,
+		SET wood = (structure_shares.wood::bigint + EXCLUDED.wood::bigint)::int,
+		    stone = (structure_shares.stone::bigint + EXCLUDED.stone::bigint)::int,
+		    food = (structure_shares.food::bigint + EXCLUDED.food::bigint)::int,
+		    granary_food_fed = (structure_shares.granary_food_fed::bigint + EXCLUDED.granary_food_fed::bigint)::int,
 		    updated_at = now()
+		WHERE structure_shares.wood::bigint + EXCLUDED.wood::bigint BETWEEN 0 AND 2147483647
+		  AND structure_shares.stone::bigint + EXCLUDED.stone::bigint BETWEEN 0 AND 2147483647
+		  AND structure_shares.food::bigint + EXCLUDED.food::bigint BETWEEN 0 AND 2147483647
+		  AND structure_shares.granary_food_fed::bigint + EXCLUDED.granary_food_fed::bigint BETWEEN 0 AND 2147483647
 	`, structureID, playerID, res.Wood, res.Stone, res.Food, granaryFoodFed)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("structure share update exceeds database integer range")
+	}
+	return nil
 }
 
 func attachStructureShares(

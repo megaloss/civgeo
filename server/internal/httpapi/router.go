@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,9 +23,10 @@ import (
 type Dependencies struct {
 	Pool             *pgxpool.Pool
 	JWTSecret        string
+	SessionValidator auth.SessionValidator
 	APKFilePath      string
-	TilesDir         string
 	Logger           *slog.Logger
+	healthCheck      func(context.Context) error
 	AuthService      *service.AuthService
 	WorldService     *service.WorldService
 	FindingService   *service.FindingService
@@ -46,27 +47,37 @@ type errorEnvelope struct {
 func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 
-	r.Get("/", handleLandingPage(deps.APKFilePath))
-	r.Head("/", handleLandingPage(deps.APKFilePath))
-	r.Get("/assets/{file}", handleWebAsset())
-	r.Head("/assets/{file}", handleWebAsset())
-	r.Get("/download/civgeo.apk", handleDownloadAPK(deps.APKFilePath))
-	r.Head("/download/civgeo.apk", handleDownloadAPK(deps.APKFilePath))
-	r.Get("/tiles/places.geojson", handleServePlaces(deps.TilesDir))
-	r.Head("/tiles/places.geojson", handleServePlaces(deps.TilesDir))
-	r.Get("/tiles/{z}/{x}/{y}", handleServeTile(deps.TilesDir))
-	r.Head("/tiles/{z}/{x}/{y}", handleServeTile(deps.TilesDir))
+	// Public flood guards run before health pings, metadata reads, or file serves.
+	trustedProxies := parseTrustedProxies(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	staticIPLimit := rateLimitIP(newTokenBucketLimiter(publicStaticRatePerSec, publicStaticBurst), trustedProxies)
+	downloadIPLimit := rateLimitIP(newTokenBucketLimiter(publicDownloadRatePerSec, publicDownloadBurst), trustedProxies)
+
+	r.With(staticIPLimit).Get("/", handleLandingPage(deps.APKFilePath))
+	r.With(staticIPLimit).Head("/", handleLandingPage(deps.APKFilePath))
+	r.With(staticIPLimit).Get("/assets/{file}", handleWebAsset())
+	r.With(staticIPLimit).Head("/assets/{file}", handleWebAsset())
+	r.With(downloadIPLimit).Get("/download/civgeo.apk", handleDownloadAPK(deps.APKFilePath))
+	r.With(downloadIPLimit).Head("/download/civgeo.apk", handleDownloadAPK(deps.APKFilePath))
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(15 * time.Second))
 
-		r.Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
+		healthCheck := deps.healthCheck
+		if healthCheck == nil {
+			healthCheck = func(ctx context.Context) error {
+				if deps.Pool == nil {
+					return errors.New("database not configured")
+				}
+				return deps.Pool.Ping(ctx)
+			}
+		}
+		healthIPLimit := rateLimitIP(newTokenBucketLimiter(publicHealthRatePerSec, publicHealthBurst), trustedProxies)
+		r.With(healthIPLimit).Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
 			ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 			defer cancel()
-			if err := deps.Pool.Ping(ctx); err != nil {
+			if err := healthCheck(ctx); err != nil {
 				writeError(w, http.StatusServiceUnavailable, "db_unavailable", "database ping failed")
 				return
 			}
@@ -74,44 +85,89 @@ func NewRouter(deps Dependencies) http.Handler {
 		})
 
 		r.Route("/api/v1", func(r chi.Router) {
-			r.Get("/app/version", handleAppVersion(deps.APKFilePath))
-			r.Post("/auth/register", handleRegister(deps.AuthService, deps.Logger))
-			r.Post("/auth/login", handleLogin(deps.AuthService, deps.Logger))
+			r.With(downloadIPLimit).Get("/app/version", handleAppVersion(deps.APKFilePath))
+
+			// Forwarded IPs are honored only for explicitly configured reverse proxies.
+			authIPLimit := rateLimitIP(newTokenBucketLimiter(1.0/5.0, 10), trustedProxies)
+			r.Group(func(r chi.Router) {
+				r.Use(authIPLimit)
+				r.Post("/auth/register", handleRegister(deps.AuthService, deps.Logger))
+				r.Post("/auth/login", handleLogin(deps.AuthService, deps.Logger))
+			})
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.Middleware(deps.JWTSecret, writeError))
-				r.Get("/state", handleBootstrap(deps.WorldService, deps.Logger))
-				r.Get("/world/bootstrap", handleBootstrap(deps.WorldService, deps.Logger))
-				r.Post("/location", handleUpdateLocation(deps.WorldService, deps.Logger))
-				r.Post("/hexes/{h3}/harvest", handleHarvestHex(deps.WorldService, deps.Logger))
-				r.Post("/findings/{id}/claim", handleClaimFinding(deps.FindingService, deps.Logger))
-				r.Post("/structures", handleCreateStructure(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/contribute", handleContributeStructure(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/harvest", handleHarvestFarm(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/cancel-blueprint", handleCancelBlueprint(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/demolish", handleDemolishStructure(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/for-sale", handlePutStructureForSale(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/cancel-sale", handleCancelStructureSale(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/buy-structure", handleBuyStructure(deps.StructureService, deps.Logger))
-				r.Post("/structures/{id}/relocate", handleRelocateStructure(deps.StructureService, deps.Logger))
-				r.Get("/markets/{structure_id}", handleGetMarket(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/listings", handleCreateMarketListing(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/listings/{listing_id}/buy", handleBuyMarketListing(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/listings/{listing_id}/cancel", handleCancelMarketListing(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/collect-tax", handleCollectMarketTax(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/npc/sell", handleNPCSell(deps.MarketService, deps.Logger))
-				r.Post("/markets/{structure_id}/npc/buy", handleNPCBuy(deps.MarketService, deps.Logger))
-				r.Post("/home/place", handlePlaceHome(deps.StructureService, deps.Logger))
-				r.Post("/home/upgrade", handleUpgradeHome(deps.StructureService, deps.Logger))
-				r.Post("/home/relics/slot", handleSlotRelic(deps.StructureService, deps.Logger))
-				r.Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))
-				r.Post("/account/reset", handleResetProgress(deps.WorldService, deps.Logger))
+				gameLimit := rateLimitPlayer(newTokenBucketLimiter(2, 40))
+				locationLimit := rateLimitPlayer(newTokenBucketLimiter(1, 20))
+				tradeLimit := rateLimitPlayer(newTokenBucketLimiter(1, 20))
+				readLimit := rateLimitPlayer(newTokenBucketLimiter(1, 20))
+				// Coarse flood guard first. Each route below applies its own limiter
+				// before sessionLimit, so revoked/flooded tokens do not cause DB lookups.
+				r.Use(rateLimitPlayerFamily("session", newTokenBucketLimiter(8, 80)))
+				sessionLimit := auth.SessionMiddleware(deps.SessionValidator, writeError)
+				r.With(readLimit, sessionLimit).Get("/state", handleBootstrap(deps.WorldService, deps.Logger))
+				r.With(readLimit, sessionLimit).Get("/world/bootstrap", handleBootstrap(deps.WorldService, deps.Logger))
+				r.With(locationLimit, sessionLimit).Post("/location", handleUpdateLocation(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/hexes/{h3}/harvest", handleHarvestHex(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/findings/{id}/claim", handleClaimFinding(deps.FindingService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures", handleCreateStructure(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/contribute", handleContributeStructure(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/harvest", handleHarvestFarm(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/cancel-blueprint", handleCancelBlueprint(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/demolish", handleDemolishStructure(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/for-sale", handlePutStructureForSale(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/cancel-sale", handleCancelStructureSale(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/buy-structure", handleBuyStructure(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/relocate", handleRelocateStructure(deps.StructureService, deps.Logger))
+				r.With(readLimit, sessionLimit).Get("/markets/{structure_id}", handleGetMarket(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/listings", handleCreateMarketListing(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/listings/{listing_id}/buy", handleBuyMarketListing(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/listings/{listing_id}/cancel", handleCancelMarketListing(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/collect-tax", handleCollectMarketTax(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/npc/sell", handleNPCSell(deps.MarketService, deps.Logger))
+				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/npc/buy", handleNPCBuy(deps.MarketService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/home/place", handlePlaceHome(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/home/upgrade", handleUpgradeHome(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/home/relics/slot", handleSlotRelic(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))
+				r.With(rateLimitPlayer(newTokenBucketLimiter(1.0/60.0, 2)), sessionLimit).Post("/account/location-recovery", handleRecoverLocation(deps.AuthService, deps.Logger))
+
+				r.Group(func(r chi.Router) {
+					r.Use(rateLimitPlayer(newTokenBucketLimiter(1.0/60.0, 3)))
+					r.Use(sessionLimit)
+					r.Post("/account/reset", handleResetProgress(deps.WorldService, deps.Logger))
+				})
 			})
 		})
 	})
 
 	return r
+}
+
+func parseTrustedProxies(raw string) []*net.IPNet {
+	var networks []*net.IPNet
+	for _, value := range strings.Split(raw, ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		_, network, err := net.ParseCIDR(value)
+		if err == nil {
+			networks = append(networks, network)
+			continue
+		}
+		ip := net.ParseIP(value)
+		if ip == nil {
+			continue
+		}
+		bits := 128
+		if ip.To4() != nil {
+			bits = 32
+		}
+		networks = append(networks, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	return networks
 }
 
 func handleDownloadAPK(apkPath string) http.HandlerFunc {
@@ -169,71 +225,21 @@ func handleAppVersion(apkPath string) http.HandlerFunc {
 	}
 }
 
-func handleServeTile(tilesDir string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if tilesDir == "" {
-			writeError(w, http.StatusNotFound, "tiles_not_available", "map tiles directory is not configured")
-			return
-		}
-		yParam := chi.URLParam(r, "y")
-		if !strings.HasSuffix(yParam, ".png") {
-			writeError(w, http.StatusNotFound, "tile_not_found", "only .png tiles are served")
-			return
-		}
-		z, errZ := strconv.Atoi(chi.URLParam(r, "z"))
-		x, errX := strconv.Atoi(chi.URLParam(r, "x"))
-		y, errY := strconv.Atoi(strings.TrimSuffix(yParam, ".png"))
-		if errZ != nil || errX != nil || errY != nil || z < 0 || z > 20 {
-			writeError(w, http.StatusBadRequest, "invalid_tile_coords", "invalid tile zoom coordinate")
-			return
-		}
-		maxCoord := 1 << z
-		if x < 0 || y < 0 || x >= maxCoord || y >= maxCoord {
-			writeError(w, http.StatusBadRequest, "invalid_tile_coords", "tile coordinates out of range")
-			return
-		}
-
-		tilePath := filepath.Join(tilesDir, strconv.Itoa(z), strconv.Itoa(x), strconv.Itoa(y)+".png")
-		if info, err := os.Stat(tilePath); err == nil && !info.IsDir() {
-			w.Header().Set("Content-Type", "image/png")
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			http.ServeFile(w, r, tilePath)
-			return
-		}
-
-		fallbackPath := filepath.Join(tilesDir, "fallback.png")
-		if info, err := os.Stat(fallbackPath); err == nil && !info.IsDir() {
-			w.Header().Set("Content-Type", "image/png")
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			http.ServeFile(w, r, fallbackPath)
-			return
-		}
-		writeError(w, http.StatusNotFound, "tile_not_found", "requested tile not found")
-	}
-}
-
-func handleServePlaces(tilesDir string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if tilesDir != "" {
-			placesPath := filepath.Join(tilesDir, "places.geojson")
-			if info, err := os.Stat(placesPath); err == nil && !info.IsDir() {
-				w.Header().Set("Content-Type", "application/geo+json")
-				w.Header().Set("Cache-Control", "public, max-age=3600")
-				http.ServeFile(w, r, placesPath)
-				return
-			}
-		}
-		w.Header().Set("Content-Type", "application/geo+json")
-		w.Header().Set("Cache-Control", "public, max-age=300")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[]}`))
-	}
-}
-
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
-	return dec.Decode(dst)
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	// Accept exactly one JSON value; a second value or trailing garbage is invalid.
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

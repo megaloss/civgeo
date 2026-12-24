@@ -2,9 +2,11 @@
   {
     "version": "0.9.0",
     "build": 13,
-    "date": "2026-12-20",
-    "title": "Structure Lifecycle & Flexible Shared Home Placement",
+    "date": "2026-12-24",
+    "title": "Structure Lifecycle, Shared Homes & Strict Fog",
     "highlights": [
+      "Removed public raster tiles and place labels. Terrain, streets, and town names now appear only through authenticated active hexes; fog and shroud are fully opaque with cache cleanup and resume refresh.",
+      "Added Era Goals (Settler/Pioneer/Founder) with permanent one-time rewards, cadence-bound verified movement, auth-epoch JWT revocation, and updated Market shop hint copy.",
       "Flexible onboarding Home Hut placement: pick any non-water hex within 150m (k <= 2) of your GPS location, highlighted with a soft ring on the map. Multiple players can now share the same building hex with their own personal Home Hut, level, and Relic slots.",
       "Added Cancel Blueprint (100% refund to every contributor) for unfinished structures inside k <= 1.",
       "Added sole-funded Structure Lifecycle controls: Demolish (25% refund with automatic Relic return to Vault), Put on Sale / Cancel Sale / Buy Structure (50% buyout with [FOR SALE] map label), and Relocate within k <= 2 for 15 Coins (preserving level, Relics, and Market listings)."
@@ -28,7 +30,7 @@
     "date": "2026-12-20",
     "title": "Coins, Supermarkets, Treasury & P2P Trade",
     "highlights": [
-      "Added Coins currency (100 starting Coins) with top HUD balance chip and throttled minting across 2 km Expeditions (+5), Granary deposits (soft daily taper 5->3->1->0 per 20 Food), Rare Relic discoveries (+15), and co-op structure completions (+10 per contributor).",
+      "Added Coins currency (100 starting Coins) with a collapsible HUD drawer balance chip and throttled minting across 2 km Expeditions (+5), Granary deposits (soft daily taper 5->3->1->0 per 20 Food), Rare Relic discoveries (+15), and co-op structure completions (+10 per contributor).",
       "Added Market structures (charter cost: 50 Wood, 40 Stone, 50 Coins) buildable within 2 hexes of supermarkets/commercial tiles and spaced >3 hexes from other Markets, with live teal/gold map highlights and inline placement feedback.",
       "Opened P2P escrow listings (72h TTL with automatic expiry refunds), 10% Steward tax treasury with Collect Tax button, and Town Vendor NPC buy/sell (10-unit batches with diegetic empty-till messaging)."
     ]
@@ -42,7 +44,7 @@
       "Deterministic 31-relic sprite catalog (Copper Kettle, Delft Blue Vase, Viking Horn, Scout Cloak, etc.) paired with OSM landmark names (e.g. Copper Kettle of Koningshof).",
       "Standardized outdoor category pins (treasure chest, stone ruin pedestal, glowing golden crown pin) plus faded First Discoverer plaques on claimed exclusive rare relics.",
       "Spring-animated Claim Celebration modal (0.6x -> 1.1x -> 1.0x over radial gold glow) with haptic confirmation and gold First Discoverer badge on rare relics.",
-      "Clickable top HUD Relic counter opening a 3-column Relic Vault collection grid showing collected full-color sprites, undiscovered silhouettes, provenance, and status."
+      "Clickable HUD drawer Relic counter opening a 3-column Relic Vault collection grid showing collected full-color sprites, undiscovered silhouettes, provenance, and status."
     ]
   },
   {
@@ -51,8 +53,8 @@
     "date": "2026-12-19",
     "title": "MapLibre Visual Polish & Feathered Fog of War",
     "highlights": [
-      "Reclaimed top-of-screen map space with a tighter two-row HUD and clear surplus Granary formatting (e.g. 100/100 (+206)), plus a red North indicator triangle on the Compass button.",
-      "Improved figure-ground contrast: slightly muted base raster tiles, warm parchment ground pedestals and soft drop shadows behind ready resource nodes, and centered ground halos directly under structures and findings.",
+      "Reclaimed map space with a tighter collapsible HUD drawer and clear surplus Granary formatting (e.g. 100/100 (+206)), plus a red North indicator triangle on the Compass button.",
+      "Historical release: improved figure-ground contrast with warm parchment ground pedestals, warm parchment ground pedestals and soft drop shadows behind ready resource nodes, and centered ground halos directly under structures and findings.",
       "Replaced flat repeating fog edges with seamless multi-scale cloud textures (512x512 fog_canvas + 384x384 fog_wisps) and soft blurred atmospheric edge feathering over map labels.",
       "Added dark-brown casing lines beneath k=1 and current hex rings plus a pulsing blue aura ring around your live location beacon."
     ]
@@ -64,9 +66,9 @@
     "title": "4-Tier Home Hut Icons & Walking UX Overhaul",
     "highlights": [
       "Distinct Minish Cap Home Hut sprites for every upgrade tier: Settler's Hut (Lv.1), Homestead (Lv.2), Lodge (Lv.3), and Citadel (Lv.4).",
-      "72-hour Shroud now uses the painted Fog-of-War canvas at barely transparent 0.84 opacity and hides all findings inside shrouded hexes unless an active connected structure nearby keeps them visible.",
-      "Collapsible compact top HUD freeing map space while adding 2 km Expedition progress, Granary hours remaining, slotted Relics, and live Wayfarer's Beacon countdown in the expanded drawer.",
-      "Added one-handed field controls: Home Quick-Jump FAB, Compass snap/Heading-Up pill, One-Tap Reachable Action pill, player_ally teammate sprites, illustrated bottom sheets with icon costs and upgrade previews, 24h Relic swap cooldown indicator, haptic feedback, and fixed opening Structure sheets directly from Hex details."
+      "Historical release: 72-hour Shroud hid findings; current strict-fog releases use fully opaque shroud and hides all findings inside shrouded hexes unless an active connected structure nearby keeps them visible.",
+      "Collapsible compact HUD drawer freeing map space while adding 2 km Expedition progress, Granary hours remaining, slotted Relics, and live Wayfarer's Beacon countdown in the expanded drawer.",
+      "Added one-handed field controls: Home Quick-Jump FAB, Compass snap/Heading-Up pill, QuickFieldAction pill, player_ally teammate sprites, illustrated bottom sheets with icon costs and upgrade previews, 24h Relic swap cooldown indicator, haptic feedback, and fixed opening Structure sheets directly from Hex details."
     ]
   },
   {
@@ -76,8 +78,8 @@
     "title": "Frontier-Triggered Dynamic Map Expansion",
     "highlights": [
       "Outer-rim hexes within 3 hexes of unexplored bounds now show a dashed teal Frontier Edge outline.",
-      "Completing a Watchtower or Outpost on a Frontier Edge hex automatically queues an OSM + Minish Cap tile expansion for the adjacent ~2x2 km sector.",
-      "Background importer worker expands playable hexes and Minish tiles live from Zuid-Holland OSM data, grants +50 Era Score to contributors, and broadcasts FrontierExpanded to refresh clients automatically."
+      "Completing a Watchtower or Outpost on a Frontier Edge hex automatically queues an OSM hex expansion for the adjacent ~2x2 km sector.",
+      "Background importer worker expands playable hexes from Zuid-Holland OSM data, grants +50 Era Score to contributors, and broadcasts FrontierExpanded to refresh clients automatically."
     ]
   },
   {
@@ -138,7 +140,7 @@
     "date": "2026-12-13",
     "title": "Initial Pijnacker-Delft Overworld Release",
     "highlights": [
-      "Self-hosted Minish Cap raster overworld, 100% opaque painted Fog of War with 3-day shroud, fixed resource nodes, canal fishing luck, Home Hut connected territory, background GPS exploration mode, and Settings screen."
+      "Historical initial release: self-hosted raster overworld (removed by strict fog), 100% opaque painted Fog of War with 3-day shroud, fixed resource nodes, canal fishing luck, Home Hut connected territory, background GPS exploration mode, and Settings screen."
     ]
   }
 ]

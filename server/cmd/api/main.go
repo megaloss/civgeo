@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"civ-server/internal/auth"
 	"civ-server/internal/config"
 	"civ-server/internal/db"
 	"civ-server/internal/eventbus"
@@ -62,8 +63,8 @@ func main() {
 	router := httpapi.NewRouter(httpapi.Dependencies{
 		Pool:             pool,
 		JWTSecret:        cfg.JWTSecret,
+		SessionValidator: auth.NewPostgresSessionValidator(pool),
 		APKFilePath:      cfg.APKFilePath,
-		TilesDir:         cfg.TilesDir,
 		Logger:           logger,
 		AuthService:      service.NewAuthService(pool, cfg.JWTSecret),
 		WorldService:     service.NewWorldService(pool, cfg, bus),

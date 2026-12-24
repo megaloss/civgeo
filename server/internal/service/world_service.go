@@ -31,9 +31,8 @@ func NewWorldService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) *W
 	return &WorldService{pool: pool, cfg: cfg, bus: bus}
 }
 
-// BootstrapResponse provides initial map regions, player state, explored hexes, faction structures, and territory.
+// BootstrapResponse provides player state, known hexes, visible faction structures, and territory.
 type BootstrapResponse struct {
-	Regions           []domain.RegionDTO           `json:"regions"`
 	Player            domain.PlayerProfile         `json:"player"`
 	InRangeH3         []string                     `json:"in_range_h3"`
 	HomePlaceH3       []string                     `json:"home_place_h3,omitempty"`
@@ -50,15 +49,6 @@ type BootstrapResponse struct {
 	LatestSeq         int64                        `json:"latest_seq"`
 }
 
-// LocationRequest is sent periodically by the mobile client.
-type LocationRequest struct {
-	Lat       float64 `json:"lat"`
-	Lon       float64 `json:"lon"`
-	AccuracyM float64 `json:"accuracy_m"`
-	SinceSeq  int64   `json:"since_seq"`
-	Simulated bool    `json:"simulated"`
-}
-
 // LocationResponse returns newly revealed tiles, visible findings, nearby players, and region events.
 type LocationResponse struct {
 	Player             domain.PlayerProfile     `json:"player"`
@@ -70,6 +60,7 @@ type LocationResponse struct {
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
 	CoinsGained        int                      `json:"coins_gained,omitempty"`
 	BeaconActivated    bool                     `json:"beacon_activated"`
+	MovementAccepted   bool                     `json:"movement_accepted"`
 	Hexes              []domain.HexDTO          `json:"hexes"`
 	Findings           []domain.FindingDTO      `json:"findings"`
 	Structures         []domain.StructureDTO    `json:"structures"`
@@ -101,17 +92,14 @@ type HarvestHexResponse struct {
 }
 
 // CreditedWalkDistance computes server-verified walking/cycling distance credit in meters.
-func CreditedWalkDistance(distM, elapsedSec, accuracyM float64, simulated bool) float64 {
-	return CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM, simulated, 7.0)
+func CreditedWalkDistance(distM, elapsedSec, accuracyM float64) float64 {
+	return CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM, 7.0)
 }
 
 // CreditedWalkDistanceWithCap applies distance credit using a configurable max cycling speed cap.
-func CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM float64, simulated bool, cyclingCapMPS float64) float64 {
-	if simulated || accuracyM > 50.0 || distM < 15.0 || distM > 500.0 {
+func CreditedWalkDistanceWithCap(distM, elapsedSec, accuracyM, cyclingCapMPS float64) float64 {
+	if accuracyM > 50.0 || distM < 15.0 || distM > 500.0 || elapsedSec <= 0 || math.IsNaN(elapsedSec) || math.IsInf(elapsedSec, 0) {
 		return 0
-	}
-	if elapsedSec < 1.0 {
-		elapsedSec = 1.0
 	}
 	if cyclingCapMPS < 4.5 {
 		cyclingCapMPS = 7.0
@@ -188,30 +176,9 @@ func HexVisibilityWithMemory(lastVisitedAt *time.Time, inFactionVision bool, now
 
 // Bootstrap returns the player's known world state on app startup.
 func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (BootstrapResponse, error) {
+	// Read-only: Era catch-up runs on login and score-awarding write paths.
 	player, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {
-		return BootstrapResponse{}, err
-	}
-
-	regRows, err := s.pool.Query(ctx, `
-		SELECT id, name, min_lat, max_lat, min_lon, max_lon, h3_resolution
-		FROM regions
-		ORDER BY created_at ASC
-	`)
-	if err != nil {
-		return BootstrapResponse{}, fmt.Errorf("query regions: %w", err)
-	}
-	defer regRows.Close()
-
-	regions := []domain.RegionDTO{}
-	for regRows.Next() {
-		var r domain.RegionDTO
-		if err := regRows.Scan(&r.ID, &r.Name, &r.MinLat, &r.MaxLat, &r.MinLon, &r.MaxLon, &r.H3Resolution); err != nil {
-			return BootstrapResponse{}, err
-		}
-		regions = append(regions, r)
-	}
-	if err := regRows.Err(); err != nil {
 		return BootstrapResponse{}, err
 	}
 
@@ -295,19 +262,25 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
-	for i := range hexes {
-		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
-	}
-	if err := annotateHexMarketEligibility(ctx, s.pool, hexes); err != nil {
-		return BootstrapResponse{}, err
-	}
-
 	activeCells := make([]string, 0, len(hexes))
 	for _, h := range hexes {
 		if h.Visibility == "active" {
 			activeCells = append(activeCells, h.H3Index)
 		}
 	}
+
+	authorizedCells := make(map[string]struct{}, len(activeCells))
+	for _, cell := range activeCells {
+		authorizedCells[cell] = struct{}{}
+	}
+	visibleStructures, visibleTerritory := filterVisibleTerritory(structures, terrDTO, authorizedCells)
+	for i := range hexes {
+		hexes[i].InTerritory = visibleTerritoryContainsHex(visibleTerritory, hexes[i].H3Index)
+	}
+	if err := annotateHexMarketEligibility(ctx, s.pool, hexes, authorizedCells); err != nil {
+		return BootstrapResponse{}, err
+	}
+	redactShroudedHexes(hexes)
 
 	findings, err := s.queryClaimableFindings(ctx, playerID, activeCells)
 	if err != nil {
@@ -318,36 +291,30 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		return BootstrapResponse{}, err
 	}
 
-	latestSeq, err := latestEventSeq(ctx, s.pool)
-	if err != nil {
-		return BootstrapResponse{}, fmt.Errorf("latest seq: %w", err)
-	}
-
 	factionEconomy, err := LoadFactionEconomy(ctx, s.pool, player.FactionID, structures)
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
-	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
+	if err := attachStructureShares(ctx, s.pool, playerID, visibleStructures); err != nil {
 		return BootstrapResponse{}, err
 	}
-	annotateStructuresInHomeRange(playerID, structures)
+	annotateStructuresInHomeRange(playerID, visibleStructures)
 
 	return BootstrapResponse{
-		Regions:           regions,
 		Player:            player,
 		InRangeH3:         inRangeH3,
 		HomePlaceH3:       homePlaceH3,
 		DiscoveredHexes:   hexes,
 		Findings:          findings,
 		ClaimedRareRelics: claimedRareRelics,
-		Structures:        structures,
-		Territory:         terrDTO,
+		Structures:        visibleStructures,
+		Territory:         visibleTerritory,
 		FactionEconomy:    factionEconomy,
 		AvailableRelics:   availRelics,
 		SlottedRelics:     slottedRelics,
 		CollectedRelics:   collectedRelics,
 		HomeTier:          BuildHomeTierInfo(player.HomeLevel),
-		LatestSeq:         latestSeq,
+		LatestSeq:         0, // Event delta cursors start at zero; bootstrap is a snapshot.
 	}, nil
 }
 
@@ -689,7 +656,13 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		    last_h3 = NULL,
 		    last_lat = NULL,
 		    last_lon = NULL,
-		    last_location_at = NULL
+		    last_location_at = NULL,
+		    last_reported_h3 = NULL,
+		    last_reported_lat = NULL,
+		    last_reported_lon = NULL,
+		    last_reported_at = NULL,
+		    verified_location_at = NULL,
+		    location_revalidation_required = FALSE
 		WHERE id = $1
 	`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("reset player profile: %w", err)
@@ -709,13 +682,17 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 
 // UpdateLocation validates GPS coordinates, updates Fog of War, and returns nearby delta state.
 func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req LocationRequest) (LocationResponse, error) {
-	if math.IsNaN(req.Lat) || math.IsNaN(req.Lon) || req.Lat < -90 || req.Lat > 90 || req.Lon < -180 || req.Lon > 180 {
+	if math.IsNaN(req.Lat) || math.IsInf(req.Lat, 0) || math.IsNaN(req.Lon) || math.IsInf(req.Lon, 0) || req.Lat < -90 || req.Lat > 90 || req.Lon < -180 || req.Lon > 180 {
 		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_coordinates", "lat/lon out of range")
 	}
-	if req.AccuracyM < 0 {
-		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_accuracy", "accuracy_m cannot be negative")
+	if math.IsNaN(req.AccuracyM) || math.IsInf(req.AccuracyM, 0) || req.AccuracyM < 0 {
+		return LocationResponse{}, newAppError(http.StatusBadRequest, "invalid_accuracy", "accuracy_m must be a finite, non-negative number")
 	}
-	if !s.cfg.DevMode && req.AccuracyM > s.cfg.MaxAccuracyM {
+	maxAccuracy := s.cfg.MaxAccuracyM
+	if maxAccuracy <= 0 {
+		maxAccuracy = 100
+	}
+	if !s.cfg.DevMode && req.AccuracyM > maxAccuracy {
 		return LocationResponse{}, newAppError(http.StatusUnprocessableEntity, "low_gps_accuracy", "GPS accuracy is too coarse")
 	}
 
@@ -755,8 +732,10 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var prevLat, prevLon *float64
-	var prevAt, beaconExpiresAt *time.Time
+	var prevLat, prevLon, verifiedLat, verifiedLon *float64
+	var prevH3, verifiedH3 *string
+	var prevAt, verifiedAt, beaconExpiresAt *time.Time
+	var revalidationRequired bool
 	var username, factionID string
 	var playerResRaw []byte
 	var walkedMeters float64
@@ -764,28 +743,119 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	err = tx.QueryRow(ctx, `
 		SELECT username, faction_id::text, resources, walked_meters,
 		       milestone_500m_count, milestone_2km_count,
-		       last_lat, last_lon, last_location_at, beacon_buff_expires_at
+		       last_reported_h3, last_reported_lat, last_reported_lon, last_reported_at,
+		       last_h3, last_lat, last_lon, verified_location_at, location_revalidation_required, beacon_buff_expires_at
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
 	`, playerID).Scan(
 		&username, &factionID, &playerResRaw, &walkedMeters,
 		&m500Count, &m2kmCount,
-		&prevLat, &prevLon, &prevAt, &beaconExpiresAt,
+		&prevH3, &prevLat, &prevLon, &prevAt,
+		&verifiedH3, &verifiedLat, &verifiedLon, &verifiedAt, &revalidationRequired, &beaconExpiresAt,
 	)
 	if err != nil {
 		return LocationResponse{}, fmt.Errorf("lock player position: %w", err)
 	}
 
 	now := time.Now().UTC()
+	previousH3 := ""
+	if prevH3 != nil {
+		previousH3 = *prevH3
+	}
+	// Once a gameplay location is verified, all later validation is anchored to
+	// that trusted fix, not to a raw baseline that a stale/zero-credit report may
+	// have moved. Raw GPS is still retained for diagnostics and onboarding.
+	validationLat, validationLon, validationAt := prevLat, prevLon, prevAt
+	validationH3 := previousH3
+	hasVerifiedAnchor := verifiedH3 != nil && *verifiedH3 != "" && verifiedLat != nil && verifiedLon != nil && verifiedAt != nil
+	if hasVerifiedAnchor {
+		validationLat, validationLon, validationAt = verifiedLat, verifiedLon, verifiedAt
+		validationH3 = *verifiedH3
+	}
+	movement, err := validateMovement(s.cfg, validationLat, validationLon, validationAt, validationH3, currentH3, req, now)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	// A zero-credit or stale report breaks the continuous trusted path. Until a
+	// nearby fix revalidates it, even an otherwise plausible report earns nothing.
+	// This also applies during onboarding: raw GPS is only a baseline, never a
+	// verified gameplay anchor.
+	if revalidationRequired {
+		movement.accepted = false
+		movement.rebaseline = true
+	}
+	hasReportBaseline := prevH3 != nil && prevLat != nil && prevLon != nil && prevAt != nil
+	revalidated := false
+	onboardingRevalidated := false
+	if (hasVerifiedAnchor || hasReportBaseline) && movement.rebaseline {
+		// Validation coordinates are the verified anchor when one exists, otherwise
+		// the original onboarding baseline. A distant report never moves either
+		// anchor, so a stale jump cannot be laundered through a later small walk.
+		anchorDistance := geo.HaversineMeters(*validationLat, *validationLon, req.Lat, req.Lon)
+		if !math.IsNaN(anchorDistance) && !math.IsInf(anchorDistance, 0) && anchorDistance <= 15 {
+			revalidationRequired = false
+			if hasVerifiedAnchor {
+				// Revalidation refreshes trust in the existing fix, not the fix itself.
+				// Only accepted movement may change verified H3/coordinates.
+				revalidated = true
+			} else {
+				// Refresh only the onboarding baseline clock. Its coordinates remain
+				// fixed until credible movement; gameplay location is still unverified.
+				onboardingRevalidated = true
+			}
+		} else {
+			revalidationRequired = true
+		}
+		movement.accepted = false
+	}
 	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
 	if err != nil {
 		return LocationResponse{}, err
 	}
 
+	// A report that earns no walking/cycling credit is not accepted gameplay
+	// movement. Require revalidation without revealing tiles or verifying location.
+	// This covers driving, coarse fixes, and jumps beyond the per-report cap.
+	if movement.accepted {
+		credited := CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus)
+		if credited <= 0 {
+			movement.accepted = false
+			movement.rebaseline = true
+			revalidationRequired = true
+		}
+	}
+
 	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius+buffs.FogRadiusBonus)
 	if err != nil {
 		return LocationResponse{}, fmt.Errorf("grid disk: %w", err)
+	}
+
+	// Unaccepted reports cannot reveal new tiles, findings, structures, players,
+	// or events. Existing verified state remains safe to return.
+	previousVerifiedH3 := ""
+	if verifiedH3 != nil {
+		previousVerifiedH3 = *verifiedH3
+	}
+	responseH3 := ""
+	responseInRange := []string{}
+	responseStructureCells := []string{}
+	responseParentDisk := []string{}
+	responseVisibleCells := []string{}
+	if movement.accepted {
+		responseH3 = currentH3
+		responseInRange = inRangeCells
+		responseStructureCells = structureCells
+		responseParentDisk = parentDisk
+		responseVisibleCells = visibleCells
+	} else if previousVerifiedH3 != "" && (revalidated || verifiedLocationFreshAt(verifiedAt, revalidationRequired, now)) {
+		// A reward-free nearby report proves presence at the old anchor; it does
+		// not move that anchor or authorize a new interaction disk.
+		responseH3 = previousVerifiedH3
+		responseInRange, err = geo.GridDisk(responseH3, s.cfg.InteractionRadius)
+		if err != nil {
+			return LocationResponse{}, fmt.Errorf("verified interaction disk: %w", err)
+		}
 	}
 
 	// Inspect active faction Home Huts (MVCC read) for Lv.2 Neighborhood Stride & Lv.4 Wayfarer's Beacon.
@@ -812,7 +882,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			ownHomeLevel = hLvl
 			continue
 		}
-		if hLvl >= 4 {
+		if movement.accepted && hLvl >= 4 {
 			if d, dErr := geo.GridDistance(currentH3, hH3); dErr == nil && d <= BeaconRangeHexes {
 				beaconActivated = true
 			}
@@ -850,17 +920,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 
 	var distanceGained float64
-	if prevLat != nil && prevLon != nil && prevAt != nil {
-		distM := geo.HaversineMeters(*prevLat, *prevLon, req.Lat, req.Lon)
-		elapsed := time.Since(*prevAt).Seconds()
-		if elapsed < 1.0 {
-			elapsed = 1.0
-		}
-		speed := distM / elapsed
-		if !s.cfg.DevMode && distM > 150 && speed > s.cfg.MaxSpeedMPS {
-			return LocationResponse{}, newAppError(http.StatusUnprocessableEntity, "impossible_movement", "movement speed exceeds allowed limit")
-		}
-		distanceGained = CreditedWalkDistanceWithCap(distM, elapsed, req.AccuracyM, req.Simulated, 7.0+buffs.CyclingCapBonus)
+	if movement.accepted {
+		distanceGained = CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus)
 		if distanceGained > 0 && ownHomeLevel >= 2 && ownHomeH3 != "" {
 			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= HomeStrideRangeHex {
 				distanceGained *= 1.25
@@ -868,16 +929,23 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		}
 	}
 
-	newWalked := walkedMeters + distanceGained
-	new500, new2km, msReward, msEra, unlockedLabels := EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
-	msEra = ApplyBeaconEraBonus(msEra, beaconActive)
+	newWalked := walkedMeters
+	new500, new2km := m500Count, m2kmCount
+	var msReward domain.Resources
+	msEra := 0
+	unlockedLabels := []string{}
 	expeditionCoins := 0
-	if new2km > m2kmCount {
-		econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
-		if cfgErr != nil {
-			return LocationResponse{}, cfgErr
+	if movement.accepted {
+		newWalked = walkedMeters + distanceGained
+		new500, new2km, msReward, msEra, unlockedLabels = EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
+		msEra = ApplyBeaconEraBonus(msEra, beaconActive)
+		if new2km > m2kmCount {
+			econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
+			if cfgErr != nil {
+				return LocationResponse{}, cfgErr
+			}
+			expeditionCoins = (new2km - m2kmCount) * econCfg.ExpeditionCoinReward
 		}
-		expeditionCoins = (new2km - m2kmCount) * econCfg.ExpeditionCoinReward
 	}
 	updatedRes := playerRes.Add(msReward)
 	updatedResRaw, err := json.Marshal(updatedRes)
@@ -885,13 +953,31 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, err
 	}
 
+	if movement.accepted {
+		verifiedH3, verifiedLat, verifiedLon = &currentH3, &req.Lat, &req.Lon
+		revalidationRequired = false
+	}
+	verifyLocation := movement.accepted || revalidated
+	// Only accepted movement or a first report may advance raw baseline
+	// coordinates. Revalidation may refresh its clock, never its position.
+	advanceReportBaseline := movement.accepted || (!hasReportBaseline && !hasVerifiedAnchor)
+	refreshReportBaselineAt := advanceReportBaseline || ((revalidated || onboardingRevalidated) && hasReportBaseline)
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET last_h3 = $1, last_lat = $2, last_lon = $3, last_location_at = now(),
-		    walked_meters = $4, milestone_500m_count = $5, milestone_2km_count = $6,
-		    resources = $7, era_score = era_score + $8, coins = coins + $9, beacon_buff_expires_at = $10
-		WHERE id = $11
-	`, currentH3, req.Lat, req.Lon, newWalked, new500, new2km, updatedResRaw, msEra, expeditionCoins, newBeaconExpiresAt, playerID); err != nil {
+		SET last_reported_h3 = CASE WHEN $16 THEN $1 ELSE last_reported_h3 END,
+		    last_reported_lat = CASE WHEN $16 THEN $2 ELSE last_reported_lat END,
+		    last_reported_lon = CASE WHEN $16 THEN $3 ELSE last_reported_lon END,
+		    last_reported_at = CASE WHEN $19 THEN $18 ELSE last_reported_at END,
+		    last_h3 = $4, last_lat = $5, last_lon = $6,
+		    last_location_at = CASE WHEN $12 THEN $18 ELSE last_location_at END,
+		    verified_location_at = CASE WHEN $12 THEN $18 ELSE verified_location_at END,
+		    walked_meters = $7, milestone_500m_count = $8, milestone_2km_count = $9,
+		    resources = $10, era_score = era_score + $11, coins = coins + $13, beacon_buff_expires_at = $14,
+		    location_revalidation_required = $17
+		WHERE id = $15
+	`, currentH3, req.Lat, req.Lon, verifiedH3, verifiedLat, verifiedLon,
+		newWalked, new500, new2km, updatedResRaw, msEra, verifyLocation,
+		expeditionCoins, newBeaconExpiresAt, playerID, advanceReportBaseline, revalidationRequired, now, refreshReportBaselineAt); err != nil {
 		return LocationResponse{}, fmt.Errorf("update player location: %w", err)
 	}
 	if expeditionCoins > 0 {
@@ -901,7 +987,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 
 	var eventsToPublish []eventbus.Event
-	if len(unlockedLabels) > 0 {
+	if movement.accepted && len(unlockedLabels) > 0 {
 		ev, err := insertRegionEvent(ctx, tx, parentH3, "MilestoneReached", map[string]any{
 			"player_id":     playerID,
 			"username":      username,
@@ -914,7 +1000,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		eventsToPublish = append(eventsToPublish, ev)
 	}
 
-	discRows, err := tx.Query(ctx, `
+	newlyDiscovered := []string{}
+	if movement.accepted {
+		discRows, err := tx.Query(ctx, `
 		INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
 		SELECT $1, h.h3_index, now()
 		FROM hexes h
@@ -923,59 +1011,58 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		SET last_visited_at = now()
 		RETURNING h3_index, (xmax = 0) AS is_new
 	`, playerID, visibleCells)
-	if err != nil {
-		return LocationResponse{}, fmt.Errorf("insert hex discoveries: %w", err)
-	}
-	newlyDiscovered := []string{}
-	for discRows.Next() {
-		var h3Idx string
-		var isNew bool
-		if err := discRows.Scan(&h3Idx, &isNew); err != nil {
-			discRows.Close()
+		if err != nil {
+			return LocationResponse{}, fmt.Errorf("insert hex discoveries: %w", err)
+		}
+		for discRows.Next() {
+			var h3Idx string
+			var isNew bool
+			if err := discRows.Scan(&h3Idx, &isNew); err != nil {
+				discRows.Close()
+				return LocationResponse{}, err
+			}
+			if isNew {
+				newlyDiscovered = append(newlyDiscovered, h3Idx)
+			}
+		}
+		discRows.Close()
+		if err := discRows.Err(); err != nil {
 			return LocationResponse{}, err
 		}
-		if isNew {
-			newlyDiscovered = append(newlyDiscovered, h3Idx)
-		}
-	}
-	discRows.Close()
-	if err := discRows.Err(); err != nil {
-		return LocationResponse{}, err
-	}
 
-	if len(newlyDiscovered) > 0 {
-		firstRows, err := tx.Query(ctx, `
+		if len(newlyDiscovered) > 0 {
+			firstRows, err := tx.Query(ctx, `
 			UPDATE hexes
 			SET first_discovered_by = $1, first_discovered_at = now()
 			WHERE h3_index = ANY($2) AND first_discovered_by IS NULL
 			RETURNING h3_index, parent_h3
 		`, playerID, newlyDiscovered)
-		if err != nil {
-			return LocationResponse{}, fmt.Errorf("update first discoveries: %w", err)
-		}
+			if err != nil {
+				return LocationResponse{}, fmt.Errorf("update first discoveries: %w", err)
+			}
 
-		type firstDisc struct {
-			h3Idx    string
-			parentH3 string
-		}
-		var firstList []firstDisc
-		for firstRows.Next() {
-			var fd firstDisc
-			if err := firstRows.Scan(&fd.h3Idx, &fd.parentH3); err != nil {
-				firstRows.Close()
+			type firstDisc struct {
+				h3Idx    string
+				parentH3 string
+			}
+			var firstList []firstDisc
+			for firstRows.Next() {
+				var fd firstDisc
+				if err := firstRows.Scan(&fd.h3Idx, &fd.parentH3); err != nil {
+					firstRows.Close()
+					return LocationResponse{}, err
+				}
+				firstList = append(firstList, fd)
+			}
+			firstRows.Close()
+			if err := firstRows.Err(); err != nil {
 				return LocationResponse{}, err
 			}
-			firstList = append(firstList, fd)
-		}
-		firstRows.Close()
-		if err := firstRows.Err(); err != nil {
-			return LocationResponse{}, err
-		}
 
-		if len(firstList) > 0 {
-			eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
-			scienceBonus := len(firstList) * 2
-			if _, err := tx.Exec(ctx, `
+			if len(firstList) > 0 {
+				eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
+				scienceBonus := len(firstList) * 2
+				if _, err := tx.Exec(ctx, `
 				UPDATE players
 				SET era_score = era_score + $1,
 				    resources = jsonb_set(
@@ -985,20 +1072,27 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 				    )
 				WHERE id = $3
 			`, eraBonus, scienceBonus, playerID); err != nil {
-				return LocationResponse{}, fmt.Errorf("award discovery bonus: %w", err)
-			}
-
-			for _, fd := range firstList {
-				ev, err := insertRegionEvent(ctx, tx, fd.parentH3, "HexFirstDiscovered", map[string]any{
-					"h3_index":  fd.h3Idx,
-					"player_id": playerID,
-					"username":  username,
-				})
-				if err != nil {
-					return LocationResponse{}, err
+					return LocationResponse{}, fmt.Errorf("award discovery bonus: %w", err)
 				}
-				eventsToPublish = append(eventsToPublish, ev)
+				for _, fd := range firstList {
+					ev, err := insertRegionEvent(ctx, tx, fd.parentH3, "HexFirstDiscovered", map[string]any{
+						"h3_index":  fd.h3Idx,
+						"player_id": playerID,
+						"username":  username,
+					})
+					if err != nil {
+						return LocationResponse{}, err
+					}
+					eventsToPublish = append(eventsToPublish, ev)
+				}
 			}
+		}
+	}
+
+	// Grant after both milestone and discovery updates so no later inventory write can overwrite Era rewards.
+	if movement.accepted {
+		if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+			return LocationResponse{}, err
 		}
 	}
 
@@ -1015,10 +1109,31 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, err
 	}
 
+	terrRes, allFactionStructs, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	authorizedCells, err := loadVisibleWorldCells(ctx, s.pool, playerID, allFactionStructs, terrRes.ConnectedIDs, 72+buffs.ShroudMemoryHours)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	authorizedList := visibleCellList(authorizedCells)
+	responseDetailCells := responseVisibleCells
+	visibleStructures, visibleTerritory := filterVisibleTerritory(allFactionStructs, terrDTO, authorizedCells)
+	if !movement.accepted {
+		// Rejected reports never poll new world deltas. Already authorized
+		// territory remains unchanged; bootstrap handles visibility expiry.
+		responseDetailCells = []string{}
+		responseStructureCells = []string{}
+		responseParentDisk = []string{}
+		visibleStructures = []domain.StructureDTO{}
+		visibleTerritory = domain.TerritoryDTO{Zones: []domain.TerritoryZoneDTO{}}
+	}
+
 	hexRows, err := s.pool.Query(ctx, `
 		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
 		       h.owner_faction_id::text, h.first_discovered_by::text, h.center_lat, h.center_lon,
-		       'active'::text AS visibility,
+		       CASE WHEN h.h3_index = ANY($3) THEN 'active' ELSE 'shrouded' END AS visibility,
 		       CASE
 		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
 		           THEN hh.last_harvested_at + interval '6 hours'
@@ -1029,7 +1144,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		FROM hexes h
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $2
 		WHERE h.h3_index = ANY($1)
-	`, visibleCells, playerID)
+	`, responseDetailCells, playerID, authorizedList)
 	if err != nil {
 		return LocationResponse{}, fmt.Errorf("query visible hexes: %w", err)
 	}
@@ -1040,47 +1155,42 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, err
 	}
 
-	terrRes, allFactionStructs, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
-	if err != nil {
-		return LocationResponse{}, err
-	}
 	for i := range hexes {
-		hexes[i].InTerritory = terrRes.ContainsHex(hexes[i].H3Index)
+		hexes[i].InTerritory = visibleTerritoryContainsHex(visibleTerritory, hexes[i].H3Index)
 	}
-	if err := annotateHexMarketEligibility(ctx, s.pool, hexes); err != nil {
+	if err := annotateHexMarketEligibility(ctx, s.pool, hexes, authorizedCells); err != nil {
 		return LocationResponse{}, err
 	}
+	redactShroudedHexes(hexes)
 
-	findings, err := s.queryClaimableFindings(ctx, playerID, visibleCells)
+	activeResponseCells := intersectVisibleCells(responseDetailCells, authorizedCells)
+	findings, err := s.queryClaimableFindings(ctx, playerID, activeResponseCells)
 	if err != nil {
 		return LocationResponse{}, err
 	}
 
-	nearbyCellSet := make(map[string]struct{}, len(structureCells))
-	for _, c := range structureCells {
+	nearbyCellSet := make(map[string]struct{}, len(responseStructureCells))
+	for _, c := range responseStructureCells {
 		nearbyCellSet[c] = struct{}{}
 	}
 	structures := make([]domain.StructureDTO, 0)
-	for _, st := range allFactionStructs {
+	for _, st := range visibleStructures {
 		if _, ok := nearbyCellSet[st.H3Index]; ok {
 			structures = append(structures, st)
 		}
 	}
 
-	nearbyPlayers, err := s.queryNearbyPlayers(ctx, playerID, parentDisk)
+	nearbyPlayers, err := s.queryNearbyPlayers(ctx, playerID, responseParentDisk, authorizedList)
 	if err != nil {
 		return LocationResponse{}, err
 	}
 
-	events, err := s.queryRegionEvents(ctx, parentDisk, req.SinceSeq)
+	events, err := s.queryRegionEvents(ctx, playerID, responseParentDisk, req.SinceSeq, authorizedCells)
 	if err != nil {
 		return LocationResponse{}, err
 	}
 
-	latestSeq, err := latestEventSeq(ctx, s.pool)
-	if err != nil {
-		return LocationResponse{}, err
-	}
+	latestSeq := regionEventCursor(req.SinceSeq, events)
 
 	factionEconomy, err := LoadFactionEconomy(ctx, s.pool, player.FactionID, allFactionStructs)
 	if err != nil {
@@ -1092,26 +1202,27 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	annotateStructuresInHomeRange(playerID, structures)
 
 	var locHomePlaceH3 []string
-	if !terrRes.HasHome {
-		if disk, dErr := geo.GridDisk(currentH3, HomePlaceMaxRingK); dErr == nil {
+	if !terrRes.HasHome && responseH3 != "" {
+		if disk, dErr := geo.GridDisk(responseH3, HomePlaceMaxRingK); dErr == nil {
 			locHomePlaceH3 = disk
 		}
 	}
 
 	return LocationResponse{
 		Player:             player,
-		CurrentH3:          currentH3,
-		InRangeH3:          inRangeCells,
+		CurrentH3:          responseH3,
+		InRangeH3:          responseInRange,
 		HomePlaceH3:        locHomePlaceH3,
 		NewlyDiscoveredH3:  newlyDiscovered,
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,
 		CoinsGained:        expeditionCoins,
 		BeaconActivated:    beaconActivated,
+		MovementAccepted:   movement.accepted,
 		Hexes:              hexes,
 		Findings:           findings,
 		Structures:         structures,
-		Territory:          terrDTO,
+		Territory:          visibleTerritory,
 		FactionEconomy:     factionEconomy,
 		NearbyPlayers:      nearbyPlayers,
 		Events:             events,
@@ -1175,7 +1286,7 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	var beaconExpiresAt *time.Time
 	var playerResRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, home_structure_id::text, last_h3, beacon_buff_expires_at, resources
+		SELECT faction_id::text, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at, resources
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
@@ -1193,6 +1304,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	}
 	if dist > s.cfg.InteractionRadius {
 		return HarvestHexResponse{}, newAppError(http.StatusForbidden, "too_far", "move closer to harvest this hex")
+	}
+	if err := authorizeVisibleCellAction(ctx, tx, playerID, h3Index); err != nil {
+		return HarvestHexResponse{}, err
 	}
 
 	var terrainType string
@@ -1307,6 +1421,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	`, newResRaw, eraBonus, playerID); err != nil {
 		return HarvestHexResponse{}, fmt.Errorf("credit harvest yields: %w", err)
 	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return HarvestHexResponse{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return HarvestHexResponse{}, fmt.Errorf("commit harvest tx: %w", err)
@@ -1399,17 +1516,17 @@ func (s *WorldService) queryClaimedRareRelics(ctx context.Context, cells []strin
 	return list, rows.Err()
 }
 
-func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, parentDisk []string) ([]domain.NearbyPlayerDTO, error) {
+func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, parentDisk, visibleCells []string) ([]domain.NearbyPlayerDTO, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.id::text, p.username, p.faction_id::text, p.last_h3,
-		       h.center_lat, h.center_lon, p.last_location_at
+		       h.center_lat, h.center_lon, p.verified_location_at
 		FROM players p
 		JOIN hexes h ON h.h3_index = p.last_h3
 		WHERE p.id <> $1
-		  AND p.last_h3 IS NOT NULL
-		  AND p.last_location_at >= now() - interval '10 minutes'
+		  AND `+freshVerifiedLocationSQLP+`
 		  AND h.parent_h3 = ANY($2)
-	`, playerID, parentDisk)
+		  AND p.last_h3 = ANY($3)
+	`, playerID, parentDisk, visibleCells)
 	if err != nil {
 		return nil, fmt.Errorf("query nearby players: %w", err)
 	}
@@ -1429,14 +1546,39 @@ func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, 
 	return list, rows.Err()
 }
 
-func (s *WorldService) queryRegionEvents(ctx context.Context, parentDisk []string, sinceSeq int64) ([]domain.RegionEventDTO, error) {
+func (s *WorldService) queryRegionEvents(ctx context.Context, playerID string, parentDisk []string, sinceSeq int64, visibleCells map[string]struct{}) ([]domain.RegionEventDTO, error) {
+	// Filter before LIMIT so hidden events cannot consume the cursor window and
+	// permanently hide later visible events. Keep the Go filter below as a
+	// defense-in-depth check for every payload cell field.
 	rows, err := s.pool.Query(ctx, `
 		SELECT seq, parent_h3, event_type, payload, created_at
 		FROM region_events
-		WHERE parent_h3 = ANY($1) AND seq > $2
+		WHERE parent_h3 = ANY($1)
+		  AND seq > $2
+		  AND event_type = ANY($5)
+		  AND (
+		    (
+		      (
+		          NULLIF(payload->>'h3_index', '') IS NOT NULL
+		          OR NULLIF(payload->>'old_h3', '') IS NOT NULL
+		          OR NULLIF(payload->>'new_h3', '') IS NOT NULL
+		          OR NULLIF(payload->>'center_h3', '') IS NOT NULL
+		      )
+		      AND (NULLIF(payload->>'h3_index', '') IS NULL OR payload->>'h3_index' = ANY($4))
+		      AND (NULLIF(payload->>'old_h3', '') IS NULL OR payload->>'old_h3' = ANY($4))
+		      AND (NULLIF(payload->>'new_h3', '') IS NULL OR payload->>'new_h3' = ANY($4))
+		      AND (NULLIF(payload->>'center_h3', '') IS NULL OR payload->>'center_h3' = ANY($4))
+		  ) OR (
+		      NULLIF(payload->>'h3_index', '') IS NULL
+		      AND NULLIF(payload->>'old_h3', '') IS NULL
+		      AND NULLIF(payload->>'new_h3', '') IS NULL
+		      AND NULLIF(payload->>'center_h3', '') IS NULL
+		      AND payload->>'player_id' = $3
+		    )
+		  )
 		ORDER BY seq ASC
 		LIMIT 200
-	`, parentDisk, sinceSeq)
+	`, parentDisk, sinceSeq, playerID, visibleCellList(visibleCells), knownRegionEventTypes())
 	if err != nil {
 		return nil, fmt.Errorf("query region events: %w", err)
 	}
@@ -1454,5 +1596,8 @@ func (s *WorldService) queryRegionEvents(ctx context.Context, parentDisk []strin
 		}
 		list = append(list, ev)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return filterVisibleRegionEvents(list, playerID, visibleCells), nil
 }
