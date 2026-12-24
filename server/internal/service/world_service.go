@@ -39,6 +39,8 @@ type BootstrapResponse struct {
 	DiscoveredHexes   []domain.HexDTO              `json:"discovered_hexes"`
 	Findings          []domain.FindingDTO          `json:"findings"`
 	WanderingSpawns   []domain.WanderingSpawnDTO   `json:"wandering_spawns"`
+	ActiveTrail       *domain.ExpeditionTrailDTO   `json:"active_trail,omitempty"`
+	ActiveStorms      []domain.PolderStormDTO      `json:"active_storms"`
 	ClaimedRareRelics []domain.ClaimedRareRelicDTO `json:"claimed_rare_relics"`
 	Structures        []domain.StructureDTO        `json:"structures"`
 	Territory         domain.TerritoryDTO          `json:"territory"`
@@ -65,6 +67,8 @@ type LocationResponse struct {
 	Hexes              []domain.HexDTO            `json:"hexes"`
 	Findings           []domain.FindingDTO        `json:"findings"`
 	WanderingSpawns    []domain.WanderingSpawnDTO `json:"wandering_spawns"`
+	ActiveTrail        *domain.ExpeditionTrailDTO `json:"active_trail,omitempty"`
+	ActiveStorms       []domain.PolderStormDTO    `json:"active_storms"`
 	Structures         []domain.StructureDTO      `json:"structures"`
 	Territory          domain.TerritoryDTO      `json:"territory"`
 	FactionEconomy     domain.FactionEconomyDTO `json:"faction_economy"`
@@ -292,6 +296,14 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
+	activeTrail, err := loadActiveTrail(ctx, s.pool, playerID, time.Now().UTC())
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	activeStorms, err := queryVisiblePolderStorms(ctx, s.pool, player.FactionID, authorizedCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
 	claimedRareRelics, err := s.queryClaimedRareRelics(ctx, activeCells)
 	if err != nil {
 		return BootstrapResponse{}, err
@@ -313,6 +325,8 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		DiscoveredHexes:   hexes,
 		Findings:          findings,
 		WanderingSpawns:   wanderingSpawns,
+		ActiveTrail:       activeTrail,
+		ActiveStorms:      activeStorms,
 		ClaimedRareRelics: claimedRareRelics,
 		Structures:        visibleStructures,
 		Territory:         visibleTerritory,
@@ -948,6 +962,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		if streakErr != nil {
 			return LocationResponse{}, fmt.Errorf("record walk engagement: %w", streakErr)
 		}
+		if _, tErr := advanceExpeditionTrailTx(ctx, tx, playerID, username, currentH3, now); tErr != nil {
+			return LocationResponse{}, fmt.Errorf("advance expedition trail: %w", tErr)
+		}
 		new500, new2km, msReward, msEra, unlockedLabels = EvaluateDistanceMilestonesWithBonus(newWalked, m500Count, m2kmCount, buffs.ExpeditionScienceBonus)
 		if streakPct > 0 && msReward.HasPositive() {
 			msReward = ApplyPercentBonus(msReward, streakPct)
@@ -1190,6 +1207,14 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
+	activeTrail, err := loadActiveTrail(ctx, s.pool, playerID, now)
+	if err != nil {
+		return LocationResponse{}, err
+	}
+	activeStorms, err := queryVisiblePolderStorms(ctx, s.pool, player.FactionID, activeRespSet)
+	if err != nil {
+		return LocationResponse{}, err
+	}
 
 	nearbyCellSet := make(map[string]struct{}, len(responseStructureCells))
 	for _, c := range responseStructureCells {
@@ -1244,6 +1269,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		Hexes:              hexes,
 		Findings:           findings,
 		WanderingSpawns:    wanderingSpawns,
+		ActiveTrail:        activeTrail,
+		ActiveStorms:       activeStorms,
 		Structures:         structures,
 		Territory:          visibleTerritory,
 		FactionEconomy:     factionEconomy,

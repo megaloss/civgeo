@@ -12,6 +12,8 @@ import nl.yurick.civ.data.HexDto
 import nl.yurick.civ.data.LatLngDto
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.StructureDto
+import nl.yurick.civ.data.ExpeditionTrailDto
+import nl.yurick.civ.data.PolderStormDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.data.WanderingSpawnDto
 import kotlin.math.PI
@@ -298,6 +300,87 @@ object GeoJsonBuilder {
                             put("claim_mode", f.claimMode)
                             put("color", findingColor(f.kind))
                             put("icon", findingIcon(f.kind))
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildTrailRouteGeoJson(trail: ExpeditionTrailDto?): String {
+        val features = buildJsonArray {
+            if (trail != null && trail.waypoints.size >= 2) {
+                add(
+                    feature(
+                        geometry = buildJsonObject {
+                            put("type", "LineString")
+                            put(
+                                "coordinates",
+                                buildJsonArray {
+                                    for (wp in trail.waypoints) {
+                                        add(
+                                            buildJsonArray {
+                                                add(JsonPrimitive(wp.lon))
+                                                add(JsonPrimitive(wp.lat))
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        },
+                        properties = buildJsonObject {
+                            put("trail_id", trail.id)
+                        },
+                    ),
+                )
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildTrailWaypointsGeoJson(trail: ExpeditionTrailDto?): String {
+        val features = buildJsonArray {
+            if (trail != null) {
+                for ((idx, wp) in trail.waypoints.withIndex()) {
+                    val stateColor = when {
+                        wp.visitedAt != null || idx < trail.currentStep -> "#2E7D32"
+                        idx == trail.currentStep -> "#FFB300"
+                        else -> "#00BFA5"
+                    }
+                    add(
+                        pointFeature(
+                            lon = wp.lon,
+                            lat = wp.lat,
+                            properties = buildJsonObject {
+                                put("step", wp.step)
+                                put("label", wp.label)
+                                put("color", stateColor)
+                                put("is_current", idx == trail.currentStep)
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+        return featureCollection(features)
+    }
+
+    fun buildPolderStormsGeoJson(
+        storms: Collection<PolderStormDto>,
+        hexesById: Map<String, HexDto>? = null,
+    ): String {
+        val features = buildJsonArray {
+            for (s in storms) {
+                if (hexesById != null && hexesById[s.h3Index]?.isActive != true) continue
+                add(
+                    pointFeature(
+                        lon = s.lon,
+                        lat = s.lat,
+                        properties = buildJsonObject {
+                            put("id", s.id)
+                            put("h3_index", s.h3Index)
+                            put("title", s.title)
                         },
                     ),
                 )

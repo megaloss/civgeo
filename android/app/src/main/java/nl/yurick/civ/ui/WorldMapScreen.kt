@@ -159,6 +159,9 @@ private const val SRC_HARVEST_PIPS = "civ-harvest-pips-src"
 private const val SRC_CLAIMED_RELICS = "civ-claimed-relics-src"
 private const val SRC_FINDINGS = "civ-findings-src"
 private const val SRC_WANDERING = "civ-wandering-src"
+private const val SRC_TRAIL_LINE = "civ-trail-line-src"
+private const val SRC_TRAIL_POINTS = "civ-trail-points-src"
+private const val SRC_STORMS = "civ-storms-src"
 private const val SRC_STRUCTURES = "civ-structures-src"
 private const val SRC_PLAYERS = "civ-players-src"
 private const val SRC_SELF = "civ-self-src"
@@ -378,6 +381,8 @@ fun WorldMapScreen(
         state.hexesById,
         state.findingsById,
         state.wanderingSpawnsById,
+        state.activeTrail,
+        state.activeStormsById,
         state.claimedRareRelics,
         state.structuresById,
         state.territory,
@@ -693,6 +698,7 @@ fun WorldMapScreen(
                         when (quickAction) {
                             is QuickFieldAction.ClaimFinding -> viewModel.claimFinding(quickAction.findingId)
                             is QuickFieldAction.ClaimWandering -> viewModel.claimWanderingSpawn(quickAction.spawnId)
+                            is QuickFieldAction.ResolveStorm -> viewModel.resolveStorm(quickAction.stormId)
                             is QuickFieldAction.HarvestFarm -> viewModel.harvestFarm(quickAction.structureId)
                             is QuickFieldAction.HarvestHex -> viewModel.harvestHex(quickAction.h3Index)
                         }
@@ -735,6 +741,7 @@ fun WorldMapScreen(
             onPreviewBuildKind = viewModel::setPreviewBuildKind,
             onClaimFinding = viewModel::claimFinding,
             onClaimWandering = viewModel::claimWanderingSpawn,
+            onResolveStorm = viewModel::resolveStorm,
             onHarvestHex = viewModel::harvestHex,
             onPlaceHome = viewModel::placeHome,
             onCreateStructure = viewModel::createStructure,
@@ -770,14 +777,47 @@ fun WorldMapScreen(
             SocialHubSheet(
                 hub = state.socialHub,
                 player = state.player,
+                activeTrail = state.activeTrail,
                 isLoading = state.isSocialLoading,
                 error = state.socialError,
                 isBusy = state.isSyncing,
                 onRefresh = viewModel::loadSocialHub,
+                onStartTrail = viewModel::startTrail,
+                onCancelTrail = viewModel::cancelTrail,
                 onClaimContract = viewModel::claimDailyContract,
                 onContributeProject = viewModel::contributeWeeklyProject,
                 onDismiss = { showSocialHub = false },
             )
+        }
+
+        state.activeTrail?.let { trail ->
+            Surface(
+                color = Color(0xFF00695C),
+                shape = MaterialTheme.shapes.extraLarge,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, bottom = 104.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Trail ${trail.currentStep}/${trail.waypoints.size} • ${trail.remainingMinutes()}m",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    TextButton(
+                        onClick = viewModel::cancelTrail,
+                        enabled = !state.isSyncing,
+                    ) {
+                        Text("Stop", color = Color(0xFFFFE082))
+                    }
+                }
+            }
         }
 
         state.pendingClaimCelebration?.let { celebration ->
@@ -795,6 +835,7 @@ private sealed interface QuickFieldAction {
 
     data class ClaimFinding(val findingId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
     data class ClaimWandering(val spawnId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
+    data class ResolveStorm(val stormId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
     data class HarvestFarm(val structureId: String, override val iconRes: Int, override val label: String) : QuickFieldAction
     data class HarvestHex(val h3Index: String, override val iconRes: Int, override val label: String) : QuickFieldAction
 }
@@ -826,6 +867,17 @@ private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
             spawnId = wandering.id,
             iconRes = icon,
             label = "Meet ${wandering.title}",
+        )
+    }
+
+    val storm = state.activeStormsById.values.firstOrNull { st ->
+        st.h3Index in state.inRangeH3 && state.hexesById[st.h3Index]?.isActive == true
+    }
+    if (storm != null) {
+        return QuickFieldAction.ResolveStorm(
+            stormId = storm.id,
+            iconRes = R.drawable.struct_watchtower,
+            label = "Clear ${storm.title}",
         )
     }
 
@@ -1409,6 +1461,9 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_TRAIL_LINE, GeoJsonBuilder.buildTrailRouteGeoJson(state.activeTrail)))
+    style.addSource(GeoJsonSource(SRC_TRAIL_POINTS, GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail)))
+    style.addSource(GeoJsonSource(SRC_STORMS, GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg)))
 
@@ -1767,6 +1822,41 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        LineLayer("trail-route-line", SRC_TRAIL_LINE).withProperties(
+            lineColor("#00BFA5"),
+            lineWidth(3.2f),
+            lineDasharray(arrayOf(2.5f, 1.5f)),
+            lineOpacity(0.92f),
+        ),
+    )
+    style.addLayer(
+        CircleLayer("trail-beacon-circle", SRC_TRAIL_POINTS).withProperties(
+            circleColor(Expression.get("color")),
+            circleRadius(10.0f),
+            circleStrokeColor("#FFFFFF"),
+            circleStrokeWidth(2.6f),
+            circleOpacity(0.95f),
+        ),
+    )
+    style.addLayer(
+        CircleLayer("storm-halo-layer", SRC_STORMS).withProperties(
+            circleColor("#7C4DFF"),
+            circleOpacity(0.40f),
+            circleStrokeColor("#EDE7F6"),
+            circleStrokeWidth(3.0f),
+            circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+            circleRadius(
+                Expression.interpolate(
+                    Expression.exponential(1.5f),
+                    Expression.zoom(),
+                    Expression.stop(13.0, 12.0f),
+                    Expression.stop(16.0, 28.0f),
+                    Expression.stop(18.0, 44.0f),
+                ),
+            ),
+        ),
+    )
+    style.addLayer(
         CircleLayer("wandering-halo-layer", SRC_WANDERING).withProperties(
             circleColor("#FF6D00"),
             circleOpacity(0.32f),
@@ -1958,6 +2048,12 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
         ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_WANDERING)
         ?.setGeoJson(GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById))
+    style.getSourceAs<GeoJsonSource>(SRC_TRAIL_LINE)
+        ?.setGeoJson(GeoJsonBuilder.buildTrailRouteGeoJson(state.activeTrail))
+    style.getSourceAs<GeoJsonSource>(SRC_TRAIL_POINTS)
+        ?.setGeoJson(GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail))
+    style.getSourceAs<GeoJsonSource>(SRC_STORMS)
+        ?.setGeoJson(GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
         ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById))
 }
@@ -1968,6 +2064,12 @@ private fun handleMapFeatureTap(
     viewModel: GameViewModel,
 ) {
     val pt = map.projection.toScreenLocation(latLng)
+
+    val storm = map.queryRenderedFeatures(pt, "storm-halo-layer").firstOrNull()
+    if (storm != null && storm.hasProperty("id")) {
+        viewModel.selectStorm(storm.getStringProperty("id"))
+        return
+    }
 
     val wandering = map.queryRenderedFeatures(pt, "wandering-symbol", "wandering-halo-layer").firstOrNull()
     if (wandering != null && wandering.hasProperty("id")) {

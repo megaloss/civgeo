@@ -79,6 +79,7 @@ fun ActionSheetHost(
     onPreviewBuildKind: (String?) -> Unit,
     onClaimFinding: (String) -> Unit,
     onClaimWandering: (String) -> Unit,
+    onResolveStorm: (String) -> Unit,
     onHarvestHex: (String) -> Unit,
     onPlaceHome: (h3Index: String) -> Unit,
     onCreateStructure: (h3Index: String, kind: String) -> Unit,
@@ -141,6 +142,29 @@ fun ActionSheetHost(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (inRange) "Claim Event" else "Move closer (k <= 1) to claim")
+                    }
+                }
+                is SelectedSheet.Storm -> {
+                    val storm = sheet.storm
+                    val inRange = storm.h3Index in inRangeH3
+                    val hrsLeft = storm.remainingHours()
+                    Text(storm.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "PvE Polder Storm • Expires in ${hrsLeft}h",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = "Hero Reward: +${storm.rewardCoins} Coins • +${storm.rewardEra} Era • +${storm.stewardBonusFood} Stewardship equity",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Button(
+                        onClick = { onResolveStorm(storm.id) },
+                        enabled = !isBusy && inRange,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (inRange) "Repair & Clear Storm" else "Walk closer (k <= 1) to clear storm")
                     }
                 }
                 is SelectedSheet.Structure -> StructureSheetContent(

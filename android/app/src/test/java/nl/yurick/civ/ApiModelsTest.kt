@@ -660,4 +660,41 @@ class ApiModelsTest {
         assertEquals("alice met Stranded Merchant Cart", hub.chronicle.first().summary)
         assertEquals("alice", hub.leaderboards.eraScore.first().username)
     }
+
+    @Test
+    fun decodesTrailAndPolderStorm() {
+        val trailRaw = """
+            {
+              "id": "t-1",
+              "status": "active",
+              "current_step": 1,
+              "waypoints": [
+                {"step": 1, "h3_index": "h1", "label": "Northlight Beacon", "lat": 52.016, "lon": 4.383, "visited_at": "2026-12-25T00:00:00Z"},
+                {"step": 2, "h3_index": "h2", "label": "Polder Cairn", "lat": 52.019, "lon": 4.387},
+                {"step": 3, "h3_index": "h3", "label": "Wayfarer's Post", "lat": 52.015, "lon": 4.391}
+              ],
+              "reward_coins": 20,
+              "reward_science": 12,
+              "reward_era": 20
+            }
+        """.trimIndent()
+        val trail = json.decodeFromString<nl.yurick.civ.data.ExpeditionTrailDto>(trailRaw)
+        assertEquals(3, trail.waypoints.size)
+        assertEquals(1, trail.currentStep)
+
+        val stormRaw = """
+            {
+              "id": "st-1",
+              "structure_id": "s-1",
+              "h3_index": "h1",
+              "title": "Polder Storm at Farm",
+              "reward_coins": 20,
+              "reward_era": 15,
+              "steward_bonus_food": 15
+            }
+        """.trimIndent()
+        val storm = json.decodeFromString<nl.yurick.civ.data.PolderStormDto>(stormRaw)
+        assertEquals("Polder Storm at Farm", storm.title)
+        assertEquals(15, storm.stewardBonusFood)
+    }
 }

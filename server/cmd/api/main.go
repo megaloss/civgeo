@@ -52,6 +52,9 @@ func main() {
 	if err := service.EnsureWanderingSpawns(ctx, pool, time.Now().UTC()); err != nil {
 		logger.Error("initial wandering spawns failed", "err", err)
 	}
+	if err := service.EnsurePolderStorms(ctx, pool, time.Now().UTC()); err != nil {
+		logger.Error("initial polder storms failed", "err", err)
+	}
 	logger.Info("database ready and migrations applied")
 
 	bus := eventbus.NewInMemoryBus(logger)

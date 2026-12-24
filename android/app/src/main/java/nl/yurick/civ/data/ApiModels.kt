@@ -399,6 +399,8 @@ data class BootstrapResponse(
     @SerialName("discovered_hexes") val discoveredHexes: List<HexDto>,
     val findings: List<FindingDto>,
     @SerialName("wandering_spawns") val wanderingSpawns: List<WanderingSpawnDto> = emptyList(),
+    @SerialName("active_trail") val activeTrail: ExpeditionTrailDto? = null,
+    @SerialName("active_storms") val activeStorms: List<PolderStormDto> = emptyList(),
     @SerialName("claimed_rare_relics") val claimedRareRelics: List<ClaimedRareRelicDto> = emptyList(),
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
@@ -433,6 +435,8 @@ data class LocationResponse(
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
     @SerialName("wandering_spawns") val wanderingSpawns: List<WanderingSpawnDto> = emptyList(),
+    @SerialName("active_trail") val activeTrail: ExpeditionTrailDto? = null,
+    @SerialName("active_storms") val activeStorms: List<PolderStormDto> = emptyList(),
     val structures: List<StructureDto>,
     val territory: TerritoryDto = TerritoryDto(),
     @SerialName("faction_economy") val factionEconomy: FactionEconomyDto? = null,
@@ -880,5 +884,69 @@ data class ContributeProjectResponse(
     val applied: Resources = Resources(),
     val completed: Boolean = false,
     @SerialName("weekly_project") val weeklyProject: WeeklyProjectDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class TrailWaypointDto(
+    val step: Int,
+    @SerialName("h3_index") val h3Index: String,
+    val label: String,
+    val lat: Double,
+    val lon: Double,
+    @SerialName("visited_at") val visitedAt: String? = null,
+)
+
+@Serializable
+data class ExpeditionTrailDto(
+    val id: String,
+    val status: String,
+    val waypoints: List<TrailWaypointDto> = emptyList(),
+    @SerialName("current_step") val currentStep: Int = 0,
+    @SerialName("started_at") val startedAt: String = "",
+    @SerialName("expires_at") val expiresAt: String = "",
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("reward_coins") val rewardCoins: Int = 20,
+    @SerialName("reward_science") val rewardScience: Int = 12,
+    @SerialName("reward_era") val rewardEra: Int = 20,
+) {
+    fun remainingMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+}
+
+@Serializable
+data class PolderStormDto(
+    val id: String,
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("h3_index") val h3Index: String,
+    val title: String,
+    val status: String = "active",
+    @SerialName("reward_coins") val rewardCoins: Int = 20,
+    @SerialName("reward_era") val rewardEra: Int = 15,
+    @SerialName("steward_bonus_food") val stewardBonusFood: Int = 15,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
+    @SerialName("started_at") val startedAt: String = "",
+    @SerialName("expires_at") val expiresAt: String = "",
+) {
+    fun remainingHours(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 3_599_999L) / 3_600_000L
+    }
+}
+
+@Serializable
+data class ResolveStormResponse(
+    @SerialName("storm_id") val stormId: String,
+    val title: String,
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    @SerialName("steward_bonus_food") val stewardBonusFood: Int = 0,
     val player: PlayerProfile,
 )

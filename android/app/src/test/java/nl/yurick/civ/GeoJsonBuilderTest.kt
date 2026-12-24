@@ -432,4 +432,33 @@ class GeoJsonBuilderTest {
         assertEquals("w-1", features[0].jsonObject["properties"]!!.jsonObject["id"]!!.jsonPrimitive.content)
         assertEquals("relic_treasure_chest", features[0].jsonObject["properties"]!!.jsonObject["icon"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun trailAndStormGeoJsonRespectActiveCells() {
+        val trail = nl.yurick.civ.data.ExpeditionTrailDto(
+            id = "t-1",
+            status = "active",
+            currentStep = 0,
+            waypoints = listOf(
+                nl.yurick.civ.data.TrailWaypointDto(1, sampleHex.h3Index, "A", 52.016, 4.383),
+                nl.yurick.civ.data.TrailWaypointDto(2, "h-2", "B", 52.019, 4.388),
+            ),
+        )
+        val line = Json.parseToJsonElement(GeoJsonBuilder.buildTrailRouteGeoJson(trail)).jsonObject["features"]!!.jsonArray
+        assertEquals(1, line.size)
+        val pts = Json.parseToJsonElement(GeoJsonBuilder.buildTrailWaypointsGeoJson(trail)).jsonObject["features"]!!.jsonArray
+        assertEquals(2, pts.size)
+        assertEquals("#FFB300", pts[0].jsonObject["properties"]!!.jsonObject["color"]!!.jsonPrimitive.content)
+
+        val hiddenHex = sampleHex.copy(h3Index = "h-hidden", visibility = "shrouded")
+        val stormVis = nl.yurick.civ.data.PolderStormDto("s1", "st1", sampleHex.h3Index, "Storm A", lat = 52.016, lon = 4.383)
+        val stormHid = stormVis.copy(id = "s2", h3Index = hiddenHex.h3Index)
+        val sJson = GeoJsonBuilder.buildPolderStormsGeoJson(
+            listOf(stormVis, stormHid),
+            mapOf(sampleHex.h3Index to sampleHex, hiddenHex.h3Index to hiddenHex),
+        )
+        val sFeatures = Json.parseToJsonElement(sJson).jsonObject["features"]!!.jsonArray
+        assertEquals(1, sFeatures.size)
+        assertEquals("s1", sFeatures[0].jsonObject["properties"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+    }
 }

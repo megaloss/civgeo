@@ -42,10 +42,13 @@ import nl.yurick.civ.data.SocialHubResponse
 fun SocialHubSheet(
     hub: SocialHubResponse?,
     player: PlayerProfile?,
+    activeTrail: nl.yurick.civ.data.ExpeditionTrailDto?,
     isLoading: Boolean,
     error: String?,
     isBusy: Boolean,
     onRefresh: () -> Unit,
+    onStartTrail: () -> Unit,
+    onCancelTrail: () -> Unit,
     onClaimContract: (String) -> Unit,
     onContributeProject: (wood: Int, stone: Int, food: Int) -> Unit,
     onDismiss: () -> Unit,
@@ -94,7 +97,7 @@ fun SocialHubSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     when (tabIndex) {
-                        0 -> DailyTab(hub, isBusy, onClaimContract)
+                        0 -> DailyTab(hub, activeTrail, isBusy, onStartTrail, onCancelTrail, onClaimContract)
                         1 -> CoopProjectTab(hub, player, isBusy, onContributeProject)
                         2 -> ChronicleTab(hub)
                         else -> LeaderboardsTab(hub)
@@ -109,9 +112,39 @@ fun SocialHubSheet(
 @Composable
 private fun DailyTab(
     hub: SocialHubResponse,
+    activeTrail: nl.yurick.civ.data.ExpeditionTrailDto?,
     isBusy: Boolean,
+    onStartTrail: () -> Unit,
+    onCancelTrail: () -> Unit,
     onClaimContract: (String) -> Unit,
 ) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2F1)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("3-Beacon Expedition Trail", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (activeTrail != null) {
+                val mins = activeTrail.remainingMinutes()
+                Text(
+                    "Active: Beacon ${activeTrail.currentStep}/${activeTrail.waypoints.size} • ${mins}m left",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedButton(onClick = onCancelTrail, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel Trail")
+                }
+            } else {
+                Text(
+                    "Follow 3 glowing beacons across parks & streets within 60 min for +20c, +12 Sci, +10 F/W/S & +20 Era.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(onClick = onStartTrail, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Start 3-Beacon Trail (60m)")
+                }
+            }
+        }
+    }
     val s = hub.streak
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),

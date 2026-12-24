@@ -135,6 +135,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/wandering/{id}/claim", handleClaimWanderingSpawn(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/contracts/{id}/claim", handleClaimDailyContract(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/faction/project/contribute", handleContributeWeeklyProject(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/trails/start", handleStartTrail(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/trails/cancel", handleCancelTrail(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/storms/{id}/resolve", handleResolveStorm(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))
 				r.With(rateLimitPlayer(newTokenBucketLimiter(1.0/60.0, 2)), sessionLimit).Post("/account/location-recovery", handleRecoverLocation(deps.AuthService, deps.Logger))
 

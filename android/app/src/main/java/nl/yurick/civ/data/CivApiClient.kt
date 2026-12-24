@@ -257,6 +257,15 @@ class CivApiClient(
     ): ContributeProjectResponse =
         post(baseUrl, "/api/v1/faction/project/contribute", ContributeProjectRequest(wood, stone, food), token)
 
+    suspend fun startTrail(baseUrl: String, token: String): ExpeditionTrailDto =
+        postEmpty(baseUrl, "/api/v1/trails/start", token)
+
+    suspend fun cancelTrail(baseUrl: String, token: String): StatusResponse =
+        postEmpty(baseUrl, "/api/v1/trails/cancel", token)
+
+    suspend fun resolveStorm(baseUrl: String, token: String, stormId: String): ResolveStormResponse =
+        postEmpty(baseUrl, "/api/v1/storms/$stormId/resolve", token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,

@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.12.0",
+    "build": 17,
+    "date": "2026-12-25",
+    "title": "3-Beacon Expedition Trails & PvE Polder Storms",
+    "highlights": [
+      "Start a 60-minute 3-Beacon Expedition Trail from Town Hub -> Daily. Follow dashed teal routes to 3 glowing beacons for a Trail Chest (+20 Coins, +12 Science, +10 Food/Wood/Stone, +20 Era Score).",
+      "Periodic PvE Polder Storms strike active Watchtowers and Farms (purple halo on map). The first player to walk there and repair it earns +20 Coins, +15 Era Score, and +15 Stewardship equity."
+    ]
+  },
+  {
     "version": "0.11.0",
     "build": 16,
     "date": "2026-12-25",

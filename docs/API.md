@@ -402,7 +402,20 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+### Phase 3 — Expedition Trails & PvE Polder Storms *(Auth)*
+
+* **`POST /api/v1/trails/start`**: Starts a 60-minute sequential 3-beacon walking loop (`ExpeditionTrailDTO`) around the player's fresh verified location. Visiting each beacon within `k <= 1` auto-advances during `POST /api/v1/location`; finishing all 3 awards `+20 Coins, +12 Science, +10 F/W/S, +20 Era Score` (`'expedition_trail'`).
+* **`POST /api/v1/trails/cancel`**: Cancels the player's active trail.
+* **`POST /api/v1/storms/{id}/resolve`**: Clears an active PvE Polder Storm within `k <= 1` on an active-visible cell (`ResolveStormResponse`). Awards `+20 Coins, +15 Era Score`, and `+15` Stewardship equity (`granary_food_fed`).
+
+`BootstrapResponse` and `LocationResponse` also include `active_trail` and strict-fog-filtered `active_storms`.
+
+---
+
 ## Domain Events (`region_events`)
+* `TrailCompleted`
+* `PolderStormStarted`
+* `PolderStormResolved`
 * `WanderingClaimed`
 * `WeeklyProjectCompleted`
 * `HexFirstDiscovered`

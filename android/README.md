@@ -28,7 +28,7 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
   * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, wandering-event, lifecycle, Home, Relic, and Granary controls.
-  * `SocialHubSheet.kt` — 4-tab **Town Hub** bottom sheet (**Daily** streak & 3 contracts, **Co-op** weekly faction project + resource contributions, **Feed** Town Chronicle, **Ranks** 4-category faction leaderboards).
+  * `SocialHubSheet.kt` — 4-tab **Town Hub** bottom sheet (**Daily** 3-beacon trail starter, streak & 3 contracts, **Co-op** weekly faction project + resource contributions, **Feed** Town Chronicle, **Ranks** 4-category faction leaderboards).
 
 ## Protected Minish Cap map stack (bottom → top)
 

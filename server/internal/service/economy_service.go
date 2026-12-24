@@ -302,6 +302,9 @@ func (s *EconomyService) ProcessDueTicks(ctx context.Context, now time.Time) err
 	if err := EnsureWanderingSpawns(ctx, s.pool, now); err != nil {
 		return fmt.Errorf("ensure wandering spawns: %w", err)
 	}
+	if err := EnsurePolderStorms(ctx, s.pool, now); err != nil {
+		return fmt.Errorf("ensure polder storms: %w", err)
+	}
 	return nil
 }
 

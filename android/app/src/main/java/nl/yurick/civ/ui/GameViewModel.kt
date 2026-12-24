@@ -40,6 +40,7 @@ import nl.yurick.civ.location.ExplorationForegroundService
 sealed interface SelectedSheet {
     data class Finding(val finding: FindingDto) : SelectedSheet
     data class Wandering(val spawn: nl.yurick.civ.data.WanderingSpawnDto) : SelectedSheet
+    data class Storm(val storm: nl.yurick.civ.data.PolderStormDto) : SelectedSheet
     data class Structure(val structure: StructureDto) : SelectedSheet
     data class Hex(val hex: HexDto) : SelectedSheet
 }
@@ -57,6 +58,8 @@ data class GameUiState(
     val hexesById: Map<String, HexDto> = emptyMap(),
     val findingsById: Map<String, FindingDto> = emptyMap(),
     val wanderingSpawnsById: Map<String, nl.yurick.civ.data.WanderingSpawnDto> = emptyMap(),
+    val activeTrail: nl.yurick.civ.data.ExpeditionTrailDto? = null,
+    val activeStormsById: Map<String, nl.yurick.civ.data.PolderStormDto> = emptyMap(),
     val socialHub: nl.yurick.civ.data.SocialHubResponse? = null,
     val isSocialLoading: Boolean = false,
     val socialError: String? = null,
@@ -263,6 +266,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     val activeWandering = boot.wanderingSpawns
                         .filter { hexMap[it.h3Index]?.isActive == true }
                         .associateBy { it.id }
+                    val activeStorms = boot.activeStorms
+                        .filter { hexMap[it.h3Index]?.isActive == true }
+                        .associateBy { it.id }
                     val refreshedSheet = when (val sheet = prev.selectedSheet) {
                         is SelectedSheet.Structure ->
                             updatedStructs[sheet.structure.id]?.let { SelectedSheet.Structure(it) }
@@ -270,6 +276,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             activeFindings[sheet.finding.id]?.let { SelectedSheet.Finding(it) }
                         is SelectedSheet.Wandering ->
                             activeWandering[sheet.spawn.id]?.let { SelectedSheet.Wandering(it) }
+                        is SelectedSheet.Storm ->
+                            activeStorms[sheet.storm.id]?.let { SelectedSheet.Storm(it) }
                         is SelectedSheet.Hex -> hexMap[sheet.hex.h3Index]
                             ?.takeIf { it.isActive }
                             ?.let { SelectedSheet.Hex(it) }
@@ -284,6 +292,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         hexesById = hexMap,
                         findingsById = activeFindings,
                         wanderingSpawnsById = activeWandering,
+                        activeTrail = boot.activeTrail,
+                        activeStormsById = activeStorms,
                         claimedRareRelics = boot.claimedRareRelics.filter {
                             hexMap[it.h3Index]?.isActive == true
                         },
@@ -428,6 +438,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val activeWandering = res.wanderingSpawns
             .filter { mergedHexes[it.h3Index]?.isActive == true }
             .associateBy { it.id }
+        val activeStorms = res.activeStorms
+            .filter { mergedHexes[it.h3Index]?.isActive == true }
+            .associateBy { it.id }
         val refreshedSheet = when (val sheet = prev.selectedSheet) {
             is SelectedSheet.Hex -> mergedHexes[sheet.hex.h3Index]
                 ?.takeIf { it.isActive }
@@ -436,6 +449,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ?.let { SelectedSheet.Finding(it) }
             is SelectedSheet.Wandering -> activeWandering[sheet.spawn.id]
                 ?.let { SelectedSheet.Wandering(it) }
+            is SelectedSheet.Storm -> activeStorms[sheet.storm.id]
+                ?.let { SelectedSheet.Storm(it) }
             is SelectedSheet.Structure -> mergedStructures[sheet.structure.id]
                 ?.let { SelectedSheet.Structure(it) }
             null -> null
@@ -484,6 +499,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             wanderingSpawnsById = res.wanderingSpawns
                 .filter { mergedHexes[it.h3Index]?.isActive == true }
                 .associateBy { it.id },
+            activeTrail = res.activeTrail,
+            activeStormsById = activeStorms,
             structuresById = mergedStructures,
             territory = if (res.movementAccepted) res.territory else prev.territory,
             factionEconomy = res.factionEconomy ?: prev.factionEconomy,
@@ -1308,6 +1325,77 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshBootstrap()
             } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun selectStorm(stormId: String) {
+        _state.update { prev ->
+            val st = prev.activeStormsById[stormId] ?: return@update prev
+            if (prev.hexesById[st.h3Index]?.isActive != true) return@update prev
+            prev.copy(selectedSheet = SelectedSheet.Storm(st), previewBuildKind = null)
+        }
+    }
+
+    fun startTrail() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val trail = api.startTrail(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update {
+                    it.copy(
+                        isSyncing = false,
+                        activeTrail = trail,
+                        bannerMessage = "3-Beacon Trail started! Visit all 3 beacons within 60m.",
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelTrail() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                api.cancelTrail(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, activeTrail = null, bannerMessage = "Expedition trail cancelled.") }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun resolveStorm(stormId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.resolveStorm(url, token, stormId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        activeStormsById = prev.activeStormsById - stormId,
+                        selectedSheet = null,
+                        bannerMessage = "Cleared ${res.title}! (+${res.coinsGained}c, +${res.eraScoreGained} Era, +${res.stewardBonusFood} Steward equity)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
             }
         }

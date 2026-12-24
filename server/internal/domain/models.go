@@ -622,3 +622,43 @@ type SocialHubResponse struct {
 	Chronicle     []ChronicleEntryDTO    `json:"chronicle"`
 	Leaderboards  FactionLeaderboardsDTO `json:"leaderboards"`
 }
+
+// TrailWaypointDTO represents one beacon along a 3-beacon Expedition Trail.
+type TrailWaypointDTO struct {
+	Step      int        `json:"step"`
+	H3Index   string     `json:"h3_index"`
+	Label     string     `json:"label"`
+	Lat       float64    `json:"lat"`
+	Lon       float64    `json:"lon"`
+	VisitedAt *time.Time `json:"visited_at,omitempty"`
+}
+
+// ExpeditionTrailDTO describes a player's active 3-beacon walking loop.
+type ExpeditionTrailDTO struct {
+	ID            string             `json:"id"`
+	Status        string             `json:"status"`
+	Waypoints     []TrailWaypointDTO `json:"waypoints"`
+	CurrentStep   int                `json:"current_step"`
+	StartedAt     time.Time          `json:"started_at"`
+	ExpiresAt     time.Time          `json:"expires_at"`
+	CompletedAt   *time.Time         `json:"completed_at,omitempty"`
+	RewardCoins   int                `json:"reward_coins"`
+	RewardScience int                `json:"reward_science"`
+	RewardEra     int                `json:"reward_era"`
+}
+
+// PolderStormDTO represents an active PvE storm event on an active faction Watchtower or Farm.
+type PolderStormDTO struct {
+	ID               string    `json:"id"`
+	StructureID      string    `json:"structure_id"`
+	H3Index          string    `json:"h3_index"`
+	Title            string    `json:"title"`
+	Status           string    `json:"status"`
+	RewardCoins      int       `json:"reward_coins"`
+	RewardEra        int       `json:"reward_era"`
+	StewardBonusFood int       `json:"steward_bonus_food"`
+	Lat              float64   `json:"lat"`
+	Lon              float64   `json:"lon"`
+	StartedAt        time.Time `json:"started_at"`
+	ExpiresAt        time.Time `json:"expires_at"`
+}

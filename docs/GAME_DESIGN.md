@@ -309,6 +309,10 @@ To keep familiar neighborhoods fresh between major expansions (tuned for ~10 co-
 * **Weekly Faction Projects (`faction_weekly_projects`)**: One shared 7-day co-op goal per ISO week (`200 Wood, 120 Stone, 150 Food, 10,000 m walked`). Walking contributes automatically; players with a Home Hut can deposit resources directly (`POST /api/v1/faction/project/contribute`). Completion unlocks a **7-day `+25%` Faction Harvest Buff** and pays **`+25 Coins, +30 Era Score`** to every contributor once.
 * **Town Chronicle & Faction Leaderboards (`GET /api/v1/social/hub`)**: A 4-tab Hub drawer (**Daily**, **Co-op**, **Chronicle**, **Ranks**) surfacing a readable, strict-fog-safe live event feed and 4 friendly rankings (*Era Score*, *Walked km*, *Relics Collected*, *Structures Stewards*).
 
+### Active Route Play & World Tension (Phase 3 — Iteration 9)
+* **3-Beacon Expedition Trails (`expedition_trails`)**: Opt-in sequential walking loop started from the **Town Hub** (`POST /api/v1/trails/start`). The server picks 3 non-water hexes around the player's verified position (preferring parks/forests, `k` in `4–8` with fallback `2–10`) forming a ~1.5–2.5 km loop with a **60-minute TTL**. Walking within `k <= 1` of the active beacon auto-advances to the next; finishing all 3 awards a **Trail Chest** (`+20 Coins, +12 Science, +10 Food, +10 Wood, +10 Stone, +20 Era Score`).
+* **PvE Polder Storms (`polder_storms`)**: Every **72 hours** per faction (when no active storm exists), a Polder Storm strikes a random active `watchtower` or `farm` (**24-hour TTL**). Visible strictly on active cells. The first player to walk within **`k <= 1`** and clear it (`POST /api/v1/storms/{id}/resolve`) earns **`+20 Coins, +15 Era Score`**, and **`+15` Stewardship equity** (`granary_food_fed`).
+
 ---
 
 ## 10. Map Visual Language (Android UI)
