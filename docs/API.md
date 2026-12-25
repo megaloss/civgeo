@@ -412,7 +412,17 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+### Civilization Tech Tree *(Auth)*
+
+* **`GET /api/v1/tech`**: Returns `TechTreeDTO` (`current_era`, `current_era_name`, `golden_age_expires_at`, `future_tech_rank`, `unlocked_count`, `total_unique_count`, and all 23 `TechNodeDTO` entries across Eras I–VII with `era_met`, `prereqs_met`, `affordable`, `can_research`, and `unlocked` flags).
+* **`POST /api/v1/tech/{id}/research`**: Unlocks a technology (or activates repeatable `golden_age` / `future_tech`) inside a locked transaction. Validates Era (`403 era_required`), prereqs (`403 prereq_required`), non-repeatable uniqueness (`409 already_researched`), and Science/Coin/Food balance (`400 insufficient_resources`). Logs coin spends as `'tech_research'`, grants `+15 Era` (`+50` for `future_tech`), evaluates extended Era rewards (`I–VII`), emits `TechResearched`, and returns updated `tree` + `player`.
+
+`PlayerProfile` also includes `unlocked_techs`, `golden_age_expires_at`, and `future_tech_rank`. Placing new `farm`, `outpost`, `market`, or `monument` blueprints enforces `403 tech_required` if the builder lacks the unlocking tech (existing structures stay active; co-op contributing stays open).
+
+---
+
 ## Domain Events (`region_events`)
+* `TechResearched`
 * `TrailCompleted`
 * `PolderStormStarted`
 * `PolderStormResolved`

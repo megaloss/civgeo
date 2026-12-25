@@ -52,6 +52,10 @@ data class EraProgressDto(
         val reward = when (nextEra) {
             2 -> "+10 Science, +10 Wood, +10 Stone"
             3 -> "+25 Science, +20 Food, +20 Wood, +20 Stone"
+            4 -> "+50 Science, +30 Coins"
+            5 -> "+100 Science, +50 Coins"
+            6 -> "+150 Science, +80 Coins"
+            7 -> "+250 Science, +120 Coins"
             else -> return null
         }
         return if (hasClaimedReward(nextEra)) {
@@ -64,36 +68,41 @@ data class EraProgressDto(
     companion object {
         fun fromScore(score: Int): EraProgressDto {
             val safeScore = score.coerceAtLeast(0)
-            return when {
-                safeScore >= 300 -> EraProgressDto(
-                    era = 3,
-                    name = "Founder",
+            data class Band(val era: Int, val name: String, val threshold: Int)
+            val bands = listOf(
+                Band(1, "Settler", 0),
+                Band(2, "Pioneer", 100),
+                Band(3, "Founder", 300),
+                Band(4, "Governor", 1000),
+                Band(5, "Sovereign", 2500),
+                Band(6, "Luminary", 5000),
+                Band(7, "Eternal", 10000),
+            )
+            val idx = bands.indexOfLast { safeScore >= it.threshold }.coerceAtLeast(0)
+            val cur = bands[idx]
+            if (idx == bands.lastIndex) {
+                return EraProgressDto(
+                    era = cur.era,
+                    name = cur.name,
                     eraScore = safeScore,
-                    eraStartScore = 300,
+                    eraStartScore = cur.threshold,
                     progressPercent = 100.0,
                 )
-                safeScore >= 100 -> EraProgressDto(
-                    era = 2,
-                    name = "Pioneer",
-                    eraScore = safeScore,
-                    nextEra = 3,
-                    nextEraName = "Founder",
-                    nextThreshold = 300,
-                    scoreToNext = 300 - safeScore,
-                    eraStartScore = 100,
-                    eraEndScore = 300,
-                    progressPercent = (safeScore - 100) * 100.0 / 200.0,
-                )
-                else -> EraProgressDto(
-                    eraScore = safeScore,
-                    nextEra = 2,
-                    nextEraName = "Pioneer",
-                    nextThreshold = 100,
-                    scoreToNext = 100 - safeScore,
-                    eraEndScore = 100,
-                    progressPercent = safeScore.toDouble(),
-                )
             }
+            val next = bands[idx + 1]
+            val span = next.threshold - cur.threshold
+            return EraProgressDto(
+                era = cur.era,
+                name = cur.name,
+                eraScore = safeScore,
+                nextEra = next.era,
+                nextEraName = next.name,
+                nextThreshold = next.threshold,
+                scoreToNext = next.threshold - safeScore,
+                eraStartScore = cur.threshold,
+                eraEndScore = next.threshold,
+                progressPercent = if (span > 0) (safeScore - cur.threshold) * 100.0 / span else 0.0,
+            )
         }
     }
 }
@@ -114,6 +123,9 @@ data class PlayerProfile(
     @SerialName("home_structure_id") val homeStructureId: String? = null,
     @SerialName("home_level") val homeLevel: Int = 0,
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
+    @SerialName("unlocked_techs") val unlockedTechs: List<String> = emptyList(),
+    @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
+    @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     @SerialName("last_h3") val lastH3: String? = null,
     @SerialName("last_lat") val lastLat: Double? = null,
     @SerialName("last_lon") val lastLon: Double? = null,
@@ -948,5 +960,48 @@ data class ResolveStormResponse(
     @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     @SerialName("steward_bonus_food") val stewardBonusFood: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class TechNodeDto(
+    val id: String,
+    val era: Int,
+    @SerialName("era_name") val eraName: String,
+    val title: String,
+    val subtitle: String = "",
+    val description: String = "",
+    @SerialName("sprite_key") val spriteKey: String = "hud_tech",
+    @SerialName("science_cost") val scienceCost: Int = 0,
+    @SerialName("coin_cost") val coinCost: Int = 0,
+    @SerialName("food_cost") val foodCost: Int = 0,
+    val prereqs: List<String> = emptyList(),
+    @SerialName("unlocks_structure") val unlocksStructure: String = "",
+    val repeatable: Boolean = false,
+    val unlocked: Boolean = false,
+    @SerialName("era_met") val eraMet: Boolean = false,
+    @SerialName("prereqs_met") val prereqsMet: Boolean = false,
+    val affordable: Boolean = false,
+    @SerialName("can_research") val canResearch: Boolean = false,
+)
+
+@Serializable
+data class TechTreeDto(
+    @SerialName("current_era") val currentEra: Int = 1,
+    @SerialName("current_era_name") val currentEraName: String = "Settler",
+    @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
+    @SerialName("future_tech_rank") val futureTechRank: Int = 0,
+    @SerialName("unlocked_count") val unlockedCount: Int = 0,
+    @SerialName("total_unique_count") val totalUniqueCount: Int = 0,
+    val techs: List<TechNodeDto> = emptyList(),
+)
+
+@Serializable
+data class ResearchTechResponse(
+    @SerialName("tech_id") val techId: String,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
+    @SerialName("future_tech_rank") val futureTechRank: Int = 0,
+    val tree: TechTreeDto,
     val player: PlayerProfile,
 )

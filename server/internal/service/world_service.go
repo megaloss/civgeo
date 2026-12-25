@@ -237,7 +237,11 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
-	shroudHours := 72 + buffs.ShroudMemoryHours
+	techBonuses, err := loadPlayerTechBonuses(ctx, s.pool, playerID, now)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	shroudHours := 72 + buffs.ShroudMemoryHours + techBonuses.ShroudExtraHours
 
 	hexRows, err := s.pool.Query(ctx, `
 		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
@@ -412,6 +416,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM player_relic_slots WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete player relic slots: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM player_techs WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete player techs: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE seller_id = $1 AND status = 'active'`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("cancel market listings on reset: %w", err)
@@ -683,6 +690,8 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		    pending_era_frac = 0,
 		    home_structure_id = NULL,
 		    beacon_buff_expires_at = NULL,
+		    golden_age_expires_at = NULL,
+		    future_tech_rank = 0,
 		    last_h3 = NULL,
 		    last_lat = NULL,
 		    last_lon = NULL,
@@ -860,12 +869,16 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
+	techBonuses, err := loadPlayerTechBonuses(ctx, tx, playerID, now)
+	if err != nil {
+		return LocationResponse{}, err
+	}
 
 	// A report that earns no walking/cycling credit is not accepted gameplay
 	// movement. Require revalidation without revealing tiles or verifying location.
 	// This covers driving, coarse fixes, and jumps beyond the per-report cap.
 	if movement.accepted {
-		credited := CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus)
+		credited := CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus+techBonuses.CyclingCapBonus)
 		if credited <= 0 {
 			movement.accepted = false
 			movement.rebaseline = true
@@ -873,7 +886,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		}
 	}
 
-	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius+buffs.FogRadiusBonus)
+	visibleCells, err := geo.GridDisk(currentH3, s.cfg.VisionRadius+buffs.FogRadiusBonus+techBonuses.FogRadiusBonus)
 	if err != nil {
 		return LocationResponse{}, fmt.Errorf("grid disk: %w", err)
 	}
@@ -964,7 +977,10 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 
 	var distanceGained float64
 	if movement.accepted {
-		distanceGained = CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus)
+		distanceGained = CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus+techBonuses.CyclingCapBonus)
+		if distanceGained > 0 && techBonuses.DistanceCreditPct > 0 {
+			distanceGained *= 1.0 + float64(techBonuses.DistanceCreditPct)/100.0
+		}
 		if distanceGained > 0 && ownHomeLevel >= 2 && ownHomeH3 != "" {
 			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= HomeStrideRangeHex {
 				distanceGained *= 1.25
@@ -992,6 +1008,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			msReward = ApplyPercentBonus(msReward, streakPct)
 		}
 		msEra = ApplyBeaconEraBonus(msEra, beaconActive)
+		if techBonuses.GoldenAgeActive && msEra > 0 {
+			msEra = applyPctBonus(msEra, 30)
+		}
 		if new2km > m2kmCount {
 			econCfg, cfgErr := LoadEconomyConfig(ctx, tx)
 			if cfgErr != nil {
@@ -1166,7 +1185,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
-	authorizedCells, err := loadVisibleWorldCells(ctx, s.pool, playerID, allFactionStructs, terrRes.ConnectedIDs, 72+buffs.ShroudMemoryHours)
+	authorizedCells, err := loadVisibleWorldCells(ctx, s.pool, playerID, allFactionStructs, terrRes.ConnectedIDs, 72+buffs.ShroudMemoryHours+techBonuses.ShroudExtraHours)
 	if err != nil {
 		return LocationResponse{}, err
 	}
@@ -1492,6 +1511,20 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if hasBuff, bErr := hasActiveWeeklyHarvestBuff(ctx, tx, factionID, time.Now().UTC()); bErr == nil && hasBuff {
 		yields = ApplyPercentBonus(yields, 25)
 		outcomeMessage += " (+25% Faction Buff!)"
+	}
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, time.Now().UTC()); tbErr == nil {
+		boosted := ApplyTechHarvestBonus(yields, tb)
+		if boosted != yields {
+			yields = boosted
+			if tb.GoldenAgeActive {
+				outcomeMessage += " (+Golden Age!)"
+			} else {
+				outcomeMessage += " (+Tech Bonus!)"
+			}
+		}
+		if tb.GoldenAgeActive {
+			eraBonus = applyPctBonus(eraBonus, 30)
+		}
 	}
 
 	var harvestedAt time.Time

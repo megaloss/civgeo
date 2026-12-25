@@ -750,7 +750,11 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 		return BuyListingResponse{}, newAppError(http.StatusBadRequest, "insufficient_coins", "not enough Coins to buy this listing")
 	}
 
-	tax := ComputeMarketTax(listing.PriceCoins, econCfg.MarketTaxPct)
+	taxPct := econCfg.MarketTaxPct
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, listing.SellerID, time.Now().UTC()); tbErr == nil && tb.MarketTaxPctOverride > taxPct {
+		taxPct = tb.MarketTaxPctOverride
+	}
+	tax := ComputeMarketTax(listing.PriceCoins, taxPct)
 	sellerPaid := listing.PriceCoins - tax
 	buyerCoins, ok := checkedCoinBalance(buyer.coins, -listing.PriceCoins)
 	if !ok {
@@ -988,6 +992,9 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
+	if tb, tbErr := loadPlayerTechBonuses(ctx, s.pool, playerID, time.Now().UTC()); tbErr == nil {
+		econCfg.NPCDailyTillCap += tb.NPCTillCapBonus
+	}
 	if initialCoins >= 0 && !initialRes.HasNegative() && initialMinted >= 0 &&
 		econCfg.NPCSellRate > 0 && econCfg.NPCDailyTillCap >= 0 &&
 		initialMinted <= econCfg.NPCDailyTillCap {
@@ -1021,6 +1028,9 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	econCfg, err = LoadEconomyConfig(ctx, tx)
 	if err != nil {
 		return NPCTradeResponse{}, err
+	}
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, time.Now().UTC()); tbErr == nil {
+		econCfg.NPCDailyTillCap += tb.NPCTillCapBonus
 	}
 	if econCfg.NPCSellRate <= 0 || econCfg.NPCDailyTillCap < 0 {
 		return NPCTradeResponse{}, fmt.Errorf("invalid NPC sell economy config")

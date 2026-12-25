@@ -102,6 +102,7 @@ fun ActionSheetHost(
     onCollectMarketTax: (structureId: String) -> Unit,
     onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
     onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
+    onOpenTechTree: () -> Unit = {},
 ) {
     if (sheet == null) return
 
@@ -213,6 +214,7 @@ fun ActionSheetHost(
                     onPlaceHome = { onPlaceHome(sheet.hex.h3Index) },
                     onBuild = { kind -> onCreateStructure(sheet.hex.h3Index, kind) },
                     onOpenStructure = onSelectStructure,
+                    onOpenTechTree = onOpenTechTree,
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -296,6 +298,7 @@ private fun StructureSheetContent(
     onCollectMarketTax: (structureId: String) -> Unit,
     onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
     onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
+    onOpenTechTree: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
@@ -1026,6 +1029,7 @@ private fun HexSheetContent(
     onPlaceHome: () -> Unit,
     onBuild: (String) -> Unit,
     onOpenStructure: (String) -> Unit,
+    onOpenTechTree: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     if (!hex.isActive) {
@@ -1238,6 +1242,18 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
         )
+        val requiredTechForKind: (String) -> Pair<String, String>? = { kind ->
+            when (kind) {
+                "farm" -> "agriculture" to "Agriculture"
+                "outpost" -> "masonry" to "Masonry"
+                "market" -> "currency_guilds" to "Currency & Guilds"
+                "monument" -> "grand_architecture" to "Grand Architecture"
+                else -> null
+            }
+        }
+        val unlockedTechs = player?.unlockedTechs?.toSet().orEmpty()
+        val selectedTechReq = requiredTechForKind(selectedKind)
+        val selectedTechLocked = selectedTechReq != null && selectedTechReq.first !in unlockedTechs
         val rows = listOf(
             listOf("watchtower", "outpost"),
             listOf("monument", "farm"),
@@ -1250,6 +1266,8 @@ private fun HexSheetContent(
             ) {
                 for (kind in rowKinds) {
                     val spec = StructureBlueprints.specs.getValue(kind)
+                    val techReq = requiredTechForKind(kind)
+                    val techLocked = techReq != null && techReq.first !in unlockedTechs
                     val cardEnabled = kind != "farm" || isFarmland
                     val selected = spec.kind == selectedKind && cardEnabled
                     val marketOk = kind != "market" || (hex.marketCommercialOk && !hex.marketSpacingBlocked)
@@ -1264,6 +1282,7 @@ private fun HexSheetContent(
                         colors = CardDefaults.cardColors(
                             containerColor = when {
                                 !cardEnabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                techLocked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                                 selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                 else -> MaterialTheme.colorScheme.surface
                             },
@@ -1291,13 +1310,14 @@ private fun HexSheetContent(
                             Text(
                                 text = when {
                                     !cardEnabled -> "Farmland only"
+                                    techLocked -> "Tech: ${techReq!!.second}"
                                     kind == "market" && hex.marketSpacingBlocked -> "Too close (<4 hexes)"
                                     kind == "market" && !hex.marketCommercialOk -> "Near shop (k<=2)"
                                     kind == "market" -> "Charter (instant)"
                                     else -> "Radius ${spec.buildRadius}"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (!cardEnabled || !marketOk) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                color = if (!cardEnabled || !marketOk || techLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -1312,26 +1332,35 @@ private fun HexSheetContent(
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Button(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onBuild(selectedKind)
-            },
-            enabled = !isBusy && isInRange &&
-                (selectedKind != "farm" || isFarmland) &&
-                marketBlockedReason == null &&
-                canAffordMarket,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                when {
-                    !isInRange -> "Move closer to build"
-                    isMarketSelected && marketBlockedReason != null -> "Cannot charter Market here"
-                    isMarketSelected && !canAffordMarket -> "Need ${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins"
-                    isMarketSelected -> "Charter Market (${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins)"
-                    else -> "Start ${selectedSpec.label} (Radius ${selectedSpec.buildRadius})"
+        if (selectedTechLocked) {
+            Button(
+                onClick = onOpenTechTree,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Open Tech Tree — Research ${selectedTechReq!!.second}")
+            }
+        } else {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onBuild(selectedKind)
                 },
-            )
+                enabled = !isBusy && isInRange &&
+                    (selectedKind != "farm" || isFarmland) &&
+                    marketBlockedReason == null &&
+                    canAffordMarket,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    when {
+                        !isInRange -> "Move closer to build"
+                        isMarketSelected && marketBlockedReason != null -> "Cannot charter Market here"
+                        isMarketSelected && !canAffordMarket -> "Need ${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins"
+                        isMarketSelected -> "Charter Market (${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins)"
+                        else -> "Start ${selectedSpec.label} (Radius ${selectedSpec.buildRadius})"
+                    },
+                )
+            }
         }
     }
 }

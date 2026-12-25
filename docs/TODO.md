@@ -2,11 +2,14 @@
 
 ## Open Items
 
-*(No open items queued.)*
+* [ ] **Iteration 11 — Structure Upgrades & New Lines**: Multi-level `POST /api/v1/structures/{id}/upgrade` flow + `Workshop` (Lumber Mill → Factory), `Academy` (Village School → University), and `Harbor` (Canal Dock → Pumping Station) using the newly generated fairy-tale sprites.
+* [ ] **Iteration 12 — Market Revival & Endgame Sinks**: P2P `ancient_ruin` Relic listings, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
 
 ---
 
 ## Recently Completed
+
+* [x] **Iteration 10 — Civilization Tech Tree (Eras I–VII), Extended Era Ladder, Structure Gating, Fairy-Tale Sprites & Quick FABs (`v0.13.0` / Build 18)** (`019_tech_tree_and_extended_eras.sql`, `tech.go`, `tech_test.go`, `era.go`, `handlers_tech.go`, `TechTreeSheet.kt`, `WorldMapScreen.kt`, `ActionSheets.kt`, `generate_sprite_catalog.py`): Added 23-tech tree across 7 Eras (Settler → Eternal, `0/100/300/1000/2500/5000/10000`) with Science/Coin/Food costs, repeatable `Golden Age` & `Future Tech` endgame sinks, new-structure gating (`farm`/`outpost`/`market`/`monument`; existing buildings grandfathered, co-op contributions open), reset cleanup, 7 warm fairy-tale Minish Cap sprites (`hud_hub`, `hud_tech`, `struct_farm_lv2`, `struct_workshop_lv1`, `struct_academy_lv1`, `struct_harbor_lv1`, `struct_monument_lv2`), and prominent right-side Town Hub & Tech Tree FABs with notification badge dots.
 
 * [x] **Clipped active-vision territory highlight (`territory.boundary_geojson` & `in_territory`)** (`territory.go`, `world_service.go`, `strict_fog_integration_test.go`): Added `clipVisibleTerritoryBoundary` to intersect connected visible structures' build discs with active-visible hexes and build `BoundaryGeoJSON` strictly from those active hexes (zero fogged/shrouded cells included or crossed), restoring the warm-gold action area highlight and border on Android without an APK rebuild.
 * [x] **Home Hut orphan status & stationary Home verification fixes** (`visibility.go`, `world_service.go`, `strict_fog_integration_test.go`, `security_freshness_integration_test.go`): Preserved true `connected` state on visible structures when Home Hut is in active vision while keeping `territory.zones`/`boundary_geojson` fail-closed when outer `build_radius` hexes extend into fog (hiding connectivity when Home itself is fogged). Added reward-free stationary GPS confirmation (`accuracy <= 50m`, `< 15m`) refreshing `verified_location_at` on verified anchors and promoting unverified baselines strictly within `k <= 1` of the player's own active Home Hut — including single-fix app reopen after a `> 30s` gap (onboarding without a Home Hut still requires real `>= 15m` walking).

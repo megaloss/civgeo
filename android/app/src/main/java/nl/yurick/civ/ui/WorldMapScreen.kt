@@ -20,6 +20,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -430,6 +431,7 @@ fun WorldMapScreen(
 
     var showRelicVault by rememberSaveable { mutableStateOf(false) }
     var showSocialHub by rememberSaveable { mutableStateOf(false) }
+    var showTechTree by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -535,10 +537,6 @@ fun WorldMapScreen(
                 onRefresh = viewModel::refreshBootstrap,
                 onOpenSettings = viewModel::openSettings,
                 onOpenRelicVault = { showRelicVault = true },
-                onOpenSocialHub = {
-                    showSocialHub = true
-                    viewModel.loadSocialHub()
-                },
                 onBuildHome = {
                     val h3 = state.currentH3
                     if (!h3.isNullOrBlank()) {
@@ -561,6 +559,62 @@ fun WorldMapScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.End,
         ) {
+            val hubHasBadge = (state.socialHub?.contracts?.any { it.progress >= it.target && !it.claimed } == true) ||
+                state.activeStormsById.isNotEmpty()
+            val techHasBadge = state.techTree?.techs?.any { it.canResearch } == true
+
+            Box {
+                SmallFloatingActionButton(
+                    onClick = {
+                        showTechTree = true
+                        viewModel.loadTechTree()
+                    },
+                    containerColor = Color(0xFFFFF8E6),
+                    contentColor = Color(0xFF3E2A1A),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.hud_tech),
+                        contentDescription = "Tech Tree & Eras",
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                if (techHasBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 2.dp, end = 2.dp)
+                            .size(11.dp)
+                            .background(Color(0xFF2E7D32), androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
+            }
+
+            Box {
+                SmallFloatingActionButton(
+                    onClick = {
+                        showSocialHub = true
+                        viewModel.loadSocialHub()
+                    },
+                    containerColor = Color(0xFFFFE8C8),
+                    contentColor = Color(0xFF4A2E14),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.hud_hub),
+                        contentDescription = "Town Hub & Daily Trails",
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                if (hubHasBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 2.dp, end = 2.dp)
+                            .size(11.dp)
+                            .background(Color(0xFFD32F2F), androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
+            }
+
             SmallFloatingActionButton(
                 onClick = {
                     val map = mapRef
@@ -764,7 +818,25 @@ fun WorldMapScreen(
             onCollectMarketTax = viewModel::collectMarketTax,
             onNpcSell = viewModel::npcSell,
             onNpcBuy = viewModel::npcBuy,
+            onOpenTechTree = {
+                viewModel.dismissSheet()
+                showTechTree = true
+                viewModel.loadTechTree()
+            },
         )
+
+        if (showTechTree) {
+            TechTreeSheet(
+                tree = state.techTree,
+                player = state.player,
+                isLoading = state.isTechLoading,
+                error = state.techError,
+                isBusy = state.isSyncing,
+                onRefresh = viewModel::loadTechTree,
+                onResearch = viewModel::researchTech,
+                onDismiss = { showTechTree = false },
+            )
+        }
 
         if (showRelicVault) {
             RelicVaultSheet(
@@ -919,7 +991,6 @@ private fun HudCard(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRelicVault: () -> Unit,
-    onOpenSocialHub: () -> Unit,
     onBuildHome: () -> Unit,
 ) {
     val player = state.player
@@ -1091,19 +1162,6 @@ private fun HudCard(
                                     amount = state.collectedRelics.size,
                                 )
                             }
-                        }
-                        Surface(
-                            onClick = onOpenSocialHub,
-                            color = Color(0xFFFFE0B2),
-                            shape = MaterialTheme.shapes.small,
-                        ) {
-                            Text(
-                                text = if ((player.streakDays) > 0) "Hub • ${player.streakDays}d" else "Hub",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4A2E14),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
                         }
                     }
                 }

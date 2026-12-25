@@ -132,6 +132,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/home/upgrade", handleUpgradeHome(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/home/relics/slot", handleSlotRelic(deps.StructureService, deps.Logger))
 				r.With(readLimit, sessionLimit).Get("/social/hub", handleSocialHub(deps.WorldService, deps.Logger))
+				r.With(readLimit, sessionLimit).Get("/tech", handleGetTechTree(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/tech/{id}/research", handleResearchTech(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/wandering/{id}/claim", handleClaimWanderingSpawn(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/contracts/{id}/claim", handleClaimDailyContract(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/faction/project/contribute", handleContributeWeeklyProject(deps.WorldService, deps.Logger))

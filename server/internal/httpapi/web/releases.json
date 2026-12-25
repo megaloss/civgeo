@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.13.0",
+    "build": 18,
+    "date": "2026-12-25",
+    "title": "Civilization Tech Tree (Eras I–VII), Fairy-Tale Sprites & Quick FABs",
+    "highlights": [
+      "Added a 23-node Civilization Tech Tree across 7 Eras (Settler → Pioneer → Founder → Governor → Sovereign → Luminary → Eternal) with Science, Coin, and Food unlocks, plus repeatable Golden Age (+30% for 48h) and Future Tech endgame sinks.",
+      "New players begin with Home Hut and Watchtower unlocked; Polder Farms, Outposts, Markets, and Monuments unlock through Agriculture, Masonry, Currency & Guilds, and Grand Architecture (all existing structures remain active, and teammates can still co-op fund any blueprint).",
+      "Moved Town Hub out of the top HUD into a cozy right-side map FAB with a notification badge dot, added a matching Tech Tree FAB, and crafted 7 new warm fairy-tale Minish Cap sprites (Town Hub lantern, Tech scroll, Windmill Estate, Timber Lumber Mill, Village School & Chapel, Canal Pier & Dock, Civic Hall / Cathedral)."
+    ]
+  },
+  {
     "version": "0.12.0",
     "build": 17,
     "date": "2026-12-25",

@@ -86,6 +86,10 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 	if dist > s.cfg.InteractionRadius {
 		return domain.StructureDTO{}, newAppError(http.StatusForbidden, "too_far", "move closer to place a structure on this hex")
 	}
+	if err := checkStructureTechUnlocked(ctx, s.pool, playerID, kind); err != nil {
+		return domain.StructureDTO{}, err
+	}
+
 	buildRadius := s.cfg.BuildRadiusFor(kind)
 
 	tx, err := s.pool.Begin(ctx)
@@ -842,7 +846,19 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	}
 
 	now := time.Now().UTC()
+	tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, now)
+	if tbErr != nil {
+		return HarvestFarmResponse{}, tbErr
+	}
 	eff := EffectiveFarmFood(rawStoredFood, st.LastProducedAt, now)
+	if (tb.FarmCapOverride > 0 || tb.FarmRateMultiplier > 1.0) && st.LastProducedAt != nil {
+		elapsedHrs := math.Max(0, now.Sub(*st.LastProducedAt).Hours())
+		farmCap := float64(FarmFoodCap)
+		if tb.FarmCapOverride > 0 {
+			farmCap = float64(tb.FarmCapOverride)
+		}
+		eff = math.Min(farmCap, rawStoredFood+elapsedHrs*FarmFoodPerHour*tb.FarmRateMultiplier)
+	}
 	baseHarvested := int(math.Floor(eff))
 	if baseHarvested < 1 {
 		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "silo_empty", "farm silo has less than 1 Food ready to harvest")
@@ -856,7 +872,15 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	harvested := baseHarvested
 	stewardBonus := false
 	if stewardCovered {
-		harvested, stewardBonus = ApplyStewardFoodBonus(baseHarvested)
+		if tb.StewardHarvestPct > 20 {
+			harvested = applyPctBonus(baseHarvested, tb.StewardHarvestPct)
+			stewardBonus = harvested > baseHarvested
+		} else {
+			harvested, stewardBonus = ApplyStewardFoodBonus(baseHarvested)
+		}
+	}
+	if tb.GoldenAgeActive {
+		harvested = applyPctBonus(harvested, 30)
 	}
 	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
 	if err != nil {

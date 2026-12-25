@@ -43,11 +43,13 @@ type querier interface {
 
 func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.PlayerProfile, error) {
 	var p domain.PlayerProfile
-	var resRaw, claimedRaw []byte
+	var resRaw, claimedRaw, techsRaw []byte
 	err := q.QueryRow(ctx, `
 		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.coins, p.era_score,
 		       COALESCE((SELECT jsonb_agg(r.era ORDER BY r.era) FROM player_era_rewards r WHERE r.player_id = p.id), '[]'::jsonb),
-		       p.walked_meters, p.streak_days, p.home_structure_id::text, COALESCE(h.level, 0), p.beacon_buff_expires_at,
+		       COALESCE((SELECT jsonb_agg(t.tech_id ORDER BY t.tech_id) FROM player_techs t WHERE t.player_id = p.id), '[]'::jsonb),
+		       p.walked_meters, p.streak_days, p.home_structure_id::text, COALESCE(h.level, 0),
+		       p.beacon_buff_expires_at, p.golden_age_expires_at, p.future_tech_rank,
 		       CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_h3 ELSE NULL END,
 		   CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_lat ELSE NULL END,
 		   CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_lon ELSE NULL END
@@ -56,8 +58,9 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 		LEFT JOIN structures h ON h.id = p.home_structure_id
 		WHERE p.id = $1
 	`, playerID).Scan(
-		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore, &claimedRaw,
-		&p.WalkedMeters, &p.StreakDays, &p.HomeStructureID, &p.HomeLevel, &p.BeaconBuffExpiresAt,
+		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore, &claimedRaw, &techsRaw,
+		&p.WalkedMeters, &p.StreakDays, &p.HomeStructureID, &p.HomeLevel,
+		&p.BeaconBuffExpiresAt, &p.GoldenAgeExpiresAt, &p.FutureTechRank,
 		&p.LastH3, &p.LastLat, &p.LastLon,
 	)
 	if err != nil {
@@ -73,6 +76,9 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	p.EraProgress = BuildEraProgress(p.EraScore)
 	if err := json.Unmarshal(claimedRaw, &p.EraProgress.ClaimedRewardEras); err != nil {
 		return p, fmt.Errorf("decode claimed era rewards: %w", err)
+	}
+	if err := json.Unmarshal(techsRaw, &p.UnlockedTechs); err != nil {
+		return p, fmt.Errorf("decode unlocked techs: %w", err)
 	}
 	return p, nil
 }

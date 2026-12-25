@@ -63,6 +63,9 @@ data class GameUiState(
     val socialHub: nl.yurick.civ.data.SocialHubResponse? = null,
     val isSocialLoading: Boolean = false,
     val socialError: String? = null,
+    val techTree: nl.yurick.civ.data.TechTreeDto? = null,
+    val isTechLoading: Boolean = false,
+    val techError: String? = null,
     val structuresById: Map<String, StructureDto> = emptyMap(),
     val territory: TerritoryDto = TerritoryDto(),
     val factionEconomy: FactionEconomyDto? = null,
@@ -1528,6 +1531,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 marketError = null,
                 isMarketLoading = false,
             )
+        }
+    }
+
+    fun loadTechTree() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isTechLoading = true, techError = null) }
+            try {
+                val tree = api.fetchTechTree(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(techTree = tree, isTechLoading = false, techError = null) }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isTechLoading = false, techError = formatError(err)) }
+            }
+        }
+    }
+
+    fun researchTech(techId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.researchTech(url, token, techId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val title = res.tree.techs.firstOrNull { it.id == techId }?.title ?: techId
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        techTree = res.tree,
+                        bannerMessage = "Researched $title! (+${res.eraScoreGained} Era)",
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
         }
     }
 

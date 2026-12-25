@@ -282,15 +282,55 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + Minish tiles | **`+50`** |
 
 ### Era Goals & One-Time Rewards
-Era Score remains cumulative and all existing score sources are unchanged. Current era and next-goal progress are derived from score on the server and shown in the existing collapsible HUD using `hud_era`:
+Era Score remains cumulative and all existing score sources are unchanged. Current era and next-goal progress are derived from score on the server across **7 Civilization Eras** and shown in the collapsible HUD using `hud_era`:
 
 | Era | Era Score | One-time account reward |
 | :--- | :--- | :--- |
 | **I — Settler** | `0–99` | Existing starting kit |
 | **II — Pioneer** | `100–299` | `+10 Science, +10 Wood, +10 Stone` |
-| **III — Founder** | `300+` | `+25 Science, +20 Food, +20 Wood, +20 Stone` |
+| **III — Founder** | `300–999` | `+25 Science, +20 Food, +20 Wood, +20 Stone` |
+| **IV — Governor** | `1,000–2,499` | `+50 Science, +30 Coins` |
+| **V — Sovereign** | `2,500–4,999` | `+100 Science, +50 Coins` |
+| **VI — Luminary** | `5,000–9,999` | `+150 Science, +80 Coins` |
+| **VII — Eternal** | `10,000+` | `+250 Science, +120 Coins` |
 
-Crossing a threshold grants every newly reached reward exactly once, including when one action jumps multiple eras. Rewards do not add Era Score. Claim marks are permanent account state: **Account Reset sets Era Score to `0` and HUD progress returns to Settler, but does not clear Pioneer/Founder claim marks**, preventing reward farming. Existing accounts at or above a threshold receive any unclaimed reward on login or the next score-awarding write; read-only bootstrap never grants rewards. First-session guidance uses the existing **Build Home** banner, **QuickFieldAction** pill for nearby claim/harvest actions, and structure action sheets: place Home, claim/harvest, then contribute to a co-op structure and read its remaining needs.
+Crossing a threshold grants every newly reached reward exactly once, including when one action jumps multiple eras. Rewards do not add Era Score. Claim marks are permanent account state: **Account Reset sets Era Score to `0` and HUD progress returns to Settler, but does not clear previously claimed Era reward marks**, preventing reward farming. Existing accounts at or above a threshold receive any unclaimed reward on login or the next score-awarding write; read-only bootstrap never grants rewards. First-session guidance uses the existing **Build Home** banner, **QuickFieldAction** pill for nearby claim/harvest actions, and structure action sheets: place Home, claim/harvest, then contribute to a co-op structure and read its remaining needs.
+
+### Civilization Tech Tree (Iteration 10 — Per-Player, Eras I–VII)
+New players begin with **`Home Hut`** and **`Watchtower`** unlocked. All other structures (`Polder Farm`, `Outpost`, `Market`, `Monument`) and passive progression bonuses unlock by researching technologies in the per-player **Tech Tree** (`player_techs`, `GET /api/v1/tech`, `POST /api/v1/tech/{id}/research`).
+
+* **Grandfathering & Co-op Rule**: Existing active structures remain fully usable (never deleted or locked). Placing a **new** gated structure requires the builder to hold its unlocking tech (`403 tech_required` otherwise), while **contributing** resources to any teammate's blueprint stays open to everyone so specialists remain valuable.
+* **Era I — Settler (`0+ Era`)**:
+  * **Agriculture** (`40 Sci`): Unlocks **Polder Farm** blueprint + `+15%` Food node harvests.
+  * **Scouting** (`40 Sci`): `+10%` Supply Cart distance credit + `+5 Coins` bonus on completed 3-Beacon Trails.
+  * **Masonry** (`60 Sci`): Unlocks **Outpost** blueprint + `+15%` Stone node harvests.
+* **Era II — Classical (`100+ Era`)**:
+  * **Currency & Guilds** (`100 Sci, 20 Coins`, req: `Masonry`): Unlocks **Market** charter + prepares P2P Relic trading.
+  * **Cartography** (`120 Sci`, req: `Scouting`): `+1` personal fog-clearing radius (`k = 1 → k = 2`, stacks with Relic).
+  * **Irrigation** (`100 Sci`, req: `Agriculture`): Raises Polder Farm silo cap `120 → 180` Food & `+25%` production rate (`2.5 F/hr`).
+* **Era III — Medieval (`300+ Era`)**:
+  * **Grand Architecture** (`220 Sci`, req: `Masonry`): Unlocks **Monument** blueprint + Steward harvest bonus `20% → 25%`.
+  * **Harvest Festivals** (`200 Sci`, req: `Irrigation`): Unlocks future Granary feast sink (`+10%` Food harvests immediately).
+  * **Banking** (`250 Sci, 40 Coins`, req: `Currency & Guilds`): Raises NPC daily till cap `60 → 100 Coins` & Steward Market tax `10% → 15%`.
+* **Era IV — Governor (`1,000+ Era`)**:
+  * **Antiquities** (`400 Sci, 50 Coins`, req: `Grand Architecture`): Prepares Relic synthesis; `+15%` Science from `civic_study` nodes.
+  * **Royal Roads** (`450 Sci`, req: `Cartography`): `+1.0 m/s` cycling credit cap (`7.0 → 8.0 m/s`, stacks with Relic).
+  * **Golden Age** *(Repeatable)* (`500 Sci, 100 Food`, req: `Antiquities` or `Royal Roads`): Activates 48h personal **`+30%` Era / Harvest / Coin** boost.
+* **Era V — Sovereign (`2,500+ Era`)**:
+  * **Steam & Workshops** (`600 Sci, 60 Coins`, req: `Irrigation` + `Masonry`): `+15%` Wood & Stone node harvests (prepares `Workshop` line).
+  * **Railways** (`700 Sci, 80 Coins`, req: `Royal Roads`): `+1.0 m/s` cycling cap & `+15%` Supply Cart distance credit (prepares Outpost Supply Lines).
+  * **Urban Planning** (`650 Sci, 60 Coins`, req: `Grand Architecture`): `+25%` Citizen/harvest mastery (prepares `Home Lv.5 Manor`).
+* **Era VI — Luminary (`5,000+ Era`)**:
+  * **Telegraph & Exchange** (`1,000 Sci, 100 Coins`, req: `Banking` + `Railways`): `+20` NPC daily till cap & `+10%` trade mastery.
+  * **Electric Mobility** (`1,100 Sci, 100 Coins`, req: `Railways`): `+10%` distance credit (prepares commuter credit & auto-harvest aura).
+  * **Research University** (`1,200 Sci, 120 Coins`, req: `Antiquities` + `Urban Planning`): `+25%` `civic_study` Science (prepares `Academy` line).
+  * **Regional Radar** (`1,000 Sci, 80 Coins`, req: `Cartography` + `Telegraph`): Extends personal Shroud memory `+72h` (`72h → 144h`).
+* **Era VII — Eternal (`10,000+ Era`)**:
+  * **Orbital Cartography** (`1,800 Sci, 150 Coins`, req: `Regional Radar`): `+24h` Shroud memory (prepares Satellite Scan).
+  * **Arcology & Smart Grid** (`2,000 Sci, 200 Coins`, req: `Urban Planning` + `Research University`): `+20%` Farm rate (prepares `Home Lv.6 Arcology`).
+  * **Horizon Spire** (`2,500 Sci, 250 Coins`, req: `Orbital Cartography` + `Arcology & Smart Grid`): Unlocks endgame Victory Wonder planning.
+  * **Future Tech** *(Repeatable)* (`800 Sci, 150 Food, 50 Coins`, req: `Arcology & Smart Grid`): `+50 Era`, permanent `+1%` harvest mastery per rank (cap `+25%`), + triggers 48h **Golden Age**.
+* Each non-repeatable tech grants **`+15 Era Score`** (`+50` for `Future Tech`) and logs coin costs to `coin_ledger` (`'tech_research'`). Account Reset clears `player_techs`, `golden_age_expires_at`, and `future_tech_rank`.
 
 ### Away Rules (Unchanged)
 The current rules remain: explored hexes shroud after **72 hours** without vision coverage; Famine keeps its **48-hour grace** before structure decay; and the daily sweep applies **50% share regression after 30 days inactivity**. This iteration only clarifies existing warning/help copy; it does not change durations, grace, decay, or share calculations.
@@ -343,8 +383,19 @@ Fog-only hex JSON contains exactly `h3_index`, `boundary`, and `visibility`. Act
 
 ## 11. Planned Roadmap (Not Yet Implemented)
 
-See [docs/TODO.md](TODO.md) for any upcoming tasks:
+See [docs/TODO.md](TODO.md) for upcoming tasks.
 
-* **Tech Tree**: Spending accumulated `Science` to unlock larger vision radius, remote Scouts, or advanced tile improvements.
-* **Dynamic World Director**: Periodic spawning of temporary `expires_at` findings or co-op PvE Barbarian Camps via the `EventBus`.
-* **Multi-Faction Territory Control**: Allowing players to choose or form rival factions and contest `Outpost` borders.
+### 8 Evolving Structure Lines (Master Design)
+1. **Home** (`hut`): Settler's Hut → Homestead → Stone Lodge → Castle/Citadel → **Grand Manor (Lv.5)** → **Eco-Arcology (Lv.6)**.
+2. **Agriculture** (`farm`): Polder Farm → **Windmill Estate (Lv.2)** → Greenhouse Complex → Hydroponic Spire.
+3. **Industry** (`workshop`): **Lumber Mill / Quarry (Lv.1)** → Artisan Workshop → Steam Factory → Solar Fab.
+4. **Knowledge** (`academy`): **Village School / Chapel (Lv.1)** → Abbey / Library → University → Research Institute.
+5. **Commerce** (`market`): Village Market → Guild Exchange (P2P Relics) → Trade Depot → World Exchange.
+6. **Frontier & Transit** (`watchtower` / `outpost`): Watchtower/Outpost → Stone Keep / Walled Burgh → Rail Station → Radar Tower.
+7. **Canal & Water** (`harbor`): **Canal Dock (Lv.1)** → Canal Tollhouse / Lock → Pumping Station → Hydro Grid.
+8. **Civic & Wonders** (`monument`): Town Monument → **Cathedral / Civic Hall (Lv.2)** → World Wonders (Great Windmill / Observatory) → Horizon Spire Victory.
+
+### Next Iterations
+* **Iteration 11**: Generic multi-level structure upgrades (`POST /api/v1/structures/{id}/upgrade`) + `Workshop`, `Academy`, and `Harbor` structures with distinct Minish Cap sprites.
+* **Iteration 12**: P2P `ancient_ruin` Relic trading, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
+* **Multi-Faction Territory Control**: Rival factions contesting `Outpost` borders.

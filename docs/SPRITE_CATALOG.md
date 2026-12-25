@@ -26,7 +26,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ---
 
-## Complete Sprite Inventory (42 Sprites)
+## Complete Sprite Inventory (49 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -59,10 +59,15 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `struct_hut_lv3` | Home Lodge (Lv.3) | Structure | Interactive overlay | `#2A7A5E`, `#46A882`, `#5CE4FF` | Approved & Integrated |
 | `struct_hut_lv4` | Home Citadel (Lv.4) | Structure | Interactive overlay | `#F4EEE0`, `#286EE0`, `#FFD448` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
+| `struct_farm_lv2` | Windmill Estate (Lv.2) | Structure | Tech / Upgrade art | `#D89A3E`, `#C84E3C`, `#FFE074` | Approved & Integrated |
+| `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Tech / Upgrade art | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |
+| `struct_academy_lv1` | Village School & Chapel | Structure | Tech / Upgrade art | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
+| `struct_harbor_lv1` | Canal Pier & Dock | Structure | Tech / Upgrade art | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |
 | `struct_market` | Market / Trading Stall | Structure | Interactive overlay | `#D84438`, `#FAF0D2`, `#FFD448` | Approved & Integrated |
 | `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
+| `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Tech / Upgrade art | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
 | `struct_building` | Under Construction | Structure | Interactive overlay | `#F08020`, `#FFA840`, `#C48A48` | Approved & Integrated |
 | `hud_food` | Food - Baguette (HUD) | HUD Micro-Icon (golden scored baguette) | Top bar & sheets | `#D98A2B`, `#F2B642`, `#FFF3C8` | Approved & Integrated |
 | `hud_wood` | Wood - Logs (HUD) | HUD Micro-Icon (3 stacked side/3-4 logs + leaf) | Top bar & sheets | `#965E32`, `#E8BE82`, `#58C848` | Approved & Integrated |
@@ -70,6 +75,8 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `hud_science` | Science (HUD) | HUD Micro-Icon | Top bar & sheets | `#2488F0`, `#5CE4FF`, `#FFFFFF` | Approved & Integrated |
 | `hud_coin` | Coins (HUD) | HUD Micro-Icon (embossed gold coin) | Top bar & market sheets | `#FFD448`, `#E09A1E`, `#FFF8D8` | Approved & Integrated |
 | `hud_era` | Era Score (HUD) | HUD Micro-Icon | Top bar & sheets | `#FFD448`, `#E09A1E`, `#FFF8D8` | Approved & Integrated |
+| `hud_hub` | Town Hub Lantern (FAB) | HUD Micro-Icon | Map FAB & Tech Tree | `#E8783A`, `#FFD864`, `#4A2E1A` | Approved & Integrated |
+| `hud_tech` | Tech Scroll & Astrolabe | HUD Micro-Icon | Map FAB & Tech Tree | `#F4E2B8`, `#3888E0`, `#FFD448` | Approved & Integrated |
 | `player_self` | Player Beacon & Compass | Player Marker | Top-most map overlay | `#1E88E5`, `#FFB300`, `#FFFFFF` | Approved & Integrated |
 | `player_ally` | Teammate Pawn | Player Marker | Map overlay | `#00B894`, `#4CE0B8`, `#FFE6A8` | Approved & Integrated |
 

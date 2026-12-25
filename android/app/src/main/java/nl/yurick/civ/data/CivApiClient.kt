@@ -266,6 +266,12 @@ class CivApiClient(
     suspend fun resolveStorm(baseUrl: String, token: String, stormId: String): ResolveStormResponse =
         postEmpty(baseUrl, "/api/v1/storms/$stormId/resolve", token)
 
+    suspend fun fetchTechTree(baseUrl: String, token: String): TechTreeDto =
+        get(baseUrl, "/api/v1/tech", token)
+
+    suspend fun researchTech(baseUrl: String, token: String, techId: String): ResearchTechResponse =
+        postEmpty(baseUrl, "/api/v1/tech/$techId/research", token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,

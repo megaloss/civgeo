@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	PioneerEraThreshold = 100
-	FounderEraThreshold = 300
+	PioneerEraThreshold   = 100
+	FounderEraThreshold   = 300
+	GovernorEraThreshold  = 1000
+	SovereignEraThreshold = 2500
+	LuminaryEraThreshold  = 5000
+	EternalEraThreshold   = 10000
 )
 
 type eraRewardSpec struct {
@@ -22,48 +26,66 @@ type eraRewardSpec struct {
 	threshold int
 	name      string
 	reward    domain.Resources
+	coins     int
 }
 
 var eraRewardSpecs = []eraRewardSpec{
 	{era: 2, threshold: PioneerEraThreshold, name: "Pioneer", reward: domain.Resources{Science: 10, Wood: 10, Stone: 10}},
 	{era: 3, threshold: FounderEraThreshold, name: "Founder", reward: domain.Resources{Science: 25, Food: 20, Wood: 20, Stone: 20}},
+	{era: 4, threshold: GovernorEraThreshold, name: "Governor", reward: domain.Resources{Science: 50}, coins: 30},
+	{era: 5, threshold: SovereignEraThreshold, name: "Sovereign", reward: domain.Resources{Science: 100}, coins: 50},
+	{era: 6, threshold: LuminaryEraThreshold, name: "Luminary", reward: domain.Resources{Science: 150}, coins: 80},
+	{era: 7, threshold: EternalEraThreshold, name: "Eternal", reward: domain.Resources{Science: 250}, coins: 120},
 }
 
-// BuildEraProgress derives HUD progress without changing cumulative Era Score.
+// BuildEraProgress derives HUD progress across all 7 Civilization Eras without changing cumulative Era Score.
 func BuildEraProgress(score int) domain.EraProgress {
 	if score < 0 {
 		score = 0
 	}
-	progress := domain.EraProgress{
-		Era: 1, Name: "Settler", EraScore: score,
-		NextEra: 2, NextEraName: "Pioneer", NextThreshold: PioneerEraThreshold,
-		EraEndScore: PioneerEraThreshold, ClaimedRewardEras: []int{},
+	type eraBand struct {
+		era       int
+		name      string
+		threshold int
 	}
-	if score >= FounderEraThreshold {
-		progress.Era = 3
-		progress.Name = "Founder"
-		progress.NextEra = 0
-		progress.NextEraName = ""
-		progress.NextThreshold = 0
-		progress.ScoreToNext = 0
-		progress.EraStartScore = FounderEraThreshold
-		progress.EraEndScore = 0
+	bands := []eraBand{
+		{era: 1, name: "Settler", threshold: 0},
+		{era: 2, name: "Pioneer", threshold: PioneerEraThreshold},
+		{era: 3, name: "Founder", threshold: FounderEraThreshold},
+		{era: 4, name: "Governor", threshold: GovernorEraThreshold},
+		{era: 5, name: "Sovereign", threshold: SovereignEraThreshold},
+		{era: 6, name: "Luminary", threshold: LuminaryEraThreshold},
+		{era: 7, name: "Eternal", threshold: EternalEraThreshold},
+	}
+
+	idx := 0
+	for i := len(bands) - 1; i >= 0; i-- {
+		if score >= bands[i].threshold {
+			idx = i
+			break
+		}
+	}
+	cur := bands[idx]
+	progress := domain.EraProgress{
+		Era:               cur.era,
+		Name:              cur.name,
+		EraScore:          score,
+		EraStartScore:     cur.threshold,
+		ClaimedRewardEras: []int{},
+	}
+	if idx == len(bands)-1 {
 		progress.ProgressPercent = 100
 		return progress
 	}
-	if score >= PioneerEraThreshold {
-		progress.Era = 2
-		progress.Name = "Pioneer"
-		progress.NextEra = 3
-		progress.NextEraName = "Founder"
-		progress.NextThreshold = FounderEraThreshold
-		progress.EraStartScore = PioneerEraThreshold
-		progress.EraEndScore = FounderEraThreshold
-	}
-	progress.ScoreToNext = progress.NextThreshold - score
-	span := progress.NextThreshold - progress.EraStartScore
+	next := bands[idx+1]
+	progress.NextEra = next.era
+	progress.NextEraName = next.name
+	progress.NextThreshold = next.threshold
+	progress.EraEndScore = next.threshold
+	progress.ScoreToNext = next.threshold - score
+	span := next.threshold - cur.threshold
 	if span > 0 {
-		progress.ProgressPercent = float64(score-progress.EraStartScore) * 100 / float64(span)
+		progress.ProgressPercent = float64(score-cur.threshold) * 100 / float64(span)
 	}
 	if progress.ProgressPercent < 0 {
 		progress.ProgressPercent = 0
@@ -132,12 +154,24 @@ func grantEraRewards(ctx context.Context, q querier, playerID string) ([]eraRewa
 		granted = append(granted, spec)
 	}
 	if len(granted) > 0 {
+		totalCoins := 0
+		for _, spec := range granted {
+			totalCoins += spec.coins
+		}
 		updatedRaw, err := json.Marshal(resources)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := q.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, updatedRaw, playerID); err != nil {
+		if _, err := q.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $3 WHERE id = $2`, updatedRaw, playerID, totalCoins); err != nil {
 			return nil, fmt.Errorf("grant era rewards: %w", err)
+		}
+		for _, spec := range granted {
+			if spec.coins > 0 {
+				ref := fmt.Sprintf("era_%d", spec.era)
+				if err := recordCoinLedger(ctx, q, playerID, spec.coins, "era_reward", &ref); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return granted, nil

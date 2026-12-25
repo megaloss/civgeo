@@ -315,22 +315,31 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 		Science: trail.RewardScience,
 	}
 	newResRaw, _ := json.Marshal(curRes.Add(chest))
+	trailCoins := trail.RewardCoins
+	trailEra := trail.RewardEra
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, now); tbErr == nil {
+		trailCoins += tb.TrailCoinBonus
+		if tb.GoldenAgeActive {
+			trailCoins = applyPctBonus(trailCoins, 30)
+			trailEra = applyPctBonus(trailEra, 30)
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players SET resources = $1, coins = coins + $2, era_score = era_score + $3 WHERE id = $4
-	`, newResRaw, trail.RewardCoins, trail.RewardEra, playerID); err != nil {
+	`, newResRaw, trailCoins, trailEra, playerID); err != nil {
 		return false, err
 	}
 	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
 		return false, err
 	}
 	ref := trail.ID
-	if err := recordCoinLedger(ctx, tx, playerID, trail.RewardCoins, "expedition_trail", &ref); err != nil {
+	if err := recordCoinLedger(ctx, tx, playerID, trailCoins, "expedition_trail", &ref); err != nil {
 		return false, err
 	}
 	_, _ = insertRegionEvent(ctx, tx, "", "TrailCompleted", map[string]any{
 		"player_id":  playerID,
 		"username":   username,
-		"era_gained": trail.RewardEra,
+		"era_gained": trailEra,
 	})
 	return true, nil
 }

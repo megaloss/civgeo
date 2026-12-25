@@ -84,6 +84,10 @@ class EraProgressTest {
             "Pioneer reward already claimed — permanent one-time reward",
             claimed.nextEraRewardText(),
         )
-        assertNull(EraProgressDto.fromScore(300).nextEraRewardText())
+        assertEquals(
+            "Governor reward: +50 Science, +30 Coins (one time)",
+            EraProgressDto.fromScore(300).nextEraRewardText(),
+        )
+        assertNull(EraProgressDto.fromScore(10000).nextEraRewardText())
     }
 }

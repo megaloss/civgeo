@@ -161,6 +161,9 @@ type PlayerProfile struct {
 	HomeStructureID     *string     `json:"home_structure_id,omitempty"`
 	HomeLevel           int         `json:"home_level"`
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
+	UnlockedTechs       []string    `json:"unlocked_techs,omitempty"`
+	GoldenAgeExpiresAt  *time.Time  `json:"golden_age_expires_at,omitempty"`
+	FutureTechRank      int         `json:"future_tech_rank,omitempty"`
 	LastH3              *string     `json:"last_h3,omitempty"`
 	LastLat             *float64    `json:"last_lat,omitempty"`
 	LastLon             *float64    `json:"last_lon,omitempty"`
@@ -661,4 +664,37 @@ type PolderStormDTO struct {
 	Lon              float64   `json:"lon"`
 	StartedAt        time.Time `json:"started_at"`
 	ExpiresAt        time.Time `json:"expires_at"`
+}
+
+// TechNodeDTO represents one researchable technology node in the 7-Era Tech Tree.
+type TechNodeDTO struct {
+	ID               string   `json:"id"`
+	Era              int      `json:"era"`
+	EraName          string   `json:"era_name"`
+	Title            string   `json:"title"`
+	Subtitle         string   `json:"subtitle"`
+	Description      string   `json:"description"`
+	SpriteKey        string   `json:"sprite_key"`
+	ScienceCost      int      `json:"science_cost"`
+	CoinCost         int      `json:"coin_cost"`
+	FoodCost         int      `json:"food_cost"`
+	Prereqs          []string `json:"prereqs"`
+	UnlocksStructure string   `json:"unlocks_structure,omitempty"`
+	Repeatable       bool     `json:"repeatable,omitempty"`
+	Unlocked         bool     `json:"unlocked"`
+	EraMet           bool     `json:"era_met"`
+	PrereqsMet       bool     `json:"prereqs_met"`
+	Affordable       bool     `json:"affordable"`
+	CanResearch      bool     `json:"can_research"`
+}
+
+// TechTreeDTO returns the full 7-Era Tech Tree and active endgame boost state.
+type TechTreeDTO struct {
+	CurrentEra         int           `json:"current_era"`
+	CurrentEraName     string        `json:"current_era_name"`
+	GoldenAgeExpiresAt *time.Time    `json:"golden_age_expires_at,omitempty"`
+	FutureTechRank     int           `json:"future_tech_rank,omitempty"`
+	UnlockedCount      int           `json:"unlocked_count"`
+	TotalUniqueCount   int           `json:"total_unique_count"`
+	Techs              []TechNodeDTO `json:"techs"`
 }
