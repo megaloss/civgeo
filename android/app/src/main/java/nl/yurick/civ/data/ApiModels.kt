@@ -436,6 +436,7 @@ data class BootstrapResponse(
     @SerialName("slotted_relics") val slottedRelics: List<SlottedRelicDto> = emptyList(),
     @SerialName("collected_relics") val collectedRelics: List<CollectedRelicDto> = emptyList(),
     @SerialName("home_tier") val homeTier: HomeTierInfoDto? = null,
+    @SerialName("nearby_players") val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     @SerialName("season_theme") val seasonTheme: String = "",
     @SerialName("latest_seq") val latestSeq: Long,
 )

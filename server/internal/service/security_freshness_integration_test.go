@@ -470,3 +470,86 @@ func TestLocationPostgresHomeIndoorDriftRevalidatesWithoutMovingAnchor(t *testin
 		t.Fatalf("home indoor drift moved verified anchor: got (%v, %v), want (%v, %v)", dbLat, dbLon, lat, lon)
 	}
 }
+
+func TestBootstrapNearbyPlayersAndUnverifiedHomeRevalidation(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	viewerID := createEraIntegrationPlayer(t, ctx, pool, "bootstrap-viewer", 100)
+	mateActiveID := createEraIntegrationPlayer(t, ctx, pool, "bootstrap-mate-active", 100)
+	mateHiddenID := createEraIntegrationPlayer(t, ctx, pool, "bootstrap-mate-hidden", 100)
+	const lat = 52.1145
+	const lon = 4.5355
+	activeCell := insertEraLocationHex(t, ctx, pool, "bootstrap-nearby-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	hiddenCell := insertEraLocationHex(t, ctx, pool, "bootstrap-nearby-test", lat+0.02, lon+0.02, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		SELECT $1, faction_id, $2, 'hut', 'active', '{"food":0,"wood":15,"stone":5,"science":0}', '{"food":0,"wood":15,"stone":5,"science":0}', 5, 8, 1, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, activeCell, viewerID).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy unverified baseline flagged for revalidation at own active Home Hut.
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET home_structure_id = $3,
+		       last_reported_h3 = $2, last_reported_lat = $4,
+		       last_reported_lon = $5, last_reported_at = now() - interval '6 hours',
+		       last_h3 = NULL, last_lat = NULL, last_lon = NULL,
+		       verified_location_at = NULL, last_location_at = NULL,
+		       location_revalidation_required = TRUE
+		WHERE id = $1
+	`, viewerID, activeCell, homeID, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = now(), last_location_at = now(),
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, mateActiveID, activeCell, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = now(), last_location_at = now(),
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, mateHiddenID, hiddenCell, lat+0.02, lon+0.02); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+		VALUES ($1, $2, now()), ($1, $3, now() - interval '100 hours')
+	`, viewerID, activeCell, hiddenCell); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	// Single accurate fix at own Home clears revalidation and verifies baseline without drift or rewards.
+	resp, err := world.UpdateLocation(ctx, viewerID, LocationRequest{Lat: lat + 0.00022, Lon: lon, AccuracyM: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MovementAccepted || resp.DistanceGainedM != 0 || resp.CurrentH3 != activeCell || len(resp.InRangeH3) == 0 {
+		t.Fatalf("unverified home revalidation unexpected result: %+v", resp)
+	}
+
+	boot, err := world.Bootstrap(ctx, viewerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawActive, sawHidden bool
+	for _, np := range boot.NearbyPlayers {
+		if np.PlayerID == mateActiveID {
+			sawActive = true
+		}
+		if np.PlayerID == mateHiddenID {
+			sawHidden = true
+		}
+	}
+	if !sawActive || sawHidden {
+		t.Fatalf("bootstrap nearby_players strict-fog mismatch: sawActive=%v sawHidden=%v list=%+v", sawActive, sawHidden, boot.NearbyPlayers)
+	}
+}

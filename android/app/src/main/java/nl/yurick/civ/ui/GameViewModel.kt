@@ -316,7 +316,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         gpsLat = prev.gpsLat ?: boot.player.lastLat,
                         gpsLon = prev.gpsLon ?: boot.player.lastLon,
                         latestSeq = maxOf(prev.latestSeq, boot.latestSeq),
-                        nearbyPlayers = emptyList(),
+                        nearbyPlayers = boot.nearbyPlayers.filter { hexMap[it.h3Index]?.isActive == true },
                         relocatingStructureId = prev.relocatingStructureId?.takeIf {
                             updatedStructs.containsKey(it)
                         },

@@ -49,6 +49,7 @@ type BootstrapResponse struct {
 	SlottedRelics     []domain.SlottedRelicDTO     `json:"slotted_relics"`
 	CollectedRelics   []domain.CollectedRelicDTO   `json:"collected_relics"`
 	HomeTier          *domain.HomeTierInfoDTO      `json:"home_tier,omitempty"`
+	NearbyPlayers     []domain.NearbyPlayerDTO     `json:"nearby_players"`
 	SeasonTheme       string                       `json:"season_theme,omitempty"`
 	LatestSeq         int64                        `json:"latest_seq"`
 }
@@ -322,6 +323,10 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
+	nearbyPlayers, err := s.queryActiveNearbyPlayers(ctx, playerID, activeCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
 
 	factionEconomy, err := LoadFactionEconomy(ctx, s.pool, player.FactionID, structures)
 	if err != nil {
@@ -349,6 +354,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		SlottedRelics:     slottedRelics,
 		CollectedRelics:   collectedRelics,
 		HomeTier:          BuildHomeTierInfo(player.HomeLevel),
+		NearbyPlayers:     nearbyPlayers,
 		SeasonTheme:       s.cfg.SeasonTheme,
 		LatestSeq:         0, // Event delta cursors start at zero; bootstrap is a snapshot.
 	}, nil
@@ -853,6 +859,13 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			// Normal indoor GPS drift (16–45m) while both the trusted anchor and
 			// current accurate fix remain inside k <= 1 of the player's own active
 			// Home Hut refreshes trust without moving the anchor or granting rewards.
+			revalidationRequired = false
+			revalidated = true
+		} else if !hasVerifiedAnchor && hasReportBaseline && req.AccuracyM <= 50 && isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) && isWithinOwnActiveHome(ctx, tx, playerID, currentH3) {
+			// Unverified players who already own an active Home Hut (e.g. legacy
+			// pre-migration baselines flagged for revalidation) verify at their
+			// pinned Home baseline without moving coordinates or earning rewards.
+			verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
 			revalidationRequired = false
 			revalidated = true
 		} else {
@@ -1666,6 +1679,42 @@ func (s *WorldService) queryClaimedRareRelics(ctx context.Context, cells []strin
 		c.LandmarkName = landmark
 		c.RelicTitle = FormatRelicTitle(key, landmark)
 		list = append(list, c)
+	}
+	return list, rows.Err()
+}
+
+func (s *WorldService) queryActiveNearbyPlayers(ctx context.Context, playerID string, visibleCells []string) ([]domain.NearbyPlayerDTO, error) {
+	if len(visibleCells) == 0 {
+		return []domain.NearbyPlayerDTO{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT p.id::text, p.username, p.faction_id::text, COALESCE(p.kin, ''), p.era_score, p.last_h3,
+		       h.center_lat, h.center_lon, p.verified_location_at
+		FROM players p
+		JOIN hexes h ON h.h3_index = p.last_h3
+		WHERE p.id <> $1
+		  AND `+freshVerifiedLocationSQLP+`
+		  AND p.last_h3 = ANY($2)
+	`, playerID, visibleCells)
+	if err != nil {
+		return nil, fmt.Errorf("query active nearby players: %w", err)
+	}
+	defer rows.Close()
+
+	list := []domain.NearbyPlayerDTO{}
+	for rows.Next() {
+		var np domain.NearbyPlayerDTO
+		var eraScore int
+		if err := rows.Scan(
+			&np.PlayerID, &np.Username, &np.FactionID, &np.Kin, &eraScore, &np.H3Index,
+			&np.Center.Lat, &np.Center.Lon, &np.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		era := BuildEraProgress(eraScore).Era
+		np.AvatarTier = AvatarTierForEra(era)
+		np.AvatarSpriteKey = AvatarSpriteKey(np.Kin, era)
+		list = append(list, np)
 	}
 	return list, rows.Err()
 }

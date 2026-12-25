@@ -36,6 +36,7 @@ internal fun reduceLocationMapCache(previous: MapDetailCache, response: Location
             if (hexes[structure.h3Index]?.isActive == true) put(structure.id, structure)
         }
     }
+    val sourceNearby = if (response.movementAccepted) response.nearbyPlayers else previous.nearbyPlayers
     return MapDetailCache(
         hexesById = hexes,
         findingsById = findings,
@@ -43,7 +44,7 @@ internal fun reduceLocationMapCache(previous: MapDetailCache, response: Location
         claimedRareRelics = previous.claimedRareRelics.filter {
             hexes[it.h3Index]?.isActive == true
         },
-        nearbyPlayers = response.nearbyPlayers.filter {
+        nearbyPlayers = sourceNearby.filter {
             hexes[it.h3Index]?.isActive == true
         },
     )

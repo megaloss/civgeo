@@ -93,6 +93,22 @@ class MapStateReducerTest {
         assertEquals("#2E6F38", reduced.hexesById["h-1"]?.terrainColor)
     }
 
+    @Test
+    fun stationaryResponsePreservesActiveNearbyPlayers() {
+        val nearby = NearbyPlayerDto("p-2", "mikhail", "f-1", "h-1", center, "2026-01-01T00:00:00Z")
+        val previous = MapDetailCache(
+            hexesById = mapOf("h-1" to active),
+            findingsById = emptyMap(),
+            structuresById = emptyMap(),
+            claimedRareRelics = emptyList(),
+            nearbyPlayers = listOf(nearby),
+        )
+        val stationary = locationResponse(hexes = emptyList(), nearbyPlayers = emptyList())
+            .copy(movementAccepted = false)
+        val reduced = reduceLocationMapCache(previous, stationary)
+        assertEquals(listOf(nearby), reduced.nearbyPlayers)
+    }
+
     private fun locationResponse(
         hexes: List<HexDto>,
         findings: List<FindingDto> = emptyList(),

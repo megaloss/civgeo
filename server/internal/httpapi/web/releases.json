@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.17.2",
+    "build": 25,
+    "date": "2026-12-25",
+    "title": "Nearby Teammate Presence & Legacy Home Revalidation",
+    "highlights": [
+      "GET /api/v1/world/bootstrap now includes fresh, verified nearby teammates on active-visible hexes so stationary players see each other immediately without walking 15m.",
+      "Stationary GPS heartbeats now preserve visible teammates on the map instead of clearing them.",
+      "Legacy unverified players who already own an active Home Hut now verify cleanly on an accurate reopen fix inside k <= 1 of their Home without drifting coordinates or granting rewards."
+    ]
+  },
+  {
     "version": "0.17.1",
     "build": 24,
     "date": "2026-12-25",
