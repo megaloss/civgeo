@@ -1,9 +1,12 @@
 package service
 
 import (
+	"context"
 	"testing"
 
+	"civ-server/internal/config"
 	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
 	"civ-server/internal/geo"
 )
 
@@ -227,6 +230,82 @@ func TestSelectGraphTrailLoopFollowsRoadGridEdges(t *testing.T) {
 	}
 	if len(route) < 7 {
 		t.Fatalf("expected intermediate edge geometry points in route, got %d", len(route))
+	}
+}
+
+func TestStartExpeditionTrailPostgresUsesPathGraph(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "trail-graph-pg", 0)
+	const lat = 52.1915
+	const lon = 4.6025
+	startCell := insertEraLocationHex(t, ctx, pool, "trail-graph-region", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	if _, err := pool.Exec(ctx, `
+		UPDATE players
+		SET last_h3 = $2, last_lat = $3, last_lon = $4,
+		    verified_location_at = now(), last_location_at = now(),
+		    location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, startCell, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clean any graph rows from other tests and insert a small connected 4-node road chain.
+	const (
+		n1 int64 = 990001
+		n2 int64 = 990002
+		n3 int64 = 990003
+		n4 int64 = 990004
+	)
+	for _, n := range []struct {
+		id       int64
+		lat, lon float64
+	}{
+		{n1, lat, lon},
+		{n2, lat + 0.0022, lon},
+		{n3, lat + 0.0022, lon + 0.0036},
+		{n4, lat, lon + 0.0036},
+	} {
+		cell, _ := geo.LatLngToCell(n.lat, n.lon)
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO public_path_nodes (osm_node_id, lat, lon, h3_index)
+			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (osm_node_id) DO UPDATE SET lat = EXCLUDED.lat, lon = EXCLUDED.lon, h3_index = EXCLUDED.h3_index
+		`, n.id, n.lat, n.lon, cell); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM public_path_nodes WHERE osm_node_id IN ($1, $2, $3, $4)`, n1, n2, n3, n4)
+	})
+	for _, e := range []struct {
+		u, v   int64
+		coords string
+	}{
+		{n1, n2, `[[52.1915,4.6025],[52.1937,4.6025]]`},
+		{n2, n3, `[[52.1937,4.6025],[52.1937,4.6061]]`},
+		{n3, n4, `[[52.1937,4.6061],[52.1915,4.6061]]`},
+		{n1, n4, `[[52.1915,4.6025],[52.1915,4.6061]]`},
+	} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO public_path_edges (from_node_id, to_node_id, length_m, coords)
+			VALUES ($1, $2, 250, $3::jsonb)
+			ON CONFLICT (from_node_id, to_node_id) DO UPDATE SET length_m = EXCLUDED.length_m, coords = EXCLUDED.coords
+		`, e.u, e.v, e.coords); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 1, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	trail, err := world.StartExpeditionTrail(ctx, playerID)
+	if err != nil {
+		t.Fatalf("StartExpeditionTrail failed: %v", err)
+	}
+	if len(trail.Waypoints) != 3 {
+		t.Fatalf("expected 3 waypoints, got %d", len(trail.Waypoints))
+	}
+	if len(trail.RoutePoints) < 4 {
+		t.Fatalf("expected >= 4 route_points, got %d", len(trail.RoutePoints))
 	}
 }
 

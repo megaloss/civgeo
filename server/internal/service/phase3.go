@@ -452,13 +452,17 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 	var waypoints []domain.TrailWaypointDTO
 	var routePoints []domain.LatLng
 	if hasPathGraph {
+		minLat := *lastLat - graphBBoxLatDelta
+		maxLat := *lastLat + graphBBoxLatDelta
+		minLon := *lastLon - graphBBoxLonDelta
+		maxLon := *lastLon + graphBBoxLonDelta
 		nRows, err := tx.Query(ctx, `
 			SELECT n.osm_node_id, n.lat, n.lon, n.h3_index, COALESCE(h.terrain_type, 'urban')
 			FROM public_path_nodes n
 			LEFT JOIN hexes h ON h.h3_index = n.h3_index
-			WHERE n.lat BETWEEN $1 - $3 AND $1 + $3
-			  AND n.lon BETWEEN $2 - $4 AND $2 + $4
-		`, *lastLat, *lastLon, graphBBoxLatDelta, graphBBoxLonDelta)
+			WHERE n.lat BETWEEN $1 AND $2
+			  AND n.lon BETWEEN $3 AND $4
+		`, minLat, maxLat, minLon, maxLon)
 		if err != nil {
 			return domain.ExpeditionTrailDTO{}, err
 		}
