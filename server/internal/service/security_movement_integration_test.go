@@ -54,15 +54,16 @@ func TestLocationPostgresZeroCreditReportRequiresRevalidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A small walk after the driving report cannot average the two into credit.
+	// A small walk after the driving report cannot average the two into credit,
+	// and auto-reanchors the verified player silently with 0 rewards/discoveries.
 	walkLat := driveLat + 0.0002
 	insertEraLocationHex(t, ctx, pool, "security-zero-credit-test", walkLat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
 	response, err = world.UpdateLocation(ctx, playerID, LocationRequest{Lat: walkLat, Lon: lon, AccuracyM: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.MovementAccepted || response.DistanceGainedM != 0 || len(response.NewlyDiscoveredH3) != 0 || response.Player.LastH3 != nil || response.Player.LastLat != nil || response.Player.LastLon != nil {
-		t.Fatalf("zero-credit chain regained trust: %+v", response)
+	if response.MovementAccepted || !response.LocationRevalidated || response.DistanceGainedM != 0 || len(response.NewlyDiscoveredH3) != 0 || response.Player.LastH3 == nil {
+		t.Fatalf("zero-credit follow-up walk should auto-reanchor with 0 credit/discoveries: %+v", response)
 	}
 }
 

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.19.0",
+    "build": 30,
+    "date": "2026-12-25",
+    "title": "Smoother GPS, Status Dot, Notification Audio & Cozy Sound Effects",
+    "highlights": [
+      "Raised GPS report gap tolerance from 30s to 90s, speed cap from 12 to 15 m/s with a 30m urban jitter buffer, and added automatic zero-reward re-anchoring after a gap or drive (no more restarting verification mid-walk).",
+      "Replaced disruptive GPS toast banners with a tappable color status dot next to your username (Green = verified, Amber = re-anchoring, Red = GPS lost/error).",
+      "Upgraded Finding & Milestone notifications with explicit sound and double-pulse vibration on modern Android phones.",
+      "Added 7 short cozy sound cues for reachable & harvested items (chop-chop wood, splash fishing, clink stone, rustle food, chime science, sparkle treasure, milestone fanfare) plus a Sound Effects toggle in Settings."
+    ]
+  },
+  {
     "version": "0.18.2",
     "build": 29,
     "date": "2026-12-25",

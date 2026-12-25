@@ -315,10 +315,25 @@ fun SettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "Vibration on Alerts",
-                    subtitle = "Short haptic buzz when a finding or milestone triggers",
+                    subtitle = "Double-pulse haptic buzz when a finding or milestone triggers",
                     checked = settings.alertVibrate,
                     onCheckedChange = {
                         viewModel.updateSettings(settings.copy(alertVibrate = it))
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Sound Effects",
+                    subtitle = "Short cozy cues for wood, fishing, stone, food, science & relics",
+                    checked = settings.soundEffectsEnabled,
+                    onCheckedChange = { enabled ->
+                        viewModel.updateSettings(settings.copy(soundEffectsEnabled = enabled))
+                        if (enabled) {
+                            nl.yurick.civ.audio.SoundEffects.play(
+                                context,
+                                nl.yurick.civ.audio.CivSound.TREASURE_SPARKLE,
+                                true,
+                            )
+                        }
                     },
                 )
             }

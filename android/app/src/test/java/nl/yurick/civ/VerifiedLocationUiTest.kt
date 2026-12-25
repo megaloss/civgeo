@@ -4,6 +4,8 @@ import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.Resources
 import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.ui.GpsStatus
+import nl.yurick.civ.ui.resolveGpsStatus
 import nl.yurick.civ.ui.resolveLocationBanner
 import nl.yurick.civ.ui.verifiedHomePlacementRing
 import org.junit.Assert.assertEquals
@@ -46,7 +48,7 @@ class VerifiedLocationUiTest {
     }
 
     @Test
-    fun stationaryRevalidatedHeartbeatIsSilentAndClearsPriorGpsWarning() {
+    fun stationaryRevalidatedHeartbeatIsSilentAndVerified() {
         val revalidatedResp = LocationResponse(
             player = verifiedPlayer,
             currentH3 = "verified-cell",
@@ -61,28 +63,16 @@ class VerifiedLocationUiTest {
             latestSeq = 1L,
             locationRevalidated = true,
         )
-        assertNull(
-            resolveLocationBanner(
-                revalidatedResp,
-                movementBanner = "ignored",
-                prevBanner = "GPS report not accepted; verified location unchanged",
-            ),
-        )
-        assertNull(
-            resolveLocationBanner(
-                revalidatedResp,
-                movementBanner = "ignored",
-                prevBanner = "Report again from your current area to re-establish verified location",
-            ),
-        )
+        assertNull(resolveLocationBanner(revalidatedResp, movementBanner = "ignored", prevBanner = null))
         assertEquals(
             "Harvested +5 Wood",
             resolveLocationBanner(revalidatedResp, movementBanner = "ignored", prevBanner = "Harvested +5 Wood"),
         )
+        assertEquals(GpsStatus.VERIFIED, resolveGpsStatus(revalidatedResp, 12f).first)
     }
 
     @Test
-    fun rejectedAndUnverifiedReportsStillShowGpsWarning() {
+    fun rejectedAndUnverifiedReportsStayBannerSilentAndShowAmberStatusDot() {
         val rejected = LocationResponse(
             player = verifiedPlayer,
             currentH3 = "verified-cell",
@@ -97,15 +87,11 @@ class VerifiedLocationUiTest {
             latestSeq = 1L,
             locationRevalidated = false,
         )
-        assertEquals(
-            "GPS report not accepted; verified location unchanged",
-            resolveLocationBanner(rejected, movementBanner = null, prevBanner = null),
-        )
+        assertNull(resolveLocationBanner(rejected, movementBanner = null, prevBanner = null))
+        assertEquals(GpsStatus.REANCHORING, resolveGpsStatus(rejected, 18f).first)
 
         val unverified = rejected.copy(player = verifiedPlayer.copy(lastH3 = null))
-        assertEquals(
-            "Report again from your current area to re-establish verified location",
-            resolveLocationBanner(unverified, movementBanner = null, prevBanner = null),
-        )
+        assertNull(resolveLocationBanner(unverified, movementBanner = null, prevBanner = null))
+        assertEquals(GpsStatus.REANCHORING, resolveGpsStatus(unverified, 18f).first)
     }
 }

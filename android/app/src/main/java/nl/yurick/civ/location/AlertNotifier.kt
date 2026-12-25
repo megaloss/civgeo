@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -21,7 +24,8 @@ import nl.yurick.civ.data.GameSettings
 
 object AlertNotifier {
     const val CHANNEL_BACKGROUND = "civ_exploration_bg"
-    const val CHANNEL_ALERTS = "civ_finding_alerts"
+    const val CHANNEL_ALERTS = "civ_finding_alerts_v2"
+    private val ALERT_VIBRATE_PATTERN = longArrayOf(0L, 140L, 80L, 180L)
 
     fun ensureChannels(context: Context) {
         val mgr = context.getSystemService(NotificationManager::class.java) ?: return
@@ -37,13 +41,21 @@ object AlertNotifier {
             )
         }
         if (mgr.getNotificationChannel(CHANNEL_ALERTS) == null) {
+            val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val soundAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             mgr.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ALERTS,
                     "Findings & Milestones",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "Alerts when you walk within reach of a Relic, Ruin, Chest, or distance milestone."
+                    description = "Alerts with sound and vibration when you walk within reach of a Relic, Ruin, Chest, or distance milestone."
+                    enableVibration(true)
+                    vibrationPattern = ALERT_VIBRATE_PATTERN
+                    setSound(defaultSound, soundAttrs)
                 },
             )
         }
@@ -63,8 +75,17 @@ object AlertNotifier {
             } else {
                 @Suppress("DEPRECATION")
                 context.getSystemService(Vibrator::class.java)
+            } ?: return
+            val effect = VibrationEffect.createWaveform(ALERT_VIBRATE_PATTERN, -1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val attrs = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                    .build()
+                vibrator.vibrate(effect, attrs)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect)
             }
-            vibrator?.vibrate(VibrationEffect.createOneShot(180L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 

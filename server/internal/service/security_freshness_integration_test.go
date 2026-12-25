@@ -315,6 +315,59 @@ func TestLocationPostgresStationaryHomeBaselineVerifiesWithoutRewards(t *testing
 	}
 }
 
+func TestLocationPostgresVerifiedPlayerAutoReanchorsAfterGap(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-auto-reanchor", 100)
+	const lat = 52.1015
+	const lon = 4.5225
+	oldCell := insertEraLocationHex(t, ctx, pool, "security-auto-reanchor-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	newLat1 := lat + 0.0018 // ~200m away after >90s gap
+	newLat2 := newLat1 + 0.00022 // ~24m walk ~10s later
+	insertEraLocationHex(t, ctx, pool, "security-auto-reanchor-test", newLat1, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	newCell2 := insertEraLocationHex(t, ctx, pool, "security-auto-reanchor-test", newLat2, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	oldAt := time.Now().UTC().Add(-120 * time.Second).Truncate(time.Microsecond)
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
+		       last_reported_lon = $4, last_reported_at = $5,
+		       last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = $5, last_location_at = $5,
+		       location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, oldCell, lat, lon, oldAt); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+
+	// Fix #1 after >90s gap sets revalidation_required=true with 0 rewards and records candidate raw baseline.
+	first, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: newLat1, Lon: lon, AccuracyM: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.MovementAccepted || first.LocationRevalidated || first.DistanceGainedM != 0 || first.Player.EraScore != 100 {
+		t.Fatalf("first post-gap fix should hold for re-anchor without rewards: %+v", first)
+	}
+
+	// Simulate 10s elapsed between Fix #1 and Fix #2 at the new area.
+	if _, err := pool.Exec(ctx, `UPDATE players SET last_reported_at = now() - interval '10 seconds' WHERE id = $1`, playerID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fix #2 walks ~24m in 10s (~2.4 m/s): auto-reanchors verified location with 0 rewards for the skipped gap.
+	second, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: newLat2, Lon: lon, AccuracyM: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.MovementAccepted || !second.LocationRevalidated || second.DistanceGainedM != 0 || len(second.NewlyDiscoveredH3) != 0 || second.Player.EraScore != 100 {
+		t.Fatalf("auto-reanchor should revalidate silently with 0 skipped-gap rewards: %+v", second)
+	}
+	if second.CurrentH3 != newCell2 || second.Player.LastH3 == nil || *second.Player.LastH3 != newCell2 {
+		t.Fatalf("auto-reanchor did not move verified cell to %s: %+v", newCell2, second)
+	}
+}
+
 func TestLocationPostgresStationaryVerifiedAnchorRefreshesFreshness(t *testing.T) {
 	pool := eraIntegrationPool(t)
 	ctx := context.Background()

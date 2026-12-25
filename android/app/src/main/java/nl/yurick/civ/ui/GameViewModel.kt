@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import nl.yurick.civ.BuildConfig
+import nl.yurick.civ.audio.CivSound
+import nl.yurick.civ.audio.SoundEffects
 import nl.yurick.civ.data.ApiException
 import nl.yurick.civ.data.AppVersionDto
 import nl.yurick.civ.data.CivApiClient
@@ -33,9 +35,12 @@ import nl.yurick.civ.data.SessionStore
 import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.data.hasCollectibleOutput
 import nl.yurick.civ.location.AlertNotifier
 import nl.yurick.civ.location.ExplorationBus
 import nl.yurick.civ.location.ExplorationForegroundService
+
+enum class GpsStatus { VERIFIED, REANCHORING, LOST }
 
 sealed interface SelectedSheet {
     data class Finding(val finding: FindingDto) : SelectedSheet
@@ -85,6 +90,9 @@ data class GameUiState(
     val currentH3: String? = null,
     val gpsLat: Double? = null,
     val gpsLon: Double? = null,
+    val lastAccuracyM: Float? = null,
+    val gpsStatus: GpsStatus = GpsStatus.VERIFIED,
+    val gpsStatusDetail: String = "GPS verified",
     val cameraLat: Double? = null,
     val cameraLon: Double? = null,
     val cameraZoom: Double = 15.8,
@@ -113,12 +121,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionStore = SessionStore(application)
     private val api = CivApiClient()
     private val alertedFindingIds = mutableSetOf<String>()
+    private val notifiedReachableKeys = mutableSetOf<String>()
     private var authAttempt = 0L
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
 
     init {
+        SoundEffects.ensureInitialized(application)
         viewModelScope.launch {
             ExplorationBus.events.collect { sync ->
                 val current = _state.value
@@ -403,10 +413,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (alertedAny || (res.milestonesUnlocked.isNotEmpty() && curSettings.alertMilestones)) {
                     AlertNotifier.triggerVibration(getApplication(), curSettings)
                 }
+                val updated = applyLocationSync(_state.value, lat, lon, res, accuracyM)
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
-                    applyLocationSync(prev, lat, lon, res)
+                    applyLocationSync(prev, lat, lon, res, accuracyM)
                 }
+                playProximityCueIfNeeded(updated, res, System.currentTimeMillis())
                 if (_state.value.token == token && _state.value.serverUrl == url &&
                     res.events.any { it.eventType == "FrontierExpanded" }
                 ) {
@@ -414,8 +426,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (err: Exception) {
                 _state.update { prev ->
-                    if (prev.token != token || prev.serverUrl != url) prev
-                    else prev.copy(bannerMessage = formatError(err))
+                    if (prev.token != token || prev.serverUrl != url) {
+                        prev
+                    } else if (err is ApiException && err.code == "impossible_movement") {
+                        prev.copy(
+                            gpsStatus = GpsStatus.REANCHORING,
+                            gpsStatusDetail = "GPS spike ignored — waiting for steady fix",
+                        )
+                    } else if (err is ApiException && err.code == "low_gps_accuracy") {
+                        prev.copy(
+                            gpsStatus = GpsStatus.REANCHORING,
+                            gpsStatusDetail = "Low GPS signal (±${accuracyM.toInt()}m) — move outdoors",
+                        )
+                    } else {
+                        prev.copy(
+                            gpsStatus = GpsStatus.LOST,
+                            gpsStatusDetail = "GPS sync issue: ${formatError(err)}",
+                        )
+                    }
                 }
             }
         }
@@ -426,6 +454,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         lat: Double,
         lon: Double,
         res: LocationResponse,
+        accuracyM: Float? = null,
     ): GameUiState {
         val cache = reduceLocationMapCache(
             MapDetailCache(
@@ -488,11 +517,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             else -> prev.bannerMessage
         }
         val nextBanner = resolveLocationBanner(res, banner, prev.bannerMessage)
+        val (gpsStatus, gpsDetail) = resolveGpsStatus(res, accuracyM ?: prev.lastAccuracyM)
         return prev.copy(
             player = res.player,
             currentH3 = res.currentH3?.takeIf { it.isNotBlank() },
             gpsLat = lat,
             gpsLon = lon,
+            lastAccuracyM = accuracyM ?: prev.lastAccuracyM,
+            gpsStatus = gpsStatus,
+            gpsStatusDetail = gpsDetail,
             inRangeH3 = res.inRangeH3.toSet(),
             homePlaceH3 = res.homePlaceH3.toSet(),
             hexesById = mergedHexes,
@@ -523,6 +556,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.harvestHex(url, token, h3Index)
+                val nodeKind = _state.value.hexesById[h3Index]?.resourceNode
+                SoundEffects.soundForResourceNode(nodeKind)?.let {
+                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled)
+                }
+                notifiedReachableKeys.remove("hex:$h3Index")
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
                     val updatedHex = prev.hexesById[h3Index]?.copy(nextHarvestAt = res.nextHarvestAt)
@@ -553,6 +591,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.claimFinding(url, token, findingId)
+                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled)
+                notifiedReachableKeys.remove("finding:$findingId")
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
                     prev.copy(
@@ -689,6 +729,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.harvestFarm(url, token, structureId)
+                SoundEffects.play(getApplication(), CivSound.FOOD_HARVEST, _state.value.settings.soundEffectsEnabled)
+                notifiedReachableKeys.remove("struct:$structureId")
                 val bonusTag = buildString {
                     if (res.stewardBonusApplied) append(" (+20% Steward Bonus!)")
                     if (res.relicBonusApplied) append(" (+Relic Buff!)")
@@ -1526,6 +1568,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.claimWanderingSpawn(url, token, spawnId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled)
+                notifiedReachableKeys.remove("wandering:$spawnId")
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
@@ -1697,6 +1741,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.collectStructure(url, token, structureId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                SoundEffects.soundForStructureKind(res.structure.kind)?.let {
+                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled)
+                }
+                notifiedReachableKeys.remove("struct:$structureId")
                 val c = res.collected
                 val parts = buildList {
                     if (c.food > 0) add("+${c.food}F")
@@ -1729,23 +1777,93 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(bannerMessage = null) }
     }
 
+    private fun playProximityCueIfNeeded(state: GameUiState, res: LocationResponse, nowMs: Long) {
+        if (!state.settings.soundEffectsEnabled) return
+        val inRange = state.inRangeH3
+        val currentKeys = mutableSetOf<String>()
+        var chosenSound: CivSound? = null
+
+        if (res.milestonesUnlocked.isNotEmpty() || res.events.any { it.eventType == "TrailCompleted" }) {
+            chosenSound = CivSound.MILESTONE_FANFARE
+        }
+
+        if (inRange.isNotEmpty()) {
+            for (f in state.findingsById.values) {
+                if (f.h3Index !in inRange) continue
+                val key = "finding:${f.id}"
+                currentKeys.add(key)
+                if (key !in notifiedReachableKeys && chosenSound == null) {
+                    chosenSound = CivSound.TREASURE_SPARKLE
+                }
+            }
+            for (w in state.wanderingSpawnsById.values) {
+                if (w.h3Index !in inRange) continue
+                val key = "wandering:${w.id}"
+                currentKeys.add(key)
+                if (key !in notifiedReachableKeys && chosenSound == null) {
+                    chosenSound = CivSound.TREASURE_SPARKLE
+                }
+            }
+            val trail = state.activeTrail
+            if (trail != null && trail.currentStep < trail.waypoints.size) {
+                val wp = trail.waypoints[trail.currentStep]
+                if (wp.h3Index in inRange) {
+                    val key = "trail:${trail.id}:${trail.currentStep}"
+                    currentKeys.add(key)
+                    if (key !in notifiedReachableKeys && chosenSound == null) {
+                        chosenSound = CivSound.TREASURE_SPARKLE
+                    }
+                }
+            }
+            for (s in state.structuresById.values) {
+                if (s.h3Index !in inRange || !s.hasCollectibleOutput(nowMs)) continue
+                val key = "struct:${s.id}"
+                currentKeys.add(key)
+                if (key !in notifiedReachableKeys && chosenSound == null) {
+                    chosenSound = SoundEffects.soundForStructureKind(s.kind)
+                }
+            }
+            for (h in state.hexesById.values) {
+                if (h.h3Index !in inRange || !h.isActive || h.resourceNode == null) continue
+                val ready = h.nextHarvestAt.isNullOrBlank() ||
+                    (runCatching { java.time.Instant.parse(h.nextHarvestAt).toEpochMilli() }.getOrDefault(0L) <= nowMs)
+                if (!ready) continue
+                val key = "hex:${h.h3Index}"
+                currentKeys.add(key)
+                if (key !in notifiedReachableKeys && chosenSound == null) {
+                    chosenSound = SoundEffects.soundForResourceNode(h.resourceNode)
+                }
+            }
+        }
+
+        notifiedReachableKeys.retainAll(currentKeys)
+        notifiedReachableKeys.addAll(currentKeys)
+        chosenSound?.let { SoundEffects.play(getApplication(), it, true) }
+    }
+
     private fun formatError(err: Exception): String = when (err) {
         is ApiException -> err.message
         else -> err.message ?: "Network error"
     }
 }
 
-private const val GPS_REJECTED_BANNER = "GPS report not accepted; verified location unchanged"
-private const val GPS_UNVERIFIED_BANNER = "Report again from your current area to re-establish verified location"
+internal fun resolveGpsStatus(
+    res: LocationResponse,
+    accuracyM: Float? = null,
+): Pair<GpsStatus, String> {
+    val accTag = accuracyM?.let { " (±${it.toInt()}m)" } ?: ""
+    return when {
+        res.movementAccepted || res.locationRevalidated ->
+            GpsStatus.VERIFIED to "GPS verified$accTag"
+        res.player.lastH3.isNullOrBlank() ->
+            GpsStatus.REANCHORING to "Re-anchoring — walk ~15m to verify$accTag"
+        else ->
+            GpsStatus.REANCHORING to "Re-anchoring GPS$accTag"
+    }
+}
 
 internal fun resolveLocationBanner(
     res: LocationResponse,
     movementBanner: String?,
     prevBanner: String?,
-): String? = when {
-    res.movementAccepted -> movementBanner
-    res.locationRevalidated ->
-        if (prevBanner == GPS_REJECTED_BANNER || prevBanner == GPS_UNVERIFIED_BANNER) null else prevBanner
-    res.player.lastH3.isNullOrBlank() -> GPS_UNVERIFIED_BANNER
-    else -> GPS_REJECTED_BANNER
-}
+): String? = if (res.movementAccepted) movementBanner else prevBanner

@@ -837,6 +837,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	wasRevalidationRequired := revalidationRequired
 	revalidated := false
 	onboardingRevalidated := false
+	updateRawForReanchor := false
+	restoreRawToVerified := false
 	if (hasVerifiedAnchor || hasReportBaseline) && movement.rebaseline {
 		// Validation coordinates are the verified anchor when one exists, otherwise
 		// the original onboarding baseline. A distant report never moves either
@@ -848,6 +850,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 				// Revalidation refreshes trust in the existing fix, not the fix itself.
 				// Only accepted movement may change verified H3/coordinates.
 				revalidated = true
+				restoreRawToVerified = true
 			} else if !wasRevalidationRequired && req.AccuracyM <= 50 && isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) {
 				verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
 				revalidated = true
@@ -862,6 +865,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			// Home Hut refreshes trust without moving the anchor or granting rewards.
 			revalidationRequired = false
 			revalidated = true
+			restoreRawToVerified = true
 		} else if !hasVerifiedAnchor && hasReportBaseline && req.AccuracyM <= 50 && isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) && isWithinOwnActiveHome(ctx, tx, playerID, currentH3) {
 			// Unverified players who already own an active Home Hut (e.g. legacy
 			// pre-migration baselines flagged for revalidation) verify at their
@@ -869,6 +873,23 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
 			revalidationRequired = false
 			revalidated = true
+		} else if hasVerifiedAnchor && req.AccuracyM <= 50 && hasReportBaseline {
+			// Already-verified players after a stale gap or drive auto-reanchor on
+			// two consecutive accurate walking fixes (>= 4s apart, 15m+, <= 7.0 m/s)
+			// without crediting distance, discoveries, or rewards for the skipped gap.
+			rawDist := geo.HaversineMeters(*prevLat, *prevLon, req.Lat, req.Lon)
+			rawElapsed := now.Sub(*prevAt).Seconds()
+			if rawElapsed >= 4.0 && rawElapsed <= maxLocationReportGap.Seconds() &&
+				rawDist >= 15.0 && rawDist <= maxCredibleMovementSpeedMPS*rawElapsed+gpsJitterGraceM &&
+				rawDist/rawElapsed <= 7.0 {
+				verifiedH3, verifiedLat, verifiedLon = &currentH3, &req.Lat, &req.Lon
+				revalidationRequired = false
+				revalidated = true
+				updateRawForReanchor = true
+			} else {
+				revalidationRequired = true
+				updateRawForReanchor = true
+			}
 		} else {
 			revalidationRequired = true
 		}
@@ -905,6 +926,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			movement.accepted = false
 			movement.rebaseline = true
 			revalidationRequired = true
+			if hasVerifiedAnchor && req.AccuracyM <= 50 {
+				updateRawForReanchor = true
+			}
 		}
 	}
 
@@ -1055,15 +1079,16 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		revalidationRequired = false
 	}
 	verifyLocation := movement.accepted || revalidated
-	// Only accepted movement or a first report may advance raw baseline
-	// coordinates. Revalidation may refresh its clock, never its position.
-	advanceReportBaseline := movement.accepted || (!hasReportBaseline && !hasVerifiedAnchor)
+	// Only accepted movement, a first report, or a verified-player re-anchor
+	// candidate may advance raw baseline coordinates. Ordinary near-anchor
+	// revalidation refreshes its clock and restores raw coords to the verified anchor.
+	advanceReportBaseline := movement.accepted || (!hasReportBaseline && !hasVerifiedAnchor) || updateRawForReanchor
 	refreshReportBaselineAt := advanceReportBaseline || ((revalidated || onboardingRevalidated) && hasReportBaseline)
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET last_reported_h3 = CASE WHEN $16 THEN $1 ELSE last_reported_h3 END,
-		    last_reported_lat = CASE WHEN $16 THEN $2 ELSE last_reported_lat END,
-		    last_reported_lon = CASE WHEN $16 THEN $3 ELSE last_reported_lon END,
+		SET last_reported_h3 = CASE WHEN $16 THEN $1 WHEN $20 THEN $4 ELSE last_reported_h3 END,
+		    last_reported_lat = CASE WHEN $16 THEN $2 WHEN $20 THEN $5 ELSE last_reported_lat END,
+		    last_reported_lon = CASE WHEN $16 THEN $3 WHEN $20 THEN $6 ELSE last_reported_lon END,
 		    last_reported_at = CASE WHEN $19 THEN $18 ELSE last_reported_at END,
 		    last_h3 = $4, last_lat = $5, last_lon = $6,
 		    last_location_at = CASE WHEN $12 THEN $18 ELSE last_location_at END,
@@ -1074,7 +1099,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		WHERE id = $15
 	`, currentH3, req.Lat, req.Lon, verifiedH3, verifiedLat, verifiedLon,
 		newWalked, new500, new2km, updatedResRaw, msEra, verifyLocation,
-		expeditionCoins, newBeaconExpiresAt, playerID, advanceReportBaseline, revalidationRequired, now, refreshReportBaselineAt); err != nil {
+		expeditionCoins, newBeaconExpiresAt, playerID, advanceReportBaseline, revalidationRequired, now, refreshReportBaselineAt, restoreRawToVerified); err != nil {
 		return LocationResponse{}, fmt.Errorf("update player location: %w", err)
 	}
 	if expeditionCoins > 0 {

@@ -18,6 +18,7 @@ data class GameSettings(
     val alertResourceCaches: Boolean = true,
     val alertMilestones: Boolean = true,
     val alertVibrate: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
 )
 
 class SessionStore(context: Context) {
@@ -61,6 +62,7 @@ class SessionStore(context: Context) {
         alertResourceCaches = prefs.getBoolean(KEY_ALERT_CACHES, true),
         alertMilestones = prefs.getBoolean(KEY_ALERT_MILESTONES, true),
         alertVibrate = prefs.getBoolean(KEY_ALERT_VIBRATE, true),
+        soundEffectsEnabled = prefs.getBoolean(KEY_SFX_ENABLED, true),
     )
 
     fun saveSettings(settings: GameSettings) {
@@ -73,6 +75,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_ALERT_CACHES, settings.alertResourceCaches)
             .putBoolean(KEY_ALERT_MILESTONES, settings.alertMilestones)
             .putBoolean(KEY_ALERT_VIBRATE, settings.alertVibrate)
+            .putBoolean(KEY_SFX_ENABLED, settings.soundEffectsEnabled)
             .apply()
     }
 
@@ -88,5 +91,6 @@ class SessionStore(context: Context) {
         private const val KEY_ALERT_CACHES = "alert_resource_caches"
         private const val KEY_ALERT_MILESTONES = "alert_milestones"
         private const val KEY_ALERT_VIBRATE = "alert_vibrate"
+        private const val KEY_SFX_ENABLED = "sound_effects_enabled"
     }
 }

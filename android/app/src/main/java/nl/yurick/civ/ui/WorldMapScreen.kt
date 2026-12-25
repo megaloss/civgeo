@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -1100,6 +1103,33 @@ private fun HudCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        var showGpsDetail by remember { mutableStateOf(false) }
+                        val gpsDotColor = when (state.gpsStatus) {
+                            GpsStatus.VERIFIED -> Color(0xFF43A047)
+                            GpsStatus.REANCHORING -> Color(0xFFFFB300)
+                            GpsStatus.LOST -> Color(0xFFE53935)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .background(gpsDotColor, androidx.compose.foundation.shape.CircleShape)
+                                .border(1.dp, Color(0xFF3E2A1A), androidx.compose.foundation.shape.CircleShape)
+                                .clickable { showGpsDetail = !showGpsDetail },
+                        )
+                        DropdownMenu(
+                            expanded = showGpsDetail,
+                            onDismissRequest = { showGpsDetail = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = state.gpsStatusDetail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                },
+                                onClick = { showGpsDetail = false },
+                            )
+                        }
                         Image(
                             painter = painterResource(R.drawable.hud_era),
                             contentDescription = "Era Score",

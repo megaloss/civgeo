@@ -38,8 +38,15 @@ func TestValidateMovementGatesFirstFixAndShortTeleports(t *testing.T) {
 		t.Fatalf("repeated fix must not grant discovery: %+v, %v", decision, err)
 	}
 
-	// A roughly 111m jump in one second is under the 150m old speed-check hole,
-	// but still exceeds walking/cycling credit speed and is rejected here.
+	// A roughly 40m urban GPS jitter spike in 3s is absorbed by the 30m grace buffer.
+	jitterAt := now.Add(-3 * time.Second)
+	jitterReq := LocationRequest{Lat: lat1 + 0.00036, Lon: lon1, AccuracyM: 12}
+	decision, err = validateMovement(cfg, &lat1, &lon1, &jitterAt, cell1, cell1, jitterReq, now)
+	if err != nil || !decision.accepted {
+		t.Fatalf("short GPS jitter spike rejected: decision=%+v err=%v", decision, err)
+	}
+
+	// A roughly 111m jump in one second still exceeds 15m/s + 30m grace and is rejected.
 	decision, err = validateMovement(cfg, &lat1, &lon1, &previousAt, cell1, cell2, req, now)
 	var appErr *AppError
 	if !errors.As(err, &appErr) || appErr.Status != http.StatusUnprocessableEntity || appErr.Code != "impossible_movement" {

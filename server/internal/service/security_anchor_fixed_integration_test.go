@@ -32,7 +32,7 @@ func TestLocationPostgresRepeatedNearAnchorReportsCannotDriftTrust(t *testing.T)
 	if distance := geo.HaversineMeters(fixedAnchorLat, fixedAnchorLon, fixedDriftLat, fixedDriftLon); distance >= 15 {
 		t.Fatalf("fixture distance=%fm, want sub-15m drift", distance)
 	}
-	verifiedAt := time.Now().UTC().Add(-31 * time.Second).Truncate(time.Microsecond)
+	verifiedAt := time.Now().UTC().Add(-95 * time.Second).Truncate(time.Microsecond)
 	if _, err := pool.Exec(ctx, `
 		UPDATE players SET last_reported_h3 = $2, last_reported_lat = $3,
 		       last_reported_lon = $4, last_reported_at = $5,
@@ -63,7 +63,7 @@ func TestLocationPostgresRepeatedNearAnchorReportsCannotDriftTrust(t *testing.T)
 		}
 		// Keep the next report on the stale side of the cadence while leaving
 		// the verified anchor itself unchanged.
-		if _, err := pool.Exec(ctx, `UPDATE players SET verified_location_at = now() - interval '31 seconds', last_location_at = now() - interval '31 seconds' WHERE id = $1`, playerID); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE players SET verified_location_at = now() - interval '95 seconds', last_location_at = now() - interval '95 seconds' WHERE id = $1`, playerID); err != nil {
 			t.Fatal(err)
 		}
 	}

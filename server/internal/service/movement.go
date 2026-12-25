@@ -11,12 +11,14 @@ import (
 )
 
 const (
-	// Android's slowest profile reports every 25 seconds. Five seconds of
-	// tolerance covers scheduling jitter without allowing minutes of unseen travel.
-	maxLocationReportGap = 30 * time.Second
-	// Strongest creditable cycling buff is 9.25m/s. A small margin covers GPS
-	// noise, but a 500m/119s jump is far beyond this cadence-based bound.
-	maxCredibleMovementSpeedMPS = 12.0
+	// Android profiles report every 6s/10s/15s. A 90-second window covers
+	// pocket/screen-off scheduling jitter without allowing long unseen teleports.
+	maxLocationReportGap = 90 * time.Second
+	// Strongest creditable cycling buff is 9.25m/s. A 15m/s ceiling plus a 30m
+	// GPS jitter buffer prevents false rejections from short urban bounce spikes,
+	// while distance credit stays capped at walking/cycling speed.
+	maxCredibleMovementSpeedMPS = 15.0
+	gpsJitterGraceM             = 30.0
 )
 
 // LocationRequest is sent periodically by the mobile client. The server derives
@@ -57,8 +59,9 @@ func validateMovement(cfg config.Config, previousLat, previousLon *float64, prev
 	}
 
 	// Bound displacement independently of configurable outer speed and credit
-	// calculations. Longer reports cannot turn a teleport into a slow walk.
-	if distance > maxCredibleMovementSpeedMPS*elapsed {
+	// calculations. Include a 30m GPS jitter buffer so brief urban bounce spikes
+	// do not trigger false rejections; distance credit stays capped separately.
+	if distance > maxCredibleMovementSpeedMPS*elapsed+gpsJitterGraceM {
 		return movementDecision{}, newAppError(http.StatusUnprocessableEntity, "impossible_movement", "movement exceeds credible distance for report interval")
 	}
 
@@ -78,7 +81,7 @@ func validateMovement(cfg config.Config, previousLat, previousLon *float64, prev
 		}
 		// H3 res-10 cells are about 65m across. Bound impossible short teleports
 		// independently of the distance allowance used for normal GPS noise.
-		maxJump := int(math.Ceil(maxCredibleMovementSpeedMPS*elapsed/45.0)) + 2
+		maxJump := int(math.Ceil((maxCredibleMovementSpeedMPS*elapsed+gpsJitterGraceM)/45.0)) + 2
 		if maxJump < 1 {
 			maxJump = 1
 		}
