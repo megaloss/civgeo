@@ -288,3 +288,27 @@ func clipVisibleTerritoryBoundary(
 	}
 	return inTerritorySet, nil
 }
+
+// populateStructureTerritoryAndShares computes Connected, InTerritory, Steward/share
+// fields, and InHomeRange on a single StructureDTO before returning it from mutations.
+func populateStructureTerritoryAndShares(
+	ctx context.Context,
+	q querier,
+	playerID, factionID string,
+	homeID *string,
+	st *domain.StructureDTO,
+) error {
+	terr, _, _, err := loadPlayerTerritory(ctx, q, playerID, factionID, homeID, false)
+	if err != nil {
+		return err
+	}
+	st.Connected = terr.ConnectedIDs[st.ID]
+	st.InTerritory = terr.ContainsHex(st.H3Index)
+	single := []domain.StructureDTO{*st}
+	if err := attachStructureShares(ctx, q, playerID, single); err != nil {
+		return err
+	}
+	annotateStructuresInHomeRange(playerID, single)
+	*st = single[0]
+	return nil
+}

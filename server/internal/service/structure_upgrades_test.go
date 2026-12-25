@@ -111,12 +111,23 @@ func TestStructureUpgradesPostgresTerrainCollectAndUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO structure_shares (structure_id, player_id, wood, stone)
+		VALUES ($1, $2, 40, 20)
+	`, wsID, playerID); err != nil {
+		t.Fatal(err)
+	}
+
 	col, err := svc.CollectStructureOutput(ctx, playerID, wsID)
 	if err != nil {
 		t.Fatalf("collect workshop failed: %v", err)
 	}
 	if col.Collected.Wood < 15 || col.Collected.Stone < 10 {
 		t.Fatalf("unexpected workshop collected output: %+v", col.Collected)
+	}
+	if !col.Structure.Connected || !col.Structure.InTerritory || col.Structure.StewardID == nil || col.Structure.MyShareScore <= 0 {
+		t.Fatalf("collect workshop missing territory/share metadata: connected=%v inTerr=%v steward=%v share=%v",
+			col.Structure.Connected, col.Structure.InTerritory, col.Structure.StewardID, col.Structure.MyShareScore)
 	}
 
 	upg, err := svc.UpgradeStructure(ctx, playerID, wsID)
@@ -125,6 +136,10 @@ func TestStructureUpgradesPostgresTerrainCollectAndUpgrade(t *testing.T) {
 	}
 	if upg.Structure.Level != 2 || upg.Title != "Steam Factory" || upg.EraScoreGained != UpgradeEraReward {
 		t.Fatalf("unexpected upgrade response: %+v", upg)
+	}
+	if !upg.Structure.Connected || !upg.Structure.InTerritory || upg.Structure.StewardID == nil || upg.Structure.MyShareScore <= 0 {
+		t.Fatalf("upgrade workshop missing territory/share metadata: connected=%v inTerr=%v steward=%v share=%v",
+			upg.Structure.Connected, upg.Structure.InTerritory, upg.Structure.StewardID, upg.Structure.MyShareScore)
 	}
 	_ = domain.Resources{}
 }

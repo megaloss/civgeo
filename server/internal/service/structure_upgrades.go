@@ -170,12 +170,12 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 	var factionID, username string
 	var playerResRaw []byte
 	var coins int
-	var lastH3 *string
+	var lastH3, homeID *string
 	if err := tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, coins,
+		SELECT faction_id::text, username, resources, coins, home_structure_id::text,
 		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
 		FROM players WHERE id = $1 FOR UPDATE
-	`, playerID).Scan(&factionID, &username, &playerResRaw, &coins, &lastH3); err != nil {
+	`, playerID).Scan(&factionID, &username, &playerResRaw, &coins, &homeID, &lastH3); err != nil {
 		return UpgradeStructureResponse{}, err
 	}
 	if factionID != st.FactionID {
@@ -252,6 +252,9 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 	st.BuildRadius = newBuild
 	_ = json.Unmarshal(costRaw, &st.Cost)
 	_ = json.Unmarshal(progRaw, &st.Progress)
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
 
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureUpgraded", map[string]any{
 		"structure_id": st.ID,
@@ -376,6 +379,9 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 	st.LastProducedAt = &now
 	_ = json.Unmarshal(costRaw, &st.Cost)
 	_ = json.Unmarshal(progRaw, &st.Progress)
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
+		return CollectStructureResponse{}, err
+	}
 
 	var playerRes domain.Resources
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {

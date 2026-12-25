@@ -639,8 +639,8 @@ func (s *StructureService) PutStructureForSale(ctx context.Context, playerID, st
 		return domain.StructureDTO{}, err
 	}
 	var factionID string
-	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
+	var lastH3, homeID *string
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &homeID, &lastH3); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("load player for sale: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -686,14 +686,13 @@ func (s *StructureService) PutStructureForSale(ctx context.Context, playerID, st
 	st.SalePriceCoins = &saleCoins
 	st.SaleResources = &saleRes
 	st.SoleFunded = true
-	single := []domain.StructureDTO{st}
-	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
 		return domain.StructureDTO{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("commit for-sale tx: %w", err)
 	}
-	return single[0], nil
+	return st, nil
 }
 
 // CancelStructureSale removes the for-sale listing from a structure.
@@ -709,8 +708,8 @@ func (s *StructureService) CancelStructureSale(ctx context.Context, playerID, st
 		return domain.StructureDTO{}, err
 	}
 	var factionID string
-	var lastH3 *string
-	if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &lastH3); err != nil {
+	var lastH3, homeID *string
+	if err := tx.QueryRow(ctx, `SELECT faction_id::text, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&factionID, &homeID, &lastH3); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("load player for cancel-sale: %w", err)
 	}
 	if st.FactionID != factionID {
@@ -739,14 +738,13 @@ func (s *StructureService) CancelStructureSale(ctx context.Context, playerID, st
 	st.IsForSale = false
 	st.SalePriceCoins = nil
 	st.SaleResources = nil
-	single := []domain.StructureDTO{st}
-	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
 		return domain.StructureDTO{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return domain.StructureDTO{}, fmt.Errorf("commit cancel-sale tx: %w", err)
 	}
-	return single[0], nil
+	return st, nil
 }
 
 // BuyStructure atomically transfers ownership & 100% Steward equity of a for-sale structure at k <= 1.
@@ -814,6 +812,7 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	sort.Strings(ids)
 	type lp struct {
 		factionID string
+		homeID    *string
 		lastH3    *string
 		coins     int
 		res       domain.Resources
@@ -822,7 +821,7 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	for _, pid := range ids {
 		var p lp
 		var raw []byte
-		if err := tx.QueryRow(ctx, `SELECT faction_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, coins, resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&p.factionID, &p.lastH3, &p.coins, &raw); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT faction_id::text, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, coins, resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&p.factionID, &p.homeID, &p.lastH3, &p.coins, &raw); err != nil {
 			return BuyStructureResponse{}, fmt.Errorf("lock player %s: %w", pid, err)
 		}
 		if err := json.Unmarshal(raw, &p.res); err != nil {
@@ -912,8 +911,7 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	st.SalePriceCoins = nil
 	st.SaleResources = nil
 	st.SoleFunded = true
-	single = []domain.StructureDTO{st}
-	if err := attachStructureShares(ctx, tx, buyerID, single); err != nil {
+	if err := populateStructureTerritoryAndShares(ctx, tx, buyerID, buyer.factionID, buyer.homeID, &st); err != nil {
 		return BuyStructureResponse{}, err
 	}
 
@@ -937,7 +935,7 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 		return BuyStructureResponse{}, err
 	}
 	return BuyStructureResponse{
-		Structure: single[0],
+		Structure: st,
 		PaidRes:   paidRes,
 		PaidCoins: paidCoins,
 		Player:    profile,
@@ -1113,8 +1111,7 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 		return RelocateStructureResponse{}, fmt.Errorf("relocate structure: %w", err)
 	}
 	st.H3Index = newH3Index
-	single := []domain.StructureDTO{st}
-	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
 		return RelocateStructureResponse{}, err
 	}
 
@@ -1138,7 +1135,7 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 		return RelocateStructureResponse{}, err
 	}
 	return RelocateStructureResponse{
-		Structure: single[0],
+		Structure: st,
 		FeeCoins:  fee,
 		Player:    profile,
 	}, nil

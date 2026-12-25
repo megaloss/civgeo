@@ -603,6 +603,8 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 		return UpgradeHomeResponse{}, err
 	}
 
+	st.Connected = true
+	st.InTerritory = true
 	single := []domain.StructureDTO{st}
 	if err := attachStructureShares(ctx, tx, playerID, single); err != nil {
 		return UpgradeHomeResponse{}, err
