@@ -20,6 +20,8 @@ type Config struct {
 	MaxSpeedMPS           float64
 	APKFilePath           string
 	TilesDir              string
+	SeasonTheme           string
+	SeasonTilesDir        string
 	BuildRadiusHut        int
 	BuildRadiusFarm       int
 	BuildRadiusMarket     int
@@ -36,8 +38,10 @@ func Load() (Config, error) {
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		Port:        getEnvOrDefault("PORT", "8080"),
-		APKFilePath: os.Getenv("APK_FILE_PATH"),
-		TilesDir:    os.Getenv("TILES_DIR"),
+		APKFilePath:    os.Getenv("APK_FILE_PATH"),
+		TilesDir:       os.Getenv("TILES_DIR"),
+		SeasonTheme:    strings.ToLower(strings.TrimSpace(os.Getenv("SEASON_THEME"))),
+		SeasonTilesDir: strings.TrimSpace(os.Getenv("SEASON_TILES_DIR")),
 	}
 	if cfg.DevMode, err = getEnvBool("DEV_MODE", false); err != nil {
 		return Config{}, err

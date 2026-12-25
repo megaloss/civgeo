@@ -394,6 +394,7 @@ fun WorldMapScreen(
         state.currentH3,
         state.player,
         state.homePlaceH3,
+        state.seasonTheme,
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
         syncWorldSources(style, state)
@@ -803,6 +804,7 @@ fun WorldMapScreen(
             marketError = state.marketError,
             previewBuildKind = state.previewBuildKind,
             isBusy = state.isSyncing,
+            bannerMessage = state.bannerMessage,
             onDismiss = viewModel::dismissSheet,
             onPreviewBuildKind = viewModel::setPreviewBuildKind,
             onClaimFinding = viewModel::claimFinding,
@@ -923,6 +925,43 @@ fun WorldMapScreen(
                 isBusy = state.isSyncing,
                 errorText = state.bannerMessage,
                 onConfirm = viewModel::chooseKin,
+            )
+        }
+
+        if (state.seasonTheme == "christmas") {
+            ChristmasSnowOverlay(modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun ChristmasSnowOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "xmasSnow")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "xmasSnowProgress",
+    )
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        for (i in 0 until 36) {
+            val seedX = ((i * 73) % 100) / 100f
+            val seedY = ((i * 41) % 100) / 100f
+            val speed = 1f + (i % 3)
+            val sway = kotlin.math.sin(((progress * 2f * kotlin.math.PI) + i * 0.9).toDouble()).toFloat() * 14f
+            val x = (seedX * w + sway + w) % w
+            val y = ((seedY + progress * speed) % 1f) * h
+            val r = 2.2f + (i % 4) * 1.1f
+            drawCircle(
+                color = Color.White.copy(alpha = 0.36f + (i % 3) * 0.14f),
+                radius = r,
+                center = androidx.compose.ui.geometry.Offset(x, y),
             )
         }
     }
@@ -1545,6 +1584,23 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     for (key in KinCatalog.ALL_SPRITE_KEYS) {
         style.addImage(key, decodeSprite(context, KinCatalog.drawableRes(key)))
     }
+    // Reversible Christmas sprite variants (registered alongside untouched originals).
+    style.addImage("xmas_res_tree_pine", decodeSprite(context, R.drawable.xmas_res_tree_pine))
+    style.addImage("xmas_res_tree_oak", decodeSprite(context, R.drawable.xmas_res_tree_oak))
+    style.addImage("xmas_struct_hut", decodeSprite(context, R.drawable.xmas_struct_hut))
+    style.addImage("xmas_struct_hut_lv2", decodeSprite(context, R.drawable.xmas_struct_hut_lv2))
+    style.addImage("xmas_struct_hut_lv3", decodeSprite(context, R.drawable.xmas_struct_hut_lv3))
+    style.addImage("xmas_struct_hut_lv4", decodeSprite(context, R.drawable.xmas_struct_hut_lv4))
+    style.addImage("xmas_struct_farm", decodeSprite(context, R.drawable.xmas_struct_farm))
+    style.addImage("xmas_struct_farm_lv2", decodeSprite(context, R.drawable.xmas_struct_farm_lv2))
+    style.addImage("xmas_struct_market", decodeSprite(context, R.drawable.xmas_struct_market))
+    style.addImage("xmas_struct_watchtower", decodeSprite(context, R.drawable.xmas_struct_watchtower))
+    style.addImage("xmas_struct_watchtower_lv2", decodeSprite(context, R.drawable.xmas_struct_watchtower_lv2))
+    style.addImage("xmas_struct_outpost", decodeSprite(context, R.drawable.xmas_struct_outpost))
+    style.addImage("xmas_struct_outpost_lv2", decodeSprite(context, R.drawable.xmas_struct_outpost_lv2))
+    style.addImage("xmas_struct_monument", decodeSprite(context, R.drawable.xmas_struct_monument))
+    style.addImage("xmas_struct_monument_lv2", decodeSprite(context, R.drawable.xmas_struct_monument_lv2))
+    style.addImage("xmas_relic_treasure_chest", decodeSprite(context, R.drawable.xmas_relic_treasure_chest))
 
     val now = System.currentTimeMillis()
     val occupiedH3 = state.occupiedH3()
@@ -1558,13 +1614,13 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3)))
     style.addSource(GeoJsonSource(SRC_RELOCATE_RING, GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null)))
     style.addSource(GeoJsonSource(SRC_PLACES, URI("$tileBaseUrl/api/v1/tiles/places.geojson?r=$tileNonce")))
-    style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now)))
+    style.addSource(GeoJsonSource(SRC_RESOURCES, GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now, state.seasonTheme)))
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
-    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme)))
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
-    style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById, state.seasonTheme)))
     style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_TRAIL_LINE, GeoJsonBuilder.buildTrailRouteGeoJson(state.activeTrail)))
     style.addSource(GeoJsonSource(SRC_TRAIL_POINTS, GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail)))
@@ -2172,7 +2228,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_RELOCATE_RING)
         ?.setGeoJson(GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null))
     style.getSourceAs<GeoJsonSource>(SRC_RESOURCES)
-        ?.setGeoJson(GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now))
+        ?.setGeoJson(GeoJsonBuilder.buildResourceNodesGeoJson(state.hexesById.values, occupiedH3, now, state.seasonTheme))
     style.getSourceAs<GeoJsonSource>(SRC_SHROUD)
         ?.setGeoJson(GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values))
     style.getSourceAs<GeoJsonSource>(SRC_FOG)
@@ -2180,11 +2236,11 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_HARVEST_PIPS)
         ?.setGeoJson(GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
-        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById))
+        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme))
     style.getSourceAs<GeoJsonSource>(SRC_CLAIMED_RELICS)
         ?.setGeoJson(GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
-        ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById))
+        ?.setGeoJson(GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById, state.seasonTheme))
     style.getSourceAs<GeoJsonSource>(SRC_WANDERING)
         ?.setGeoJson(GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_TRAIL_LINE)

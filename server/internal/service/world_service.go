@@ -49,6 +49,7 @@ type BootstrapResponse struct {
 	SlottedRelics     []domain.SlottedRelicDTO     `json:"slotted_relics"`
 	CollectedRelics   []domain.CollectedRelicDTO   `json:"collected_relics"`
 	HomeTier          *domain.HomeTierInfoDTO      `json:"home_tier,omitempty"`
+	SeasonTheme       string                       `json:"season_theme,omitempty"`
 	LatestSeq         int64                        `json:"latest_seq"`
 }
 
@@ -348,6 +349,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		SlottedRelics:     slottedRelics,
 		CollectedRelics:   collectedRelics,
 		HomeTier:          BuildHomeTierInfo(player.HomeLevel),
+		SeasonTheme:       s.cfg.SeasonTheme,
 		LatestSeq:         0, // Event delta cursors start at zero; bootstrap is a snapshot.
 	}, nil
 }

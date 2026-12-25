@@ -72,6 +72,8 @@ func main() {
 		SessionValidator: auth.NewPostgresSessionValidator(pool),
 		APKFilePath:      cfg.APKFilePath,
 		TilesDir:         cfg.TilesDir,
+		SeasonTheme:      cfg.SeasonTheme,
+		SeasonTilesDir:   cfg.SeasonTilesDir,
 		Logger:           logger,
 		AuthService:      service.NewAuthService(pool, cfg.JWTSecret),
 		WorldService:     service.NewWorldService(pool, cfg, bus),

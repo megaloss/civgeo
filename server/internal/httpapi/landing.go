@@ -48,6 +48,8 @@ type landingPageData struct {
 	VersionName   string
 	APKSizeHuman  string
 	UpdatedDate   string
+	SeasonTheme   string
+	IsChristmas   bool
 	LatestRelease *releaseNote
 	OlderReleases []releaseNote
 }
@@ -102,7 +104,7 @@ func formatBytes(b int64) string {
 	}
 }
 
-func handleLandingPage(apkPath string) http.HandlerFunc {
+func handleLandingPage(apkPath, seasonTheme string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var data landingPageData
 		if ver, err := readAppVersion(apkPath); err == nil {
@@ -118,6 +120,8 @@ func handleLandingPage(apkPath string) http.HandlerFunc {
 				UpdatedDate:  updatedDate,
 			}
 		}
+		data.SeasonTheme = seasonTheme
+		data.IsChristmas = seasonTheme == "christmas"
 
 		if len(embeddedReleases) > 0 {
 			latest := embeddedReleases[0]

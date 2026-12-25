@@ -26,6 +26,8 @@ type Dependencies struct {
 	SessionValidator auth.SessionValidator
 	APKFilePath      string
 	TilesDir         string
+	SeasonTheme      string
+	SeasonTilesDir   string
 	Logger           *slog.Logger
 	healthCheck      func(context.Context) error
 	AuthService      *service.AuthService
@@ -55,8 +57,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	staticIPLimit := rateLimitIP(newTokenBucketLimiter(publicStaticRatePerSec, publicStaticBurst), trustedProxies)
 	downloadIPLimit := rateLimitIP(newTokenBucketLimiter(publicDownloadRatePerSec, publicDownloadBurst), trustedProxies)
 
-	r.With(staticIPLimit).Get("/", handleLandingPage(deps.APKFilePath))
-	r.With(staticIPLimit).Head("/", handleLandingPage(deps.APKFilePath))
+	r.With(staticIPLimit).Get("/", handleLandingPage(deps.APKFilePath, deps.SeasonTheme))
+	r.With(staticIPLimit).Head("/", handleLandingPage(deps.APKFilePath, deps.SeasonTheme))
 	r.With(staticIPLimit).Get("/assets/{file}", handleWebAsset())
 	r.With(staticIPLimit).Head("/assets/{file}", handleWebAsset())
 	r.With(downloadIPLimit).Get("/download/civgeo.apk", handleDownloadAPK(deps.APKFilePath))
@@ -165,7 +167,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Use(rateLimitPlayerFamily("tiles", newTokenBucketLimiter(25, 120)))
 				r.Use(auth.SessionMiddleware(deps.SessionValidator, writeError))
 				r.Get("/tiles/places.geojson", handleServeAuthedPlaces(deps.TilesDir, deps.WorldService, deps.Logger))
-				r.Get("/tiles/{z}/{x}/{y}", handleServeAuthedTile(deps.TilesDir, deps.WorldService, deps.Logger))
+				r.Get("/tiles/{z}/{x}/{y}", handleServeAuthedTile(deps.TilesDir, deps.SeasonTheme, deps.SeasonTilesDir, deps.WorldService, deps.Logger))
 			})
 		})
 	})

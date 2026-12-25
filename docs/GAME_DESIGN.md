@@ -439,5 +439,12 @@ Sprite keys follow `kin_<kin>_t<1..4>` (rendered in unified Minish Cap style wit
 * Existing accounts with `kin = NULL` receive a one-time free picker (`POST /api/v1/account/kin`); once chosen, changing returns `409 kin_already_chosen`.
 * `players.kin` represents player identity and is preserved across `POST /api/v1/account/reset` (while `avatar_tier` returns to `t1` with Era Score `0`).
 
+## 14. Seasonal Visual Themes (`SEASON_THEME`)
+
+CivGeo supports purely visual, server-controlled seasonal themes driven by the `SEASON_THEME` environment variable (`""` by default, `"christmas"` during the winter holidays):
+* **Non-Destructive & Instantly Reversible**: All original sprites and base map tiles (`/app/tiles`) remain untouched. Christmas variants use `xmas_`-prefixed sprite keys and a separate `SEASON_TILES_DIR` (`tiles_christmas/`). Clearing `SEASON_THEME=""` reverts tiles, sprites, falling snow, and the web landing page banner immediately without an APK update.
+* **Client & Web Signaling**: `GET /api/v1/world/bootstrap` and `GET /api/v1/state` expose `season_theme` (`"christmas"` or omitted when default), and `GET /` adds a subtle snow header and holiday greeting while active.
+* **Christmas Decorations**: Snow-dusted oak/pine trees with warm fairy lights & star topper, snow-capped tile-baked houses/landmarks/bushes with wreaths & warm glowing windows, festive player/co-op structures, gift-wrapped Treasure Chests (`xmas_relic_treasure_chest`), deterministic seamless snow patches across ground tiles, and a lightweight falling snow overlay on Android.
+
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

@@ -211,11 +211,65 @@ def _build_water_pattern() -> np.ndarray:
     return np.asarray(img, dtype=np.uint8)
 
 
+def _add_snow_patches(d: ImageDraw.ImageDraw, rng: random.Random, count: int) -> None:
+    for _ in range(count):
+        cx, cy = rng.uniform(0, TILE_SIZE), rng.uniform(0, TILE_SIZE)
+        rx, ry = rng.uniform(12, 34), rng.uniform(8, 22)
+        _wrap_ellipse(d, cx + 1.5, cy + 2.0, rx, ry, (206, 228, 244, 185))
+        _wrap_ellipse(d, cx, cy, rx * 0.92, ry * 0.88, (246, 251, 255, 215))
+
+
+def _build_winter_grass_pattern() -> np.ndarray:
+    rng = random.Random(6006)
+    img = Image.new("RGB", (TILE_SIZE, TILE_SIZE), (138, 194, 146))
+    d = ImageDraw.Draw(img, "RGBA")
+    for _ in range(75):
+        cx, cy = rng.uniform(0, TILE_SIZE), rng.uniform(0, TILE_SIZE)
+        rx, ry = rng.uniform(14, 34), rng.uniform(10, 22)
+        col = (164, 212, 168, 125) if rng.random() < 0.6 else (112, 174, 126, 110)
+        _wrap_ellipse(d, cx, cy, rx, ry, col)
+    _add_snow_patches(d, rng, 20)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _build_winter_farmland_pattern() -> np.ndarray:
+    rng = random.Random(7007)
+    img = Image.new("RGB", (TILE_SIZE, TILE_SIZE), (170, 208, 164))
+    d = ImageDraw.Draw(img, "RGBA")
+    for y in range(0, TILE_SIZE, 16):
+        _wrap_line(d, 0, y, TILE_SIZE, y, (142, 182, 138, 95), 2)
+        _wrap_line(d, 0, y + 3, TILE_SIZE, y + 3, (238, 246, 252, 165), 3)
+    _add_snow_patches(d, rng, 24)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _build_winter_park_pattern() -> np.ndarray:
+    rng = random.Random(8008)
+    img = Image.new("RGB", (TILE_SIZE, TILE_SIZE), (144, 202, 152))
+    d = ImageDraw.Draw(img, "RGBA")
+    for _ in range(60):
+        _wrap_ellipse(d, rng.uniform(0, TILE_SIZE), rng.uniform(0, TILE_SIZE), rng.uniform(14, 30), rng.uniform(10, 22), (176, 218, 182, 125))
+    _add_snow_patches(d, rng, 26)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _build_winter_plaza_pattern() -> np.ndarray:
+    rng = random.Random(9009)
+    base = Image.fromarray(_build_plaza_pattern()).convert("RGB")
+    d = ImageDraw.Draw(base, "RGBA")
+    _add_snow_patches(d, rng, 10)
+    return np.asarray(base, dtype=np.uint8)
+
+
 GRASS_PATTERN = _build_grass_pattern()
 FARMLAND_PATTERN = _build_farmland_pattern()
 PARK_PATTERN = _build_park_pattern()
 PLAZA_PATTERN = _build_plaza_pattern()
 WATER_PATTERN = _build_water_pattern()
+WINTER_GRASS_PATTERN = _build_winter_grass_pattern()
+WINTER_FARMLAND_PATTERN = _build_winter_farmland_pattern()
+WINTER_PARK_PATTERN = _build_winter_park_pattern()
+WINTER_PLAZA_PATTERN = _build_winter_plaza_pattern()
 
 
 def _tile_pattern(pattern: np.ndarray, tx: int, ty: int, margin: int = MARGIN, out_size: int = CANVAS_SIZE) -> np.ndarray:
@@ -258,15 +312,18 @@ _BASE_SPRITES: dict[str, Image.Image] = {}
 _SCALED_SPRITES: dict[tuple[str, int], Image.Image] = {}
 
 
-def _load_sprite(name: str, px: int) -> Image.Image:
-    key = (name, px)
+def _load_sprite(name: str, px: int, season: str = "") -> Image.Image:
+    sprite_name = name
+    if season == "christmas" and (_ASSETS_DIR / f"xmas_{name}.png").exists():
+        sprite_name = f"xmas_{name}"
+    key = (sprite_name, px)
     cached = _SCALED_SPRITES.get(key)
     if cached is not None:
         return cached
-    base = _BASE_SPRITES.get(name)
+    base = _BASE_SPRITES.get(sprite_name)
     if base is None:
-        base = Image.open(_ASSETS_DIR / f"{name}.png").convert("RGBA")
-        _BASE_SPRITES[name] = base
+        base = Image.open(_ASSETS_DIR / f"{sprite_name}.png").convert("RGBA")
+        _BASE_SPRITES[sprite_name] = base
     scaled = base.resize((px, px), Image.Resampling.LANCZOS)
     _SCALED_SPRITES[key] = scaled
     return scaled
@@ -519,7 +576,7 @@ def _draw_lines(draw: ImageDraw.ImageDraw, geoms: list[Any], indices: Any, matri
                 draw.ellipse([end_pt[0] - r, end_pt[1] - r, end_pt[0] + r, end_pt[1] + r], fill=color)
 
 
-def _draw_minish_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, radius: float) -> None:
+def _draw_minish_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, radius: float, season: str = "", seed: int = 0) -> None:
     # Cast shadow
     draw.ellipse([cx - radius * 0.9, cy - radius * 0.45, cx + radius * 1.05, cy + radius * 1.08], fill=(38, 96, 44, 185))
     # Dark rim & scalloped base lobe
@@ -530,8 +587,20 @@ def _draw_minish_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, ra
     # Scalloped leaf puffs (left, right, top)
     for ox, oy, sr in ((-r * 0.38, -r * 0.14, r * 0.48), (r * 0.36, -r * 0.08, r * 0.46), (-r * 0.06, -r * 0.40, r * 0.52)):
         draw.ellipse([cx + ox - sr, cy + oy - sr, cx + ox + sr, cy + oy + sr], fill=(92, 198, 86, 245))
-    # Top-left bright Minish sunlight dome
-    draw.ellipse([cx - r * 0.52, cy - r * 0.66, cx + r * 0.36, cy + r * 0.14], fill=(134, 224, 102, 240))
+    if season == "christmas":
+        # Crisp cel snow cap + festive red/gold ornaments on winter forest canopies
+        draw.ellipse([cx - r * 0.60, cy - r * 0.78, cx + r * 0.44, cy + r * 0.02], fill=(214, 234, 248, 245))
+        draw.ellipse([cx - r * 0.56, cy - r * 0.84, cx + r * 0.38, cy - r * 0.08], fill=(250, 253, 255, 250))
+        if r >= 9.0:
+            od = max(1.6, r * 0.14)
+            colors = ((228, 52, 58, 255), (255, 212, 72, 255), (96, 224, 255, 255))
+            c1 = colors[seed % 3]
+            c2 = colors[(seed + 1) % 3]
+            draw.ellipse([cx - r * 0.42 - od, cy + r * 0.16 - od, cx - r * 0.42 + od, cy + r * 0.16 + od], fill=c1)
+            draw.ellipse([cx + r * 0.34 - od, cy + r * 0.22 - od, cx + r * 0.34 + od, cy + r * 0.22 + od], fill=c2)
+    else:
+        # Top-left bright Minish sunlight dome
+        draw.ellipse([cx - r * 0.52, cy - r * 0.66, cx + r * 0.36, cy + r * 0.14], fill=(134, 224, 102, 240))
 
 
 def _render_forest_trees(
@@ -541,6 +610,7 @@ def _render_forest_trees(
     z: int,
     tx: int,
     ty: int,
+    season: str = "",
 ) -> np.ndarray:
     if z < 13 or not forest_geoms:
         return canvas
@@ -578,7 +648,7 @@ def _render_forest_trees(
             r_tree = radius_px * (0.86 + 0.28 * (((h // 10000) % 100) / 100.0))
             px = cx_w * world_px - (tx * TILE_SIZE - MARGIN)
             py = cy_w * world_px - (ty * TILE_SIZE - MARGIN)
-            _draw_minish_tree_canopy(draw, px, py, r_tree)
+            _draw_minish_tree_canopy(draw, px, py, r_tree, season=season, seed=h)
             drew_any = True
 
     if not drew_any:
@@ -636,6 +706,7 @@ def _render_greenery_and_buildings(
     forest_mask: np.ndarray | None,
     park_mask: np.ndarray | None,
     farm_mask: np.ndarray | None,
+    season: str = "",
 ) -> Image.Image:
     if z < 15:
         return img_rgb
@@ -735,7 +806,7 @@ def _render_greenery_and_buildings(
             if sx1 > sx0 and sy1 > sy0:
                 crop_pad = pad if (sx0 == 0 and sy0 == 0 and sx1 == pw and sy1 == ph) else pad.crop((sx0, sy0, sx1, sy1))
                 img_rgba.alpha_composite(crop_pad, dest=(dx + sx0, dy + sy0))
-        _paste_sprite(img_rgba, _load_sprite(sprite_name, target_px), px, py)
+        _paste_sprite(img_rgba, _load_sprite(sprite_name, target_px, season=season), px, py)
 
     return img_rgba.convert("RGB")
 
@@ -746,6 +817,7 @@ def render_tile(
     ty: int,
     layers: MapLayers,
     indices: dict[str, STRtree],
+    season: str = "",
 ) -> Image.Image:
     """Render one seamless 256x256 Minish Cap raster tile."""
     world_px = float(TILE_SIZE * (1 << z))
@@ -760,26 +832,28 @@ def render_tile(
         (ty * TILE_SIZE - MARGIN + CANVAS_SIZE + 16) / world_px,
     )
 
-    # 1. Lush world-aligned Minish Cap grass canvas
-    canvas = _tile_pattern(GRASS_PATTERN, tx, ty).copy()
+    is_xmas = season == "christmas"
+
+    # 1. Lush world-aligned Minish Cap grass canvas (or snowy winter meadow)
+    canvas = _tile_pattern(WINTER_GRASS_PATTERN if is_xmas else GRASS_PATTERN, tx, ty).copy()
 
     # 2. Farmland, Parks, Plazas
     farm_hits = indices["farmland"].query(env, predicate="intersects")
     farm_mask = _rasterize_polys(layers.farmland, farm_hits, matrix)
     if farm_mask is not None:
-        farm_pat = _tile_pattern(FARMLAND_PATTERN, tx, ty)
+        farm_pat = _tile_pattern(WINTER_FARMLAND_PATTERN if is_xmas else FARMLAND_PATTERN, tx, ty)
         canvas = np.where(farm_mask[..., None] > 127, farm_pat, canvas)
 
     park_hits = indices["parks"].query(env, predicate="intersects")
     park_mask = _rasterize_polys(layers.parks, park_hits, matrix)
     if park_mask is not None:
-        park_pat = _tile_pattern(PARK_PATTERN, tx, ty)
+        park_pat = _tile_pattern(WINTER_PARK_PATTERN if is_xmas else PARK_PATTERN, tx, ty)
         canvas = np.where(park_mask[..., None] > 127, park_pat, canvas)
 
     plaza_hits = indices["plazas"].query(env, predicate="intersects")
     plaza_mask = _rasterize_polys(layers.plazas, plaza_hits, matrix)
     if plaza_mask is not None:
-        plaza_pat = _tile_pattern(PLAZA_PATTERN, tx, ty)
+        plaza_pat = _tile_pattern(WINTER_PLAZA_PATTERN if is_xmas else PLAZA_PATTERN, tx, ty)
         canvas = np.where(plaza_mask[..., None] > 127, plaza_pat, canvas)
 
     # 3. Forest floor + world-grid overlapping scalloped Minish canopies
@@ -791,7 +865,7 @@ def render_tile(
         edge_only = (forest_outer > 127) & (forest_mask <= 127)
         canvas[edge_only] = COL_FOREST_EDGE
         canvas[forest_mask > 127] = COL_FOREST_FLOOR
-        canvas = _render_forest_trees(canvas, layers.forests, indices["forests"], z, tx, ty)
+        canvas = _render_forest_trees(canvas, layers.forests, indices["forests"], z, tx, ty, season=season)
 
     # 4. Unified 4-pass Minish Cap water (outer bank shadow -> sandy ledge -> shallow aqua -> shimmering azure)
     water_area_hits = indices["water_areas"].query(env, predicate="intersects")
@@ -877,6 +951,7 @@ def render_tile(
         img_out = _render_greenery_and_buildings(
             img_out, z, tx, ty, layers, indices, world_px,
             occupied_mask, plaza_mask, forest_mask, park_mask, farm_mask,
+            season=season,
         )
 
     # Crop padded margin back to exact seamless 256x256 tile
@@ -921,19 +996,21 @@ def write_places_geojson(places: list[dict[str, Any]], out_path: Path, merge_exi
 _WORKER_LAYERS: MapLayers | None = None
 _WORKER_INDICES: dict[str, STRtree] | None = None
 _WORKER_OUT_DIR: Path | None = None
+_WORKER_SEASON: str = ""
 
 
-def _init_worker(layers: MapLayers, out_dir: Path) -> None:
-    global _WORKER_LAYERS, _WORKER_INDICES, _WORKER_OUT_DIR
+def _init_worker(layers: MapLayers, out_dir: Path, season: str = "") -> None:
+    global _WORKER_LAYERS, _WORKER_INDICES, _WORKER_OUT_DIR, _WORKER_SEASON
     _WORKER_LAYERS = layers
     _WORKER_INDICES = layers.build_indices()
     _WORKER_OUT_DIR = out_dir
+    _WORKER_SEASON = season
 
 
 def _render_and_save_task(task: tuple[int, int, int]) -> int:
     z, tx, ty = task
     assert _WORKER_LAYERS is not None and _WORKER_INDICES is not None and _WORKER_OUT_DIR is not None
-    tile = render_tile(z, tx, ty, _WORKER_LAYERS, _WORKER_INDICES)
+    tile = render_tile(z, tx, ty, _WORKER_LAYERS, _WORKER_INDICES, season=_WORKER_SEASON)
     tile_dir = _WORKER_OUT_DIR / str(z) / str(tx)
     tile_dir.mkdir(parents=True, exist_ok=True)
     tile.save(tile_dir / f"{ty}.png", format="PNG", optimize=True)
@@ -948,13 +1025,15 @@ def generate_tiles_for_region(
     max_zoom: int = 17,
     workers: int | None = None,
     merge_places: bool = False,
+    season: str = "",
 ) -> dict[str, int]:
     """Extract padded region OSM layers and render all Minish Cap XYZ tiles."""
     t0 = time.monotonic()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Save seamless pure grass fallback tile
-    fallback = Image.fromarray(GRASS_PATTERN).quantize(colors=64, method=Image.Quantize.FASTOCTREE)
+    # Save seamless pure grass/winter meadow fallback tile
+    fb_pat = WINTER_GRASS_PATTERN if season == "christmas" else GRASS_PATTERN
+    fallback = Image.fromarray(fb_pat).quantize(colors=64, method=Image.Quantize.FASTOCTREE)
     fallback.save(out_dir / "fallback.png", format="PNG", optimize=True)
 
     # Pad extraction slightly past visible region so edges have full context
@@ -984,7 +1063,7 @@ def generate_tiles_for_region(
 
     rendered = 0
     if len(tasks) > 0:
-        with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(layers, out_dir)) as pool:
+        with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(layers, out_dir, season)) as pool:
             for count in pool.map(_render_and_save_task, tasks, chunksize=16):
                 rendered += count
 
@@ -1006,6 +1085,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-zoom", type=int, default=11)
     parser.add_argument("--max-zoom", type=int, default=17)
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--season", default="", help="Optional seasonal theme (e.g. christmas)")
     args = parser.parse_args(argv)
 
     base = REGIONS[args.region]
@@ -1027,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
         max_zoom=args.max_zoom,
         workers=args.workers,
         merge_places=args.merge_places,
+        season=args.season.strip().lower(),
     )
     return 0
 

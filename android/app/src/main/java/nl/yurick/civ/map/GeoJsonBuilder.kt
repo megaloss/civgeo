@@ -258,10 +258,33 @@ object GeoJsonBuilder {
         else -> null
     }
 
+    private val CHRISTMAS_SPRITES = setOf(
+        "res_tree_pine",
+        "res_tree_oak",
+        "struct_hut",
+        "struct_hut_lv2",
+        "struct_hut_lv3",
+        "struct_hut_lv4",
+        "struct_farm",
+        "struct_farm_lv2",
+        "struct_market",
+        "struct_watchtower",
+        "struct_watchtower_lv2",
+        "struct_outpost",
+        "struct_outpost_lv2",
+        "struct_monument",
+        "struct_monument_lv2",
+        "relic_treasure_chest",
+    )
+
+    private fun seasonalIcon(icon: String, seasonTheme: String): String =
+        if (seasonTheme == "christmas" && icon in CHRISTMAS_SPRITES) "xmas_$icon" else icon
+
     fun buildResourceNodesGeoJson(
         hexes: Collection<HexDto>,
         occupiedH3: Set<String>,
         nowEpochMs: Long = System.currentTimeMillis(),
+        seasonTheme: String = "",
     ): String {
         val features = buildJsonArray {
             for (hex in hexes) {
@@ -286,7 +309,7 @@ object GeoJsonBuilder {
                         lat = lat,
                         properties = buildJsonObject {
                             put("h3_index", hex.h3Index)
-                            put("sprite", sprite)
+                            put("sprite", seasonalIcon(sprite, seasonTheme))
                             put("action_label", actionLabel)
                         },
                     ),
@@ -328,6 +351,7 @@ object GeoJsonBuilder {
     fun buildFindingsGeoJson(
         findings: Collection<FindingDto>,
         hexesById: Map<String, HexDto>? = null,
+        seasonTheme: String = "",
     ): String {
         val features = buildJsonArray {
             for (f in findings) {
@@ -343,7 +367,7 @@ object GeoJsonBuilder {
                             put("kind", f.kind)
                             put("claim_mode", f.claimMode)
                             put("color", findingColor(f.kind))
-                            put("icon", findingIcon(f.kind))
+                            put("icon", seasonalIcon(findingIcon(f.kind), seasonTheme))
                         },
                     ),
                 )
@@ -492,6 +516,7 @@ object GeoJsonBuilder {
     fun buildStructuresGeoJson(
         structures: Collection<StructureDto>,
         hexesById: Map<String, HexDto>,
+        seasonTheme: String = "",
     ): String {
         val activeStructures = structures.filter { hexesById[it.h3Index]?.isActive == true }
         val byHex = activeStructures.groupBy { it.h3Index }
@@ -525,7 +550,7 @@ object GeoJsonBuilder {
                                 put("in_territory", s.inTerritory)
                                 put("label", structureLabel(s.kind, s.status, s.storedFood, s.level, s.isForSale))
                                 put("color", structureColor(s.status, s.kind, s.connected, s.level))
-                                put("icon", structureIcon(s.kind, s.status, s.level))
+                                put("icon", seasonalIcon(structureIcon(s.kind, s.status, s.level), seasonTheme))
                             },
                         ),
                     )

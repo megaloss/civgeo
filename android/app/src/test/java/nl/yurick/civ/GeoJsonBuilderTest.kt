@@ -482,4 +482,42 @@ class GeoJsonBuilderTest {
         assertEquals(1, sFeatures.size)
         assertEquals("s1", sFeatures[0].jsonObject["properties"]!!.jsonObject["id"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun christmasSeasonSwapsSpritesReversibly() {
+        val pineHex = sampleHex.copy(resourceNode = "tree_pine")
+        val normalRes = Json.parseToJsonElement(
+            GeoJsonBuilder.buildResourceNodesGeoJson(listOf(pineHex), emptySet(), seasonTheme = ""),
+        ).jsonObject["features"]!!.jsonArray
+        val xmasRes = Json.parseToJsonElement(
+            GeoJsonBuilder.buildResourceNodesGeoJson(listOf(pineHex), emptySet(), seasonTheme = "christmas"),
+        ).jsonObject["features"]!!.jsonArray
+        assertEquals("res_tree_pine", normalRes[0].jsonObject["properties"]!!.jsonObject["sprite"]!!.jsonPrimitive.content)
+        assertEquals("xmas_res_tree_pine", xmasRes[0].jsonObject["properties"]!!.jsonObject["sprite"]!!.jsonPrimitive.content)
+
+        val chest = FindingDto(
+            id = "f1",
+            h3Index = sampleHex.h3Index,
+            kind = "resource_cache",
+            claimMode = "per_player",
+            title = "Cache",
+            reward = Resources(),
+            lat = 52.016,
+            lon = 4.383,
+        )
+        val xmasFind = Json.parseToJsonElement(
+            GeoJsonBuilder.buildFindingsGeoJson(listOf(chest), mapOf(sampleHex.h3Index to sampleHex), seasonTheme = "christmas"),
+        ).jsonObject["features"]!!.jsonArray
+        assertEquals("xmas_relic_treasure_chest", xmasFind[0].jsonObject["properties"]!!.jsonObject["icon"]!!.jsonPrimitive.content)
+
+        val hut = StructureDto(
+            id = "h1", h3Index = sampleHex.h3Index, factionId = "fac-1", builderId = "p-1",
+            kind = "hut", status = "active", cost = Resources(wood = 15, stone = 5), progress = Resources(wood = 15, stone = 5),
+            visionRadius = 5, buildRadius = 8, level = 2, createdAt = "2026-01-01T00:00:00Z",
+        )
+        val xmasStruct = Json.parseToJsonElement(
+            GeoJsonBuilder.buildStructuresGeoJson(listOf(hut), mapOf(sampleHex.h3Index to sampleHex), seasonTheme = "christmas"),
+        ).jsonObject["features"]!!.jsonArray
+        assertEquals("xmas_struct_hut_lv2", xmasStruct[0].jsonObject["properties"]!!.jsonObject["icon"]!!.jsonPrimitive.content)
+    }
 }

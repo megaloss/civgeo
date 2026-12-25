@@ -105,6 +105,7 @@ fun ActionSheetHost(
     onOpenTechTree: () -> Unit = {},
     onUpgradeStructure: (String) -> Unit = {},
     onCollectStructure: (String) -> Unit = {},
+    bannerMessage: String? = null,
 ) {
     if (sheet == null) return
 
@@ -116,6 +117,21 @@ fun ActionSheetHost(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (!bannerMessage.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = bannerMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
             when (sheet) {
                 is SelectedSheet.Finding -> FindingSheetContent(
                     finding = sheet.finding,
@@ -1362,6 +1378,12 @@ private fun HexSheetContent(
             ?: if (isFarmland) "farm" else "watchtower"
         val selectedSpec = StructureBlueprints.specs.getValue(selectedKind)
         val isMarketSelected = selectedKind == "market"
+        val selectedTerrainBlockedReason = when {
+            selectedKind == "farm" && !isFarmland -> "Farms can only be built on farmland hexes."
+            selectedKind == "workshop" && !isWorkshopTerrain -> "Workshops can only be built on forest or urban hexes."
+            selectedKind == "academy" && !isAcademyTerrain -> "Academies can only be built on urban or park hexes."
+            else -> null
+        }
         val marketBlockedReason = when {
             !isMarketSelected -> null
             hex.marketSpacingBlocked -> "Too close: another Market already exists within 3 hexes."
@@ -1480,6 +1502,21 @@ private fun HexSheetContent(
                 }
             }
         }
+        if (selectedKind == "harbor") {
+            Text(
+                text = "Harbors must be built adjacent to a water hex (canal/pond).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+            )
+        }
+        if (selectedTerrainBlockedReason != null) {
+            Text(
+                text = selectedTerrainBlockedReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         if (marketBlockedReason != null) {
             Text(
                 text = marketBlockedReason,
@@ -1502,7 +1539,7 @@ private fun HexSheetContent(
                     onBuild(selectedKind)
                 },
                 enabled = !isBusy && isInRange &&
-                    (selectedKind != "farm" || isFarmland) &&
+                    selectedTerrainBlockedReason == null &&
                     marketBlockedReason == null &&
                     canAffordMarket,
                 modifier = Modifier.fillMaxWidth(),
@@ -1511,6 +1548,7 @@ private fun HexSheetContent(
                     when {
                         !hasVerifiedLocation -> "Verify GPS to build (walk 15m or Settings → Recover Location)"
                         !isInRange -> "Move closer to build"
+                        selectedTerrainBlockedReason != null -> "Cannot build ${selectedSpec.label} here"
                         isMarketSelected && marketBlockedReason != null -> "Cannot charter Market here"
                         isMarketSelected && !canAffordMarket -> "Need ${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins"
                         isMarketSelected -> "Charter Market (${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins)"

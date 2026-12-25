@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.17.0",
+    "build": 23,
+    "date": "2026-12-25",
+    "title": "Christmas Holiday Decorations & Canal Pier Sheet Fix",
+    "highlights": [
+      "Decorated CivGeo for the holidays with a reversible server-controlled Christmas theme: snow-dusted oak & pine trees with fairy lights and star topper, snow-capped houses & structures with wreaths and glowing windows, gift-wrapped Treasure Chests, seamless winter snowdrifts on map tiles, soft falling snow overlay, and a festive landing banner.",
+      "All original sprites and base tiles remain untouched—disabling SEASON_THEME reverts everything cleanly without an app update.",
+      "Fixed the Canal Pier (Harbor) build sheet appearing to do nothing when tapped: server errors now display inline inside the action sheet, and Workshop/Academy/Harbor terrain requirements are clearly shown."
+    ]
+  },
+  {
     "version": "0.16.1",
     "build": 22,
     "date": "2026-12-25",

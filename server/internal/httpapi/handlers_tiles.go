@@ -12,7 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func handleServeAuthedTile(tilesDir string, world *service.WorldService, logger *slog.Logger) http.HandlerFunc {
+func handleServeAuthedTile(tilesDir, seasonTheme, seasonTilesDir string, world *service.WorldService, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		playerID, ok := mustPlayerID(w, r)
 		if !ok {
@@ -57,8 +57,17 @@ func handleServeAuthedTile(tilesDir string, world *service.WorldService, logger 
 			return
 		}
 
-		tilePath := filepath.Join(tilesDir, strconv.Itoa(z), strconv.Itoa(x), strconv.Itoa(y)+".png")
-		srcBytes, err := os.ReadFile(tilePath)
+		var srcBytes []byte
+		relTile := filepath.Join(strconv.Itoa(z), strconv.Itoa(x), strconv.Itoa(y)+".png")
+		if seasonTheme != "" && seasonTilesDir != "" {
+			srcBytes, err = os.ReadFile(filepath.Join(seasonTilesDir, relTile))
+			if err != nil {
+				srcBytes, err = os.ReadFile(filepath.Join(seasonTilesDir, "fallback.png"))
+			}
+		}
+		if len(srcBytes) == 0 {
+			srcBytes, err = os.ReadFile(filepath.Join(tilesDir, relTile))
+		}
 		if err != nil {
 			fallbackPath := filepath.Join(tilesDir, "fallback.png")
 			srcBytes, err = os.ReadFile(fallbackPath)

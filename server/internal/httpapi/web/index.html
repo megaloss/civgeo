@@ -487,10 +487,39 @@
       color: var(--forest-green);
       border-bottom-color: var(--forest-green);
     }
+
+    .meadow-banner-xmas {
+      background: linear-gradient(180deg, #E8F4FC 0%, #9BC4DF 42%, #3D7C54 100%);
+      border-bottom-color: #2B1F16;
+      box-shadow: 0 4px 0 #C8383C;
+    }
+
+    .meadow-banner-xmas::after {
+      background-image:
+        radial-gradient(rgba(255, 255, 255, 0.78) 2px, transparent 2.5px),
+        radial-gradient(rgba(255, 255, 255, 0.55) 1.5px, transparent 2px);
+      background-size: 36px 36px, 22px 22px;
+      background-position: 0 0, 14px 12px;
+    }
+
+    .holiday-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #B8292F;
+      color: #FFFDF4;
+      border: 2px solid var(--umber-outline);
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      box-shadow: 0 2px 0 #E0A838;
+    }
   </style>
 </head>
 <body>
-  <header class="meadow-banner" aria-hidden="true"></header>
+  <header class="meadow-banner{{if .IsChristmas}} meadow-banner-xmas{{end}}" aria-hidden="true"></header>
 
   <main class="container">
     <section class="hero-card">
@@ -499,6 +528,9 @@
           <img src="/assets/ic_launcher.png" alt="CivGeo app icon">
         </div>
         <span class="region-pill">Pijnacker – Delft &middot; Co-op Geolocation Strategy</span>
+        {{if .IsChristmas}}
+        <span class="holiday-pill">Happy Holidays from Pijnacker–Delft!</span>
+        {{end}}
         <h1>CivGeo</h1>
         <p class="tagline">
           Walk South Holland. Lift the Fog. Harvest the polders and build connected territory together on a hand-painted Minish Cap overworld.
