@@ -520,4 +520,20 @@ class GeoJsonBuilderTest {
         ).jsonObject["features"]!!.jsonArray
         assertEquals("xmas_struct_hut_lv2", xmasStruct[0].jsonObject["properties"]!!.jsonObject["icon"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun harborPlacementHighlightFiltersByHarborWaterOk() {
+        val validHex = sampleHex.copy(inTerritory = true, harborWaterOk = true)
+        val dryHex = sampleHex.copy(h3Index = "8a1968b654d7fff", inTerritory = true, harborWaterOk = false)
+        val raw = GeoJsonBuilder.buildMarketPlacementGeoJson(
+            listOf(validHex, dryHex),
+            emptySet(),
+            active = true,
+            previewKind = "harbor",
+        )
+        val features = Json.parseToJsonElement(raw).jsonObject["features"]!!.jsonArray
+        assertEquals(1, features.size)
+        assertEquals(validHex.h3Index, features[0].jsonObject["properties"]!!.jsonObject["h3_index"]!!.jsonPrimitive.content)
+        assertEquals("harbor", features[0].jsonObject["properties"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+    }
 }

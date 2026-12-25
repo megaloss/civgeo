@@ -239,5 +239,6 @@ func redactShroudedHexes(hexes []domain.HexDTO) {
 		hexes[i].IsCommercial = false
 		hexes[i].MarketCommercialOK = false
 		hexes[i].MarketSpacingBlocked = false
+		hexes[i].HarborWaterOK = false
 	}
 }

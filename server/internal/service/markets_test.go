@@ -127,3 +127,17 @@ func TestMarketArithmeticRejectsOverflowAndKeepsBalancesValid(t *testing.T) {
 func maxDatabaseIntValueForTest() int {
 	return int(maxDatabaseInt)
 }
+
+func TestRedactShroudedClearsHarborWaterOK(t *testing.T) {
+	hexes := []domain.HexDTO{
+		{H3Index: "8a1968621207fff", Visibility: "shrouded", HarborWaterOK: true, MarketCommercialOK: true},
+		{H3Index: "8a1968621217fff", Visibility: "active", HarborWaterOK: true},
+	}
+	redactShroudedHexes(hexes)
+	if hexes[0].HarborWaterOK || hexes[0].MarketCommercialOK {
+		t.Fatalf("expected shrouded eligibility flags cleared, got %+v", hexes[0])
+	}
+	if !hexes[1].HarborWaterOK {
+		t.Fatalf("expected active harbor flag preserved, got %+v", hexes[1])
+	}
+}

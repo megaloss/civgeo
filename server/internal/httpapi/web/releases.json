@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.17.1",
+    "build": 24,
+    "date": "2026-12-25",
+    "title": "Canal Pier Pre-Validation & Waterfront Highlight",
+    "highlights": [
+      "Canal Pier (Harbor) now pre-validates eligibility before enabling the build button — dry hexes disable the button immediately with a clear explanation instead of failing after tap.",
+      "Selecting Canal Pier highlights valid waterfront hexes (adjacent to major water hexes: lakes, ponds, or wide canals) on the map, matching the Market placement preview."
+    ]
+  },
+  {
     "version": "0.17.0",
     "build": 23,
     "date": "2026-12-25",

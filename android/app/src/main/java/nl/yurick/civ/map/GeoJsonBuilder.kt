@@ -700,15 +700,21 @@ object GeoJsonBuilder {
         hexes: Collection<HexDto>,
         occupiedH3: Set<String>,
         active: Boolean,
+        previewKind: String? = null,
     ): String {
+        val kind = previewKind ?: if (active) "market" else null
         val features = buildJsonArray {
-            if (active) {
+            if (kind == "market" || kind == "harbor") {
                 for (hex in hexes) {
                     if (!hex.isActive || hex.boundary.size < 3) continue
                     if (hex.terrainType == "water") continue
                     if (!hex.inTerritory) continue
-                    if (!hex.marketCommercialOk || hex.marketSpacingBlocked) continue
                     if (hex.h3Index in occupiedH3) continue
+                    val eligible = when (kind) {
+                        "harbor" -> hex.harborWaterOk
+                        else -> hex.marketCommercialOk && !hex.marketSpacingBlocked
+                    }
+                    if (!eligible) continue
                     val ring = ensureWinding(closedLonLatRing(hex.boundary), wantClockwise = false)
                     add(
                         feature(
@@ -718,6 +724,7 @@ object GeoJsonBuilder {
                             },
                             properties = buildJsonObject {
                                 put("h3_index", hex.h3Index)
+                                put("kind", kind)
                             },
                         ),
                     )

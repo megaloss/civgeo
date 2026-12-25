@@ -1609,7 +1609,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TERRITORY, GeoJsonBuilder.buildTerritoryGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_ORPHANS, GeoJsonBuilder.buildOrphanRingsGeoJson(state.territory)))
     style.addSource(GeoJsonSource(SRC_TERRITORY_PREVIEW, GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius)))
-    style.addSource(GeoJsonSource(SRC_MARKET_VALID, GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market")))
+    style.addSource(GeoJsonSource(SRC_MARKET_VALID, GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market" || state.previewBuildKind == "harbor", state.previewBuildKind)))
     val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center } }
     style.addSource(GeoJsonSource(SRC_HOME_PLACE_RING, buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3)))
     style.addSource(GeoJsonSource(SRC_RELOCATE_RING, GeoJsonBuilder.buildRelocateRingGeoJson(relocCenter, state.relocatingStructureId != null)))
@@ -2221,7 +2221,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_TERRITORY_PREVIEW)
         ?.setGeoJson(GeoJsonBuilder.buildPlacementPreviewGeoJson(previewCenter, previewRadius))
     style.getSourceAs<GeoJsonSource>(SRC_MARKET_VALID)
-        ?.setGeoJson(GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market"))
+        ?.setGeoJson(GeoJsonBuilder.buildMarketPlacementGeoJson(state.hexesById.values, occupiedH3, state.previewBuildKind == "market" || state.previewBuildKind == "harbor", state.previewBuildKind))
     val relocCenter = state.relocatingStructureId?.let { id -> state.structuresById[id]?.let { state.hexesById[it.h3Index]?.takeIf { hex -> hex.isActive }?.center } }
     style.getSourceAs<GeoJsonSource>(SRC_HOME_PLACE_RING)
         ?.setGeoJson(buildVerifiedHomePlacementRingGeoJson(state.player, state.currentH3, state.territory.hasHome, state.homePlaceH3))

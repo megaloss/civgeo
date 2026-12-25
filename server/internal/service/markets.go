@@ -340,6 +340,7 @@ func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain
 		for i := range hexes {
 			hexes[i].MarketCommercialOK = false
 			hexes[i].MarketSpacingBlocked = false
+			hexes[i].HarborWaterOK = false
 		}
 		return nil
 	}
@@ -397,11 +398,27 @@ func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain
 		return err
 	}
 
+	waterReach := make(map[string]struct{})
+	for _, h := range hexes {
+		if h.Visibility != "active" || h.TerrainType != "water" {
+			continue
+		}
+		disk, dErr := geo.GridDisk(h.H3Index, 1)
+		if dErr != nil {
+			continue
+		}
+		for _, c := range disk {
+			waterReach[c] = struct{}{}
+		}
+	}
+
 	for i := range hexes {
 		_, okComm := commReach[hexes[i].H3Index]
 		_, blocked := mktBlocked[hexes[i].H3Index]
+		_, okWater := waterReach[hexes[i].H3Index]
 		hexes[i].MarketCommercialOK = okComm
 		hexes[i].MarketSpacingBlocked = blocked
+		hexes[i].HarborWaterOK = hexes[i].Visibility == "active" && hexes[i].TerrainType != "water" && okWater
 	}
 	return nil
 }

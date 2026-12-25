@@ -209,6 +209,7 @@ type HexDTO struct {
 	IsCommercial         bool       `json:"-"`
 	MarketCommercialOK   bool       `json:"-"`
 	MarketSpacingBlocked bool       `json:"-"`
+	HarborWaterOK        bool       `json:"-"`
 	NextHarvestAt        *time.Time `json:"-"`
 	Center               LatLng     `json:"-"`
 	Boundary             []LatLng   `json:"boundary"`
@@ -261,6 +262,7 @@ func (h HexDTO) MarshalJSON() ([]byte, error) {
 		IsCommercial         bool       `json:"is_commercial,omitempty"`
 		MarketCommercialOK   bool       `json:"market_commercial_ok,omitempty"`
 		MarketSpacingBlocked bool       `json:"market_spacing_blocked,omitempty"`
+		HarborWaterOK        bool       `json:"harbor_water_ok,omitempty"`
 		NextHarvestAt        *time.Time `json:"next_harvest_at,omitempty"`
 		Center               LatLng     `json:"center"`
 		Boundary             []LatLng   `json:"boundary"`
@@ -269,7 +271,7 @@ func (h HexDTO) MarshalJSON() ([]byte, error) {
 		BaseYields: h.BaseYields, ResourceNode: h.ResourceNode, OwnerFactionID: h.OwnerFactionID,
 		FirstDiscoveredBy: h.FirstDiscoveredBy, Visibility: h.Visibility, InTerritory: h.InTerritory,
 		IsFrontier: h.IsFrontier, IsCommercial: h.IsCommercial, MarketCommercialOK: h.MarketCommercialOK,
-		MarketSpacingBlocked: h.MarketSpacingBlocked, NextHarvestAt: h.NextHarvestAt,
+		MarketSpacingBlocked: h.MarketSpacingBlocked, HarborWaterOK: h.HarborWaterOK, NextHarvestAt: h.NextHarvestAt,
 		Center: h.Center, Boundary: boundary,
 	})
 }
@@ -290,6 +292,7 @@ func (h *HexDTO) UnmarshalJSON(data []byte) error {
 		IsCommercial         bool       `json:"is_commercial"`
 		MarketCommercialOK   bool       `json:"market_commercial_ok"`
 		MarketSpacingBlocked bool       `json:"market_spacing_blocked"`
+		HarborWaterOK        bool       `json:"harbor_water_ok"`
 		NextHarvestAt        *time.Time `json:"next_harvest_at"`
 		Center               LatLng     `json:"center"`
 		Boundary             []LatLng   `json:"boundary"`
@@ -309,6 +312,7 @@ func (h *HexDTO) UnmarshalJSON(data []byte) error {
 	h.IsCommercial = wire.IsCommercial
 	h.MarketCommercialOK = wire.MarketCommercialOK
 	h.MarketSpacingBlocked = wire.MarketSpacingBlocked
+	h.HarborWaterOK = wire.HarborWaterOK
 	h.NextHarvestAt = wire.NextHarvestAt
 	h.Center = wire.Center
 	h.Boundary = wire.Boundary

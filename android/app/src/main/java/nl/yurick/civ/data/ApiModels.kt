@@ -161,6 +161,7 @@ data class HexDto(
     @SerialName("is_commercial") val isCommercial: Boolean = false,
     @SerialName("market_commercial_ok") val marketCommercialOk: Boolean = false,
     @SerialName("market_spacing_blocked") val marketSpacingBlocked: Boolean = false,
+    @SerialName("harbor_water_ok") val harborWaterOk: Boolean = false,
     @SerialName("next_harvest_at") val nextHarvestAt: String? = null,
     val center: LatLngDto? = null,
     val boundary: List<LatLngDto> = emptyList(),

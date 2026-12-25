@@ -1373,6 +1373,7 @@ private fun HexSheetContent(
         val isFarmland = hex.terrainType == "farmland"
         val isWorkshopTerrain = hex.terrainType == "forest" || hex.terrainType == "urban"
         val isAcademyTerrain = hex.terrainType == "urban" || hex.terrainType == "park"
+        val isHarborWaterOk = hex.harborWaterOk
         val selectedKind = previewBuildKind
             ?.takeIf { it in allowedKinds && (it != "farm" || isFarmland) }
             ?: if (isFarmland) "farm" else "watchtower"
@@ -1382,6 +1383,7 @@ private fun HexSheetContent(
             selectedKind == "farm" && !isFarmland -> "Farms can only be built on farmland hexes."
             selectedKind == "workshop" && !isWorkshopTerrain -> "Workshops can only be built on forest or urban hexes."
             selectedKind == "academy" && !isAcademyTerrain -> "Academies can only be built on urban or park hexes."
+            selectedKind == "harbor" && !isHarborWaterOk -> "Requires an adjacent major water hex (lake, pond, or wide canal — highlighted on map)."
             else -> null
         }
         val marketBlockedReason = when {
@@ -1446,6 +1448,7 @@ private fun HexSheetContent(
                     }
                     val selected = spec.kind == selectedKind && cardEnabled
                     val marketOk = kind != "market" || (hex.marketCommercialOk && !hex.marketSpacingBlocked)
+                    val harborOk = kind != "harbor" || isHarborWaterOk
                     Card(
                         onClick = { onPreviewBuildKind(spec.kind) },
                         enabled = cardEnabled,
@@ -1488,25 +1491,26 @@ private fun HexSheetContent(
                                     !cardEnabled && kind == "workshop" -> "Forest / Urban"
                                     !cardEnabled && kind == "academy" -> "Urban / Park"
                                     techLocked -> "Tech: ${techReq!!.second}"
-                                    kind == "harbor" -> "Next to water"
+                                    kind == "harbor" && !isHarborWaterOk -> "Major water hex only"
+                                    kind == "harbor" -> "Waterfront OK"
                                     kind == "market" && hex.marketSpacingBlocked -> "Too close (<4 hexes)"
                                     kind == "market" && !hex.marketCommercialOk -> "Near shop (k<=2)"
                                     kind == "market" -> "Charter (instant)"
                                     else -> "Radius ${spec.buildRadius}"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (!cardEnabled || !marketOk || techLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                color = if (!cardEnabled || !marketOk || !harborOk || techLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
                 }
             }
         }
-        if (selectedKind == "harbor") {
+        if (selectedKind == "harbor" && isHarborWaterOk) {
             Text(
-                text = "Harbors must be built adjacent to a water hex (canal/pond).",
+                text = "Adjacent to a major water hex — Canal Pier can be placed here.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                color = MaterialTheme.colorScheme.primary,
             )
         }
         if (selectedTerrainBlockedReason != null) {
