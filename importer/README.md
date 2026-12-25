@@ -51,7 +51,7 @@ docker exec civ-expansion-worker-1 python3 -m importer.backfill_public_paths --p
 
 ## Public-Path Flagging (`hexes.has_public_path`)
 
-`is_public_path_tags()` in `importer/hexgen.py` flags hexes intersecting publicly accessible walkable/cyclable OSM ways (`PUBLIC_PATH_HIGHWAYS`: `footway`, `pedestrian`, `path`, `cycleway`, `living_street`, `residential`, `unclassified`, `tertiary`, `secondary`, `service`), excluding restricted `access` (`private`, `no`, `customers`, `military`, `restricted`), restricted `foot` (`no`, `private`), private `service` (`driveway`, `parking_aisle`, `emergency_access`), and `indoor=yes`. Both `load_pbf_features()` (used by CLI & `expansion-worker`) and `backfill_public_paths.py` keep `hexes.has_public_path` populated so Expedition Trails and Wandering Spawns stay on safe public routes.
+`is_public_path_tags()` in `importer/hexgen.py` flags hexes intersecting publicly accessible walkable/cyclable OSM ways (`PUBLIC_PATH_HIGHWAYS`: `footway`, `pedestrian`, `path`, `cycleway`, `living_street`, `residential`, `unclassified`, `tertiary`, `secondary`, `service`), excluding restricted `access` (`private`, `no`, `customers`, `military`, `restricted`), restricted `foot` (`no`, `private`), private `service` (`driveway`, `parking_aisle`, `emergency_access`), and `indoor=yes`. `importer/pathgraph.py` also contracts those exact ways into the junction-to-junction `public_path_nodes` / `public_path_edges` graph (full polyline `coords` + Haversine `length_m`) so Expedition Trails route strictly along real streets, trails, and bridges. Both `worker.py` (frontier expansions) and `backfill_public_paths.py` maintain `has_public_path` and the path graph.
 
 ## Commercial / Shop Hex Flagging (`hexes.is_commercial`)
 

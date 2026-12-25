@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"civ-server/internal/domain"
 	"civ-server/internal/geo"
 )
 
@@ -131,6 +132,101 @@ func TestSelectTrailLoopExcludesDisconnectedIsland(t *testing.T) {
 		if farSet[wp.H3Index] {
 			t.Fatalf("waypoint %s came from disconnected island", wp.H3Index)
 		}
+	}
+}
+
+func TestSelectGraphTrailLoopNeverCrossesUnbridgedCanal(t *testing.T) {
+	// West bank (connected chain of 4 nodes, ids 1..4) and East bank across a canal (ids 10..13).
+	nodes := map[int64]pathNode{
+		1:  {ID: 1, Lat: 52.010, Lon: 4.430, H3Index: "h1", TerrainType: "urban"},
+		2:  {ID: 2, Lat: 52.013, Lon: 4.430, H3Index: "h2", TerrainType: "urban"},
+		3:  {ID: 3, Lat: 52.016, Lon: 4.430, H3Index: "h3", TerrainType: "park"},
+		4:  {ID: 4, Lat: 52.019, Lon: 4.430, H3Index: "h4", TerrainType: "park"},
+		10: {ID: 10, Lat: 52.010, Lon: 4.432, H3Index: "h10", TerrainType: "park"},
+		11: {ID: 11, Lat: 52.013, Lon: 4.432, H3Index: "h11", TerrainType: "park"},
+		12: {ID: 12, Lat: 52.016, Lon: 4.432, H3Index: "h12", TerrainType: "park"},
+		13: {ID: 13, Lat: 52.019, Lon: 4.432, H3Index: "h13", TerrainType: "park"},
+	}
+	edges := []pathEdge{
+		{From: 1, To: 2, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.010, Lon: 4.430}, {Lat: 52.013, Lon: 4.430}}},
+		{From: 2, To: 3, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.013, Lon: 4.430}, {Lat: 52.016, Lon: 4.430}}},
+		{From: 3, To: 4, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.016, Lon: 4.430}, {Lat: 52.019, Lon: 4.430}}},
+		{From: 10, To: 11, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.010, Lon: 4.432}, {Lat: 52.013, Lon: 4.432}}},
+		{From: 11, To: 12, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.013, Lon: 4.432}, {Lat: 52.016, Lon: 4.432}}},
+		{From: 12, To: 13, LengthM: 330, Coords: []domain.LatLng{{Lat: 52.016, Lon: 4.432}, {Lat: 52.019, Lon: 4.432}}},
+	}
+
+	wps, route := SelectGraphTrailLoop(52.010, 4.430, nodes, edges)
+	if len(wps) != 3 {
+		t.Fatalf("expected 3 west-bank waypoints, got %d", len(wps))
+	}
+	for _, wp := range wps {
+		if wp.Lon > 4.431 {
+			t.Fatalf("waypoint crossed unbridged canal: %+v", wp)
+		}
+	}
+	for _, pt := range route {
+		if pt.Lon > 4.431 {
+			t.Fatalf("route crossed unbridged canal: %+v", pt)
+		}
+	}
+
+	// Now add a real bridge at the north end (4 <-> 13) and confirm crossings occur ONLY at bridge latitude.
+	edges = append(edges, pathEdge{
+		From: 4, To: 13, LengthM: 140,
+		Coords: []domain.LatLng{{Lat: 52.019, Lon: 4.430}, {Lat: 52.019, Lon: 4.432}},
+	})
+	wps2, route2 := SelectGraphTrailLoop(52.010, 4.430, nodes, edges)
+	if len(wps2) != 3 || len(route2) < 4 {
+		t.Fatalf("expected 3 bridged waypoints and route, got wps=%d route=%d", len(wps2), len(route2))
+	}
+	for i := 1; i < len(route2); i++ {
+		if (route2[i-1].Lon < 4.431 && route2[i].Lon > 4.431) || (route2[i-1].Lon > 4.431 && route2[i].Lon < 4.431) {
+			if route2[i-1].Lat != 52.019 || route2[i].Lat != 52.019 {
+				t.Fatalf("canal crossed outside bridge: %+v -> %+v", route2[i-1], route2[i])
+			}
+		}
+	}
+}
+
+func TestSelectGraphTrailLoopFollowsRoadGridEdges(t *testing.T) {
+	// 4x4 road grid (~250m spacing) so curved loop selection triggers cleanly.
+	nodes := map[int64]pathNode{}
+	var edges []pathEdge
+	idOf := func(r, c int) int64 { return int64(r*10 + c + 1) }
+	for r := 0; r < 4; r++ {
+		for c := 0; c < 4; c++ {
+			id := idOf(r, c)
+			lat := 52.010 + float64(r)*0.0022
+			lon := 4.430 + float64(c)*0.0036
+			cell, _ := geo.LatLngToCell(lat, lon)
+			terrain := "urban"
+			if r >= 2 {
+				terrain = "park"
+			}
+			nodes[id] = pathNode{ID: id, Lat: lat, Lon: lon, H3Index: cell, TerrainType: terrain}
+		}
+	}
+	for r := 0; r < 4; r++ {
+		for c := 0; c < 4; c++ {
+			if c+1 < 4 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r, c+1)]
+				mid := domain.LatLng{Lat: u.Lat, Lon: (u.Lon + v.Lon) / 2.0}
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: 250, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, mid, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+			if r+1 < 4 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r+1, c)]
+				mid := domain.LatLng{Lat: (u.Lat + v.Lat) / 2.0, Lon: u.Lon}
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: 245, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, mid, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+		}
+	}
+	wps, route := SelectGraphTrailLoop(52.010, 4.430, nodes, edges)
+	if len(wps) != 3 {
+		t.Fatalf("expected 3 waypoints on road grid, got %d", len(wps))
+	}
+	if len(route) < 7 {
+		t.Fatalf("expected intermediate edge geometry points in route, got %d", len(route))
 	}
 }
 

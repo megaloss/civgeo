@@ -420,13 +420,16 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 	defer tx.Rollback(ctx)
 
 	var lastH3 *string
+	var lastLat, lastLon *float64
 	if err := tx.QueryRow(ctx, `
-		SELECT CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+		SELECT CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_lat ELSE NULL END,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_lon ELSE NULL END
 		FROM players WHERE id = $1 FOR UPDATE
-	`, playerID).Scan(&lastH3); err != nil {
+	`, playerID).Scan(&lastH3, &lastLat, &lastLon); err != nil {
 		return domain.ExpeditionTrailDTO{}, err
 	}
-	if lastH3 == nil || *lastH3 == "" {
+	if lastH3 == nil || *lastH3 == "" || lastLat == nil || lastLon == nil {
 		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusBadRequest, "location_required", "send a verified location before starting a trail")
 	}
 
@@ -441,46 +444,120 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "trail_already_active", "you already have an active expedition trail")
 	}
 
-	var hasPublicPaths bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE has_public_path = TRUE)`).Scan(&hasPublicPaths); err != nil {
+	var hasPathGraph bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public_path_nodes)`).Scan(&hasPathGraph); err != nil {
 		return domain.ExpeditionTrailDTO{}, err
 	}
 
-	disk, err := geo.GridDisk(*lastH3, 10)
-	if err != nil {
-		return domain.ExpeditionTrailDTO{}, err
-	}
-	rows, err := tx.Query(ctx, `
-		SELECT h3_index, terrain_type
-		FROM hexes
-		WHERE h3_index = ANY($1)
-		  AND terrain_type <> 'water'
-		  AND (NOT $2 OR has_public_path = TRUE)
-	`, disk, hasPublicPaths)
-	if err != nil {
-		return domain.ExpeditionTrailDTO{}, err
-	}
-	var cands []trailCandidate
-	for rows.Next() {
-		var c trailCandidate
-		if err := rows.Scan(&c.H3Index, &c.TerrainType); err != nil {
-			rows.Close()
+	var waypoints []domain.TrailWaypointDTO
+	var routePoints []domain.LatLng
+	if hasPathGraph {
+		nRows, err := tx.Query(ctx, `
+			SELECT n.osm_node_id, n.lat, n.lon, n.h3_index, COALESCE(h.terrain_type, 'urban')
+			FROM public_path_nodes n
+			LEFT JOIN hexes h ON h.h3_index = n.h3_index
+			WHERE n.lat BETWEEN $1 - $3 AND $1 + $3
+			  AND n.lon BETWEEN $2 - $4 AND $2 + $4
+		`, *lastLat, *lastLon, graphBBoxLatDelta, graphBBoxLonDelta)
+		if err != nil {
 			return domain.ExpeditionTrailDTO{}, err
 		}
-		if ctr, cErr := geo.CellCenter(c.H3Index); cErr == nil {
-			c.Lat = ctr.Lat
-			c.Lon = ctr.Lon
-			cands = append(cands, c)
+		nodes := make(map[int64]pathNode)
+		nodeIDs := make([]int64, 0)
+		for nRows.Next() {
+			var n pathNode
+			if err := nRows.Scan(&n.ID, &n.Lat, &n.Lon, &n.H3Index, &n.TerrainType); err != nil {
+				nRows.Close()
+				return domain.ExpeditionTrailDTO{}, err
+			}
+			nodes[n.ID] = n
+			nodeIDs = append(nodeIDs, n.ID)
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return domain.ExpeditionTrailDTO{}, err
-	}
+		nRows.Close()
+		if err := nRows.Err(); err != nil {
+			return domain.ExpeditionTrailDTO{}, err
+		}
 
-	waypoints, routePoints := SelectTrailLoop(*lastH3, cands)
-	if len(waypoints) < 3 {
-		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public paths nearby to generate a safe trail loop")
+		var edges []pathEdge
+		if len(nodeIDs) >= 4 {
+			eRows, err := tx.Query(ctx, `
+				SELECT from_node_id, to_node_id, length_m, coords
+				FROM public_path_edges
+				WHERE from_node_id = ANY($1) AND to_node_id = ANY($1)
+			`, nodeIDs)
+			if err != nil {
+				return domain.ExpeditionTrailDTO{}, err
+			}
+			for eRows.Next() {
+				var e pathEdge
+				var rawCoords []byte
+				if err := eRows.Scan(&e.From, &e.To, &e.LengthM, &rawCoords); err != nil {
+					eRows.Close()
+					return domain.ExpeditionTrailDTO{}, err
+				}
+				var pairs [][]float64
+				if err := json.Unmarshal(rawCoords, &pairs); err == nil {
+					e.Coords = make([]domain.LatLng, 0, len(pairs))
+					for _, p := range pairs {
+						if len(p) >= 2 {
+							e.Coords = append(e.Coords, domain.LatLng{Lat: p[0], Lon: p[1]})
+						}
+					}
+				}
+				edges = append(edges, e)
+			}
+			eRows.Close()
+			if err := eRows.Err(); err != nil {
+				return domain.ExpeditionTrailDTO{}, err
+			}
+		}
+
+		waypoints, routePoints = SelectGraphTrailLoop(*lastLat, *lastLon, nodes, edges)
+		if len(waypoints) < 3 {
+			return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public roads or paths nearby to generate a safe trail loop")
+		}
+	} else {
+		var hasPublicPaths bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE has_public_path = TRUE)`).Scan(&hasPublicPaths); err != nil {
+			return domain.ExpeditionTrailDTO{}, err
+		}
+
+		disk, err := geo.GridDisk(*lastH3, 10)
+		if err != nil {
+			return domain.ExpeditionTrailDTO{}, err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT h3_index, terrain_type
+			FROM hexes
+			WHERE h3_index = ANY($1)
+			  AND terrain_type <> 'water'
+			  AND (NOT $2 OR has_public_path = TRUE)
+		`, disk, hasPublicPaths)
+		if err != nil {
+			return domain.ExpeditionTrailDTO{}, err
+		}
+		var cands []trailCandidate
+		for rows.Next() {
+			var c trailCandidate
+			if err := rows.Scan(&c.H3Index, &c.TerrainType); err != nil {
+				rows.Close()
+				return domain.ExpeditionTrailDTO{}, err
+			}
+			if ctr, cErr := geo.CellCenter(c.H3Index); cErr == nil {
+				c.Lat = ctr.Lat
+				c.Lon = ctr.Lon
+				cands = append(cands, c)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return domain.ExpeditionTrailDTO{}, err
+		}
+
+		waypoints, routePoints = SelectTrailLoop(*lastH3, cands)
+		if len(waypoints) < 3 {
+			return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public paths nearby to generate a safe trail loop")
+		}
 	}
 	rawWP, err := json.Marshal(waypoints)
 	if err != nil {

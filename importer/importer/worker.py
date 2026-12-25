@@ -19,6 +19,7 @@ from importer.config import REGIONS, RegionConfig
 from importer.db import persist_world
 from importer.era import grant_era_rewards
 from importer.hexgen import generate_world_from_features
+from importer.pathgraph import extract_public_path_graph_from_pbf, persist_public_path_graph
 from importer.pbf import extract_bbox_pbf, load_pbf_features
 from importer.tiles import generate_tiles_for_region
 
@@ -174,6 +175,11 @@ def process_one_job(database_url: str, pbf_file: Path, tiles_dir: Path | None = 
             prune_unclaimed_findings=False,
             expand_region_bounds=True,
         )
+        graph_nodes, graph_edges = extract_public_path_graph_from_pbf(
+            clipped_pbf,
+            h3_resolution=sector_region.h3_resolution,
+        )
+        persist_public_path_graph(database_url, graph_nodes, graph_edges, replace_all=False)
 
         if tiles_dir is not None:
             generate_tiles_for_region(

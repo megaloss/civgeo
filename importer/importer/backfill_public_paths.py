@@ -12,6 +12,7 @@ import shapely.wkb
 
 from importer.config import RegionConfig
 from importer.hexgen import is_public_path_tags
+from importer.pathgraph import extract_public_path_graph_from_pbf, persist_public_path_graph
 from importer.pbf import extract_bbox_pbf
 
 
@@ -89,6 +90,7 @@ def backfill_public_path_hexes(database_url: str, pbf_file: Path) -> int:
     try:
         extract_bbox_pbf(pbf_file, region, clipped_pbf)
         matched = sorted(collect_public_path_cells_from_pbf(clipped_pbf, existing_cells))
+        graph_nodes, graph_edges = extract_public_path_graph_from_pbf(clipped_pbf, h3_resolution=res)
     finally:
         if clipped_pbf.exists():
             clipped_pbf.unlink()
@@ -119,9 +121,12 @@ def backfill_public_path_hexes(database_url: str, pbf_file: Path) -> int:
             updated = cur.rowcount
         conn.commit()
 
+    persist_public_path_graph(database_url, graph_nodes, graph_edges, replace_all=True)
+
     print(
         f"Matched {len(matched)}/{len(existing_cells)} public-path hexes; updated {updated} rows "
-        f"(set TRUE: {set_true}, cleared FALSE: {cleared_false})."
+        f"(set TRUE: {set_true}, cleared FALSE: {cleared_false}). "
+        f"Persisted path graph: {len(graph_nodes)} nodes, {len(graph_edges)} edges."
     )
     return len(matched)
 
