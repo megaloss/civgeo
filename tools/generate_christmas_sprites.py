@@ -322,6 +322,8 @@ def main(sprites_dir: Path) -> None:
         ("struct_outpost_lv2", 41, True, True, 8),
         ("struct_monument", 42, False, True, 7),
         ("struct_monument_lv2", 43, True, True, 8),
+        ("struct_warehouse_lv1", 44, True, True, 8),
+        ("struct_warehouse_lv2", 45, True, True, 9),
     ]
     for name, seed, wreath, lights, sthick in buildings:
         src = sprites_dir / f"{name}.png"

@@ -62,6 +62,8 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `struct_farm_lv2` | Windmill Estate (Lv.2) | Structure | Tech / Upgrade art | `#D89A3E`, `#C84E3C`, `#FFE074` | Approved & Integrated |
 | `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Interactive overlay | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |
 | `struct_workshop_lv2` | Steam Factory (Lv.2) | Structure | Interactive overlay | `#B84438`, `#D89A32`, `#88847C` | Approved & Integrated |
+| `struct_warehouse_lv1` | Warehouse Storehouse (Lv.1) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv1`) | `#B87A42`, `#7C5230`, `#E2C082` | Approved & Integrated |
+| `struct_warehouse_lv2` | Grand Depot (Lv.2) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv2`) | `#D8CEB8`, `#9A6234`, `#FFD448` | Approved & Integrated |
 | `struct_academy_lv1` | Village School & Chapel | Structure | Interactive overlay | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
 | `struct_academy_lv2` | Grand University (Lv.2) | Structure | Interactive overlay | `#F2E4C2`, `#3A6CA8`, `#FFD448` | Approved & Integrated |
 | `struct_harbor_lv1` | Canal Pier & Dock | Structure | Interactive overlay | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |

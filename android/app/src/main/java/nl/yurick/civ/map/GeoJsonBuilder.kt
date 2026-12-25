@@ -60,6 +60,7 @@ object GeoJsonBuilder {
         }
         kind == "farm" -> "#43A047"
         kind == "workshop" -> "#B85234"
+        kind == "warehouse" -> "#9A6838"
         kind == "academy" -> "#3A72B8"
         kind == "harbor" -> "#2CA0D8"
         kind == "market" -> "#D84438"
@@ -77,6 +78,7 @@ object GeoJsonBuilder {
             }
             "farm" -> if (level >= 2) "struct_farm_lv2" else "struct_farm"
             "workshop" -> if (level >= 2) "struct_workshop_lv2" else "struct_workshop_lv1"
+            "warehouse" -> if (level >= 2) "struct_warehouse_lv2" else "struct_warehouse_lv1"
             "academy" -> if (level >= 2) "struct_academy_lv2" else "struct_academy_lv1"
             "harbor" -> if (level >= 2) "struct_harbor_lv2" else "struct_harbor_lv1"
             "market" -> "struct_market"
@@ -104,6 +106,7 @@ object GeoJsonBuilder {
                 level == 2 -> "Steam Factory (Lv.2)"
                 else -> "Lumber Mill"
             }
+            "warehouse" -> if (level >= 2) "Grand Depot (Lv.2)" else "Warehouse"
             "academy" -> when {
                 level >= 3 -> "Institute (Lv.3)"
                 level == 2 -> "University (Lv.2)"
@@ -525,6 +528,7 @@ object GeoJsonBuilder {
         hexesById: Map<String, HexDto>,
         seasonTheme: String = "",
         nowEpochMs: Long = System.currentTimeMillis(),
+        viewerPlayerId: String? = null,
     ): String {
         val activeStructures = structures.filter { hexesById[it.h3Index]?.isActive == true }
         val byHex = activeStructures.groupBy { it.h3Index }
@@ -541,7 +545,7 @@ object GeoJsonBuilder {
                         lon += 0.00010 * cos(angle)
                         lat += 0.00007 * sin(angle)
                     }
-                    val collectReady = s.hasCollectibleOutput(nowEpochMs)
+                    val collectReady = s.hasCollectibleOutput(nowEpochMs, viewerPlayerId)
                     val collectIcon = when (s.kind) {
                         "farm" -> "hud_food"
                         "workshop" -> "hud_wood"

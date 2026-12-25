@@ -80,3 +80,27 @@ func handleResetProgress(svc *service.WorldService, logger *slog.Logger) http.Ha
 		writeJSON(w, http.StatusOK, res)
 	}
 }
+
+type setAutopilotRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+func handleSetAutopilot(svc *service.WorldService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req setAutopilotRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		profile, err := svc.SetAutopilot(r.Context(), playerID, req.Enabled)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, profile)
+	}
+}

@@ -104,6 +104,12 @@ var StructureBlueprints = map[string]StructureBlueprint{
 		VisionRadius: 1,
 		BuildRadius:  4,
 	},
+	"warehouse": {
+		Kind:         "warehouse",
+		Cost:         Resources{Wood: 40, Stone: 25},
+		VisionRadius: 1,
+		BuildRadius:  4,
+	},
 	"academy": {
 		Kind:         "academy",
 		Cost:         Resources{Wood: 35, Stone: 35},
@@ -183,6 +189,9 @@ type PlayerProfile struct {
 	StreakBonusPct      int         `json:"streak_bonus_pct,omitempty"`
 	HomeStructureID     *string     `json:"home_structure_id,omitempty"`
 	HomeLevel           int         `json:"home_level"`
+	AutopilotEnabled    bool        `json:"autopilot_enabled"`
+	BackpackUsed        int         `json:"backpack_used"`
+	BackpackCap         int         `json:"backpack_cap"`
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
 	UnlockedTechs       []string    `json:"unlocked_techs,omitempty"`
 	GoldenAgeExpiresAt  *time.Time  `json:"golden_age_expires_at,omitempty"`
@@ -433,10 +442,14 @@ type StructureDTO struct {
 	Connected       bool                `json:"connected"`
 	InTerritory     bool                `json:"in_territory"`
 	InHomeRange     bool                `json:"in_home_range,omitempty"`
-	StoredFood      float64             `json:"stored_food,omitempty"`
-	FoodCap         int                 `json:"food_cap,omitempty"`
-	FoodPerHour     float64             `json:"food_per_hour,omitempty"`
-	LastProducedAt  *time.Time          `json:"last_produced_at,omitempty"`
+	StoredFood        float64             `json:"stored_food,omitempty"`
+	FoodCap           int                 `json:"food_cap,omitempty"`
+	FoodPerHour       float64             `json:"food_per_hour,omitempty"`
+	WarehouseCap      int                 `json:"warehouse_cap,omitempty"`
+	MyStoredResources *Resources          `json:"my_stored_resources,omitempty"`
+	MyStoredTotal     int                 `json:"my_stored_total,omitempty"`
+	HasStoredItems    bool                `json:"has_stored_items,omitempty"`
+	LastProducedAt    *time.Time          `json:"last_produced_at,omitempty"`
 	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`
 	IsForSale       bool                `json:"is_for_sale,omitempty"`
 	SalePriceCoins  *int                `json:"sale_price_coins,omitempty"`

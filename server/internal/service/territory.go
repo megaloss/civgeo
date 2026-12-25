@@ -308,6 +308,9 @@ func populateStructureTerritoryAndShares(
 	if err := attachStructureShares(ctx, q, playerID, single); err != nil {
 		return err
 	}
+	if err := populateWarehouseLockers(ctx, q, playerID, single); err != nil {
+		return err
+	}
 	annotateStructuresInHomeRange(playerID, single)
 	*st = single[0]
 	return nil

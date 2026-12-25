@@ -120,6 +120,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/collect", handleCollectStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/upgrade", handleUpgradeStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/warehouse/deposit", handleDepositWarehouse(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/warehouse/withdraw", handleWithdrawWarehouse(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/cancel-blueprint", handleCancelBlueprint(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/demolish", handleDemolishStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/for-sale", handlePutStructureForSale(deps.StructureService, deps.Logger))
@@ -151,6 +153,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/trails/cancel", handleCancelTrail(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/storms/{id}/resolve", handleResolveStorm(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/account/kin", handleChooseKin(deps.AuthService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/account/autopilot", handleSetAutopilot(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/account/password", handleChangePassword(deps.AuthService, deps.Logger))
 				r.With(rateLimitPlayer(newTokenBucketLimiter(1.0/60.0, 2)), sessionLimit).Post("/account/location-recovery", handleRecoverLocation(deps.AuthService, deps.Logger))
 

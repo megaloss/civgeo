@@ -32,6 +32,7 @@ import nl.yurick.civ.data.MarketDetailsResponse
 import nl.yurick.civ.data.NearbyPlayerDto
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.RelicItemDto
+import nl.yurick.civ.data.Resources
 import nl.yurick.civ.data.SessionStore
 import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureDto
@@ -444,6 +445,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     refreshBootstrap()
                 }
+                res.autopilot?.takeIf { it.totalActions > 0 }?.let { ap ->
+                    emitFloatingResources(ap.resourcesGained, ap.coinsGained, ap.eraScoreGained)
+                }
             } catch (err: Exception) {
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) {
@@ -516,8 +520,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val chartingEv = res.events.lastOrNull { it.eventType == "FrontierChartingStarted" }
         val expandedDir = expandedEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val chartingDir = chartingEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        val banner = when {
-            expandedEv != null ->
+                val banner = when {
+                    res.autopilot != null && res.autopilot.totalActions > 0 -> {
+                        val a = res.autopilot
+                        val g = a.resourcesGained
+                        val parts = buildList {
+                            if (g.food > 0) add("+${g.food}F")
+                            if (g.wood > 0) add("+${g.wood}W")
+                            if (g.stone > 0) add("+${g.stone}S")
+                            if (g.science > 0) add("+${g.science} Sci")
+                            if (a.coinsGained > 0) add("+${a.coinsGained}c")
+                        }.joinToString(" ")
+                        val skipNote = if (a.skippedFullPack > 0) " • ${a.skippedFullPack} skipped (pack full)" else ""
+                        "Autopilot: ${a.totalActions} action(s) ($parts)$skipNote"
+                    }
+                    res.autopilot != null && res.autopilot.skippedFullPack > 0 ->
+                        "Autopilot paused — backpack full (${res.autopilot.skippedFullPack} skipped)"
+                    expandedEv != null ->
                 if (expandedDir != null) "New lands charted to the $expandedDir! (+50 Era Score)"
                 else "New lands charted beyond the frontier! (+50 Era Score)"
             res.milestonesUnlocked.contains("expedition_2km") ->
@@ -1769,6 +1788,75 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleAutopilot() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        val current = _state.value.player?.autopilotEnabled ?: false
+        val target = !current
+        viewModelScope.launch {
+            try {
+                val updated = api.setAutopilot(url, token, target)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update {
+                    it.copy(
+                        player = updated,
+                        bannerMessage = if (updated.autopilotEnabled) {
+                            "Pocket Autopilot ON (60% yield on movement; skips Relics)"
+                        } else {
+                            "Pocket Autopilot OFF"
+                        },
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun depositWarehouse(structureId: String, amount: Resources) {
+        transferWarehouse(structureId, amount, isDeposit = true)
+    }
+
+    fun withdrawWarehouse(structureId: String, amount: Resources) {
+        transferWarehouse(structureId, amount, isDeposit = false)
+    }
+
+    private fun transferWarehouse(structureId: String, amount: Resources, isDeposit: Boolean) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = if (isDeposit) {
+                    api.depositWarehouse(url, token, structureId, amount)
+                } else {
+                    api.withdrawWarehouse(url, token, structureId, amount)
+                }
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val verb = if (isDeposit) "Stored" else "Withdrew"
+                val t = res.transferred
+                val parts = buildList {
+                    if (t.food > 0) add("${t.food}F")
+                    if (t.wood > 0) add("${t.wood}W")
+                    if (t.stone > 0) add("${t.stone}S")
+                }.joinToString(" ")
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "$verb $parts in your Warehouse locker",
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     fun collectStructure(structureId: String) {
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl
@@ -1790,13 +1878,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     if (c.science > 0) add("+${c.science} Sci")
                     if (res.coinsGained > 0) add("+${res.coinsGained}c")
                 }.joinToString(" ")
+                val o = res.ownersDelivered
+                val ownerParts = buildList {
+                    if (o.food > 0) add("${o.food}F")
+                    if (o.wood > 0) add("${o.wood}W")
+                    if (o.stone > 0) add("${o.stone}S")
+                    if (o.science > 0) add("${o.science} Sci")
+                    if (res.ownersCoinsDelivered > 0) add("${res.ownersCoinsDelivered}c")
+                }.joinToString(" ")
+                val courierNote = if (ownerParts.isNotBlank()) " • Delivered $ownerParts to owners" else ""
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
                         structuresById = prev.structuresById + (res.structure.id to res.structure),
                         selectedSheet = SelectedSheet.Structure(res.structure),
-                        bannerMessage = "Collected $parts (+${res.eraScoreGained} Era)",
+                        bannerMessage = "Collected $parts (+${res.eraScoreGained} Era)$courierNote",
                     )
                 }
             } catch (err: Exception) {
@@ -1885,7 +1982,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             for (s in state.structuresById.values) {
-                if (s.h3Index !in inRange || !s.hasCollectibleOutput(nowMs)) continue
+                if (s.h3Index !in inRange || !s.hasCollectibleOutput(nowMs, state.player?.id)) continue
                 val key = "struct:${s.id}"
                 currentKeys.add(key)
                 if (key !in notifiedReachableKeys && chosenSound == null) {

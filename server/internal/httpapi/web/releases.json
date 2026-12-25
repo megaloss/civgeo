@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.21.0",
+    "build": 32,
+    "date": "2026-12-25",
+    "title": "Pocket Autopilot, Backpack Cap, Warehouses & Shared Collection",
+    "highlights": [
+      "Added toggleable Pocket Autopilot ('Auto' pill in the top HUD): when ON and movement is accepted, automatically harvests ready nodes, claims resource caches & wandering spawns, and couriers ready passive structures at 60% yield (always skips ancient ruins & rare relics).",
+      "Added shared total Backpack Capacity (Food + Wood + Stone) scaling with Home Hut level (250 / 350 / 450 / 600). Science, Coins, and Relics stay uncapped, and milestones/contracts/trails/owner payouts soft-overflow.",
+      "Added per-player Warehouse structures (Lv.1: 600, Lv.2 Grand Depot: 1,200 private locker capacity per player). Teammates cannot withdraw your stored items, and demolish/sale is blocked while any player still has items inside.",
+      "Added Shared Passive Collection rules for Workshops, Academies, and Harbors: owners collect anytime, non-owners unlock at >= 50% full (36h/72h), and payouts split 25% collector courier fee / 75% owners by share (delivered straight to owners even offline).",
+      "Added a clear 'Ready to Collect' card in structure sheets showing total accrued output, fill percentage, hours filled, and your exact payout preview."
+    ]
+  },
+  {
     "version": "0.20.0",
     "build": 31,
     "date": "2026-12-25",

@@ -448,6 +448,16 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+## v0.21.0 — Pocket Autopilot, Backpack Cap, Warehouses & Shared Collection
+* **`POST /api/v1/account/autopilot`** — Body: `{ "enabled": true|false }`. Returns updated `PlayerProfile` (`autopilot_enabled`, `backpack_used`, `backpack_cap`).
+* **`POST /api/v1/structures/{id}/warehouse/deposit`** — Body: `{ "resources": { "food": n, "wood": n, "stone": n } }`. Requires active same-faction `warehouse`, fresh verified GPS, `k <= 1`, non-Science physical items, and free capacity in caller's private `warehouse_lockers` row (`600` Lv.1 / `1200` Lv.2). Returns `409 warehouse_full` when full.
+* **`POST /api/v1/structures/{id}/warehouse/withdraw`** — Body: `{ "resources": { "food": n, "wood": n, "stone": n } }`. Transfers physical items from caller's private locker back to backpack (`409 backpack_full` if backpack cap exceeded).
+* **`POST /api/v1/structures/{id}/collect`** — Enforces non-owner `>= 50%` full (`36h/72h`, `409 courier_threshold_not_met`) gate and `25%` collector courier fee / `75%` owner payout split (soft-overflowing offline owner backpacks). Returns `owners_delivered`, `owners_coins_delivered`, `courier_fee_applied`.
+* **`POST /api/v1/structures/{id}/demolish` & `/for-sale`** — Rejects non-empty Warehouses with `409 warehouse_not_empty` if any player has stored items.
+* **`POST /api/v1/location`** — Includes optional `autopilot` summary (`harvested_nodes`, `claimed_caches`, `claimed_wandering`, `collected_structs`, `skipped_full_pack`, `resources_gained`, `coins_gained`, `era_score_gained`) when Autopilot runs on an accepted movement heartbeat.
+
+---
+
 ## Domain Events (`region_events`)
 * `HarvestFestivalStarted`
 * `RelicSynthesized`

@@ -987,7 +987,17 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return HarvestFarmResponse{}, err
 	}
-	newPlayerResRaw, err := json.Marshal(playerRes.Add(domain.Resources{Food: harvested}))
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID))
+	appliedFoodRes, _ := ClampGainToBackpack(playerRes, domain.Resources{Food: harvested}, backpackCap)
+	if appliedFoodRes.Food <= 0 {
+		return HarvestFarmResponse{}, newAppError(
+			http.StatusConflict,
+			"backpack_full",
+			"Backpack full — deposit resources in a Warehouse or spend them",
+		)
+	}
+	harvested = appliedFoodRes.Food
+	newPlayerResRaw, err := json.Marshal(playerRes.Add(appliedFoodRes))
 	if err != nil {
 		return HarvestFarmResponse{}, err
 	}

@@ -454,5 +454,44 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
 * **Client & Web Signaling**: `GET /api/v1/world/bootstrap` and `GET /api/v1/state` expose `season_theme` (`"christmas"` or omitted when default), and `GET /` adds a subtle snow header and holiday greeting while active.
 * **Christmas Decorations**: Snow-dusted oak/pine trees with warm fairy lights & star topper, snow-capped tile-baked houses/landmarks/bushes with wreaths & warm glowing windows, festive player/co-op structures, gift-wrapped Treasure Chests (`xmas_relic_treasure_chest`), deterministic seamless snow patches across ground tiles, and a lightweight falling snow overlay on Android.
 
+## 15. Pocket Autopilot, Total Backpack Cap, Warehouses & Shared Collection (v0.21.0)
+
+### Pocket Autopilot
+* Toggleable per player via `POST /api/v1/account/autopilot` (exposed as `Auto` pill on the map HUD and `autopilot_enabled` on `PlayerProfile`).
+* When **enabled** and a movement heartbeat is **accepted** (`movement.accepted == true`), the server runs an automatic sweep inside `k <= 1` (capped at 12 actions per heartbeat):
+  * Auto-harvests ready visible `resource_node` hexes at **60% yield** (`max(1, floor(v * 0.60))`).
+  * Auto-claims visible `resource_cache` findings and `wandering_spawns` at **60% yield**. **Always skips `ancient_ruin` and `rare_relic` findings** so discoveries stay manual.
+  * Auto-couriers ready active same-faction passive structures (`workshop`, `academy`, `harbor`) at **60%** of the collector's share (owners when ready; non-owners once `>= 50%` full / `>= 36h`).
+  * Respects the player's Backpack Capacity and logs skipped actions if full.
+
+### Total Backpack Capacity
+* Shared physical capacity covering **`Food + Wood + Stone`** (never per-resource):
+  * Home Hut **Lv.0 / Lv.1**: `250`
+  * Home Hut **Lv.2 (Homestead)**: `350`
+  * Home Hut **Lv.3 (Lodge)**: `450`
+  * Home Hut **Lv.4 (Citadel)**: `600`
+* **`Science`**, **`Coins`**, and **`Relics`** remain **uncapped**.
+* **Soft overflow:** Distance milestones, Daily Contracts, 3-Beacon Trails, Relics, refunds, cancelled blueprints, and remote owner courier payouts soft-overflow above the cap so rewards are never lost.
+* Manual node harvests (`HarvestHex`), Farm harvests (`HarvestFarm`), manual passive collections (when `0` physical fits and no Science/Coins), and Warehouse withdrawals fail with `409 backpack_full` when full.
+
+### Per-Player Warehouses (`warehouse`)
+* Era I co-op buildable structure (`Wood 40, Stone 25`, `Vision 1, Build 4`; obeys the `k > 1` Home proximity rule).
+* Upgrades to **Lv.2 Grand Depot** (`masonry`, `Wood 60, Stone 45, Coins 15`, `Vision 1, Build 5`).
+* Each player gets a **private per-player locker** (`warehouse_lockers`) inside every active Warehouse:
+  * **Lv.1 Warehouse**: `600` total `Food + Wood + Stone` per player.
+  * **Lv.2 Grand Depot**: `1,200` total `Food + Wood + Stone` per player.
+* Deposit (`POST /api/v1/structures/{id}/warehouse/deposit`) and withdraw (`POST /api/v1/structures/{id}/warehouse/withdraw`) require same faction, fresh verified GPS, and `k <= 1` proximity.
+* Demolish and Put-For-Sale are blocked (`409 warehouse_not_empty`) if **any** player still has items stored in that Warehouse.
+
+### Shared Passive Collection (`workshop`, `academy`, `harbor`)
+* **Who can collect & when** (passive cap is `72h`):
+  * **Owner / co-builder** (`share > 0` or `builder_id == player_id`): collect anytime (`>= 1` unit ready).
+  * **Non-owner** (`share == 0`, same faction): locked until **`>= 50%` full (`>= 36h`)** (`409 courier_threshold_not_met` before then).
+* **Payout Split**:
+  * **Sole owner collecting own structure**: `100%` (+ Steward bonus if territory connected).
+  * **Shared / non-owner collection**: collector receives a **25% courier fee** (`floor(v * 0.25)`, min `1` when `v >= 2`, scaled by `0.60` when run by Autopilot); the remaining **75%** (`v - fullCourier`) is split across `structure_shares` owners proportionally by `MaintenanceScore` (rounding remainder to top owner; fallback to `builder_id`).
+  * Owner deliveries credit straight to each owner's inventory (soft-overflowing backpack cap) and `coins` (`harbor_income` ledger entry).
+* **Ready-to-Collect Visibility**: Structure sheets always display total accrued output, fill percentage (`Xh/72h`), and the caller's exact payout preview (`100%` sole owner, `25% + share%` co-owner, or `25%` courier / locked countdown for non-owners).
+
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

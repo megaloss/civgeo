@@ -22,6 +22,50 @@ type depositFoodRequest struct {
 	Amount int `json:"amount"`
 }
 
+type warehouseTransferRequest struct {
+	Resources domain.Resources `json:"resources"`
+}
+
+func handleDepositWarehouse(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req warehouseTransferRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.DepositWarehouse(r.Context(), playerID, chi.URLParam(r, "id"), req.Resources)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleWithdrawWarehouse(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req warehouseTransferRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.WithdrawWarehouse(r.Context(), playerID, chi.URLParam(r, "id"), req.Resources)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 type relocateStructureRequest struct {
 	NewH3Index string `json:"new_h3_index"`
 }

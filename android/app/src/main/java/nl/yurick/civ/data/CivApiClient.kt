@@ -281,6 +281,25 @@ class CivApiClient(
     suspend fun collectStructure(baseUrl: String, token: String, structureId: String): CollectStructureResponse =
         postEmpty(baseUrl, "/api/v1/structures/$structureId/collect", token)
 
+    suspend fun setAutopilot(baseUrl: String, token: String, enabled: Boolean): PlayerProfile =
+        post(baseUrl, "/api/v1/account/autopilot", SetAutopilotRequest(enabled), token)
+
+    suspend fun depositWarehouse(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resources: Resources,
+    ): WarehouseTransferResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/warehouse/deposit", WarehouseTransferRequest(resources), token)
+
+    suspend fun withdrawWarehouse(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resources: Resources,
+    ): WarehouseTransferResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/warehouse/withdraw", WarehouseTransferRequest(resources), token)
+
     suspend fun browseMarkets(baseUrl: String, token: String): List<RemoteMarketListingDto> =
         get(baseUrl, "/api/v1/markets/browse", token)
 

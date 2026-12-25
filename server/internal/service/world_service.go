@@ -67,7 +67,8 @@ type LocationResponse struct {
 	BeaconActivated     bool                     `json:"beacon_activated"`
 	MovementAccepted    bool                     `json:"movement_accepted"`
 	LocationRevalidated bool                     `json:"location_revalidated"`
-	Hexes              []domain.HexDTO            `json:"hexes"`
+	Autopilot           *AutopilotSummary        `json:"autopilot,omitempty"`
+	Hexes               []domain.HexDTO          `json:"hexes"`
 	Findings           []domain.FindingDTO        `json:"findings"`
 	WanderingSpawns    []domain.WanderingSpawnDTO `json:"wandering_spawns"`
 	ActiveTrail        *domain.ExpeditionTrailDTO `json:"active_trail,omitempty"`
@@ -336,6 +337,9 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err := attachStructureShares(ctx, s.pool, playerID, visibleStructures); err != nil {
 		return BootstrapResponse{}, err
 	}
+	if err := populateWarehouseLockers(ctx, s.pool, playerID, visibleStructures); err != nil {
+		return BootstrapResponse{}, err
+	}
 	annotateStructuresInHomeRange(playerID, visibleStructures)
 
 	return BootstrapResponse{
@@ -428,6 +432,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM player_techs WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete player techs: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM warehouse_lockers WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete warehouse lockers on reset: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE seller_id = $1 AND status = 'active'`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("cancel market listings on reset: %w", err)
@@ -701,6 +708,7 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 		    beacon_buff_expires_at = NULL,
 		    golden_age_expires_at = NULL,
 		    future_tech_rank = 0,
+		    autopilot_enabled = FALSE,
 		    last_h3 = NULL,
 		    last_lat = NULL,
 		    last_lon = NULL,
@@ -1239,6 +1247,20 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
+
+	var autopilotSummary *AutopilotSummary
+	if movement.accepted && player.AutopilotEnabled && responseH3 != "" {
+		var autoEvents []eventbus.Event
+		autopilotSummary, autoEvents = s.runAutopilotSweep(ctx, playerID, responseH3, authorizedCells, now)
+		for _, aev := range autoEvents {
+			s.bus.Publish(ctx, aev)
+		}
+		if autopilotSummary != nil {
+			if refreshed, rErr := loadPlayerProfile(ctx, s.pool, playerID); rErr == nil {
+				player = refreshed
+			}
+		}
+	}
 	authorizedList := visibleCellList(authorizedCells)
 	responseDetailCells := responseVisibleCells
 	visibleStructures, visibleTerritory := filterVisibleTerritory(allFactionStructs, terrDTO, authorizedCells)
@@ -1349,6 +1371,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err := attachStructureShares(ctx, s.pool, playerID, structures); err != nil {
 		return LocationResponse{}, err
 	}
+	if err := populateWarehouseLockers(ctx, s.pool, playerID, structures); err != nil {
+		return LocationResponse{}, err
+	}
 	annotateStructuresInHomeRange(playerID, structures)
 
 	var locHomePlaceH3 []string
@@ -1370,6 +1395,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		BeaconActivated:     beaconActivated,
 		MovementAccepted:    movement.accepted,
 		LocationRevalidated: revalidated,
+		Autopilot:           autopilotSummary,
 		Hexes:              hexes,
 		Findings:           findings,
 		WanderingSpawns:    wanderingSpawns,
@@ -1589,6 +1615,17 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if playerKin == "orc" {
 		eraBonus, _ = ApplyKinVanguardRewards(eraBonus, 0, playerKin)
 	}
+
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID))
+	appliedYields, _ := ClampGainToBackpack(playerRes, yields, backpackCap)
+	if PhysicalResourceTotal(yields) > 0 && yields.Science == 0 && PhysicalResourceTotal(appliedYields) == 0 {
+		return HarvestHexResponse{}, newAppError(
+			http.StatusConflict,
+			"backpack_full",
+			"Backpack full — deposit resources in a Warehouse or spend them",
+		)
+	}
+	yields = appliedYields
 
 	var harvestedAt time.Time
 	if err := tx.QueryRow(ctx, `

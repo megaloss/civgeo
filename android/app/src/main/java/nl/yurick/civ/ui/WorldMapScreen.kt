@@ -99,6 +99,8 @@ import nl.yurick.civ.R
 import nl.yurick.civ.data.LatLngDto
 import nl.yurick.civ.data.MapLibreAuth
 import nl.yurick.civ.data.StructureBlueprints
+import nl.yurick.civ.data.resolvedBackpackCap
+import nl.yurick.civ.data.resolvedBackpackUsed
 import nl.yurick.civ.location.CompassTracker
 import nl.yurick.civ.location.ExplorationForegroundService
 import nl.yurick.civ.location.LocationTracker
@@ -562,6 +564,7 @@ fun WorldMapScreen(
                     viewModel.loadTechTree()
                 },
                 onRefresh = viewModel::refreshBootstrap,
+                onToggleAutopilot = viewModel::toggleAutopilot,
                 onOpenSettings = viewModel::openSettings,
                 onOpenRelicVault = { showRelicVault = true },
                 onBuildHome = {
@@ -827,6 +830,8 @@ fun WorldMapScreen(
             },
             onUpgradeStructure = viewModel::upgradeStructure,
             onCollectStructure = viewModel::collectStructure,
+            onDepositWarehouse = viewModel::depositWarehouse,
+            onWithdrawWarehouse = viewModel::withdrawWarehouse,
         )
 
         if (showTechTree) {
@@ -1237,6 +1242,7 @@ private fun HudCard(
     techHasBadge: Boolean = false,
     onOpenTechTree: () -> Unit = {},
     onRefresh: () -> Unit,
+    onToggleAutopilot: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenRelicVault: () -> Unit,
     onBuildHome: () -> Unit,
@@ -1377,6 +1383,20 @@ private fun HudCard(
                     val econ = state.factionEconomy
                     val statusAnnotated = buildAnnotatedString {
                         append(compassLabel(state.headingDeg))
+                        if (player != null) {
+                            val used = player.resolvedBackpackUsed()
+                            val cap = player.resolvedBackpackCap()
+                            val pct = if (cap > 0) (used * 100) / cap else 0
+                            append(" • ")
+                            val packStyle = when {
+                                pct >= 100 -> SpanStyle(color = Color(0xFFC62828), fontWeight = FontWeight.Bold)
+                                pct >= 85 -> SpanStyle(color = Color(0xFFE65100), fontWeight = FontWeight.Bold)
+                                else -> SpanStyle()
+                            }
+                            withStyle(packStyle) {
+                                append("Pack $used/$cap")
+                            }
+                        }
                         if (econ != null) {
                             append(" • Pop ${econ.population} • ")
                             val granaryStyle = when {
@@ -1410,6 +1430,24 @@ private fun HudCard(
                             contentDescription = if (hudExpanded) "Collapse HUD" else "Expand HUD",
                             tint = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                    if (player != null) {
+                        val autoOn = player.autopilotEnabled
+                        Surface(
+                            onClick = onToggleAutopilot,
+                            color = if (autoOn) Color(0xFF2E7D32) else Color(0xFFE6DDD0),
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, if (autoOn) Color(0xFF1B5E20) else Color(0xFF9C8D78)),
+                            modifier = Modifier.padding(end = 2.dp),
+                        ) {
+                            Text(
+                                text = if (autoOn) "Auto ON" else "Auto",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (autoOn) Color.White else Color(0xFF4A3E2D),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onRefresh,
@@ -1799,6 +1837,8 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_farm_lv2", decodeSprite(context, R.drawable.struct_farm_lv2))
     style.addImage("struct_workshop_lv1", decodeSprite(context, R.drawable.struct_workshop_lv1))
     style.addImage("struct_workshop_lv2", decodeSprite(context, R.drawable.struct_workshop_lv2))
+    style.addImage("struct_warehouse_lv1", decodeSprite(context, R.drawable.struct_warehouse_lv1))
+    style.addImage("struct_warehouse_lv2", decodeSprite(context, R.drawable.struct_warehouse_lv2))
     style.addImage("struct_academy_lv1", decodeSprite(context, R.drawable.struct_academy_lv1))
     style.addImage("struct_academy_lv2", decodeSprite(context, R.drawable.struct_academy_lv2))
     style.addImage("struct_harbor_lv1", decodeSprite(context, R.drawable.struct_harbor_lv1))
@@ -1836,6 +1876,8 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("xmas_struct_outpost_lv2", decodeSprite(context, R.drawable.xmas_struct_outpost_lv2))
     style.addImage("xmas_struct_monument", decodeSprite(context, R.drawable.xmas_struct_monument))
     style.addImage("xmas_struct_monument_lv2", decodeSprite(context, R.drawable.xmas_struct_monument_lv2))
+    style.addImage("xmas_struct_warehouse_lv1", decodeSprite(context, R.drawable.xmas_struct_warehouse_lv1))
+    style.addImage("xmas_struct_warehouse_lv2", decodeSprite(context, R.drawable.xmas_struct_warehouse_lv2))
     style.addImage("xmas_relic_treasure_chest", decodeSprite(context, R.drawable.xmas_relic_treasure_chest))
 
     val now = System.currentTimeMillis()
@@ -1854,7 +1896,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
-    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now)))
+    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now, state.player?.id)))
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById, state.seasonTheme)))
     style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
@@ -2521,7 +2563,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_HARVEST_PIPS)
         ?.setGeoJson(GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
-        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now))
+        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now, state.player?.id))
     style.getSourceAs<GeoJsonSource>(SRC_CLAIMED_RELICS)
         ?.setGeoJson(GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)

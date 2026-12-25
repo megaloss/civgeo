@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
 	"civ-server/internal/geo"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,7 @@ import (
 
 const (
 	PassiveCollectCapHours = 72.0
+	CourierThresholdHours  = 36.0 // 50% of 72h cap
 	UpgradeEraReward       = 25
 	CollectEraReward       = 2
 )
@@ -40,6 +42,8 @@ var structureUpgradeSpecs = []StructureUpgradeSpec{
 	// Industry
 	{Kind: "workshop", NextLevel: 2, Title: "Steam Factory", RequiredTech: "steam_workshops", Cost: domain.Resources{Wood: 60, Stone: 50}, CoinCost: 20, NewVisionRadius: 2, NewBuildRadius: 5},
 	{Kind: "workshop", NextLevel: 3, Title: "Solar Fab", RequiredTech: "electric_mobility", Cost: domain.Resources{Wood: 90, Stone: 80}, CoinCost: 40, NewVisionRadius: 2, NewBuildRadius: 6},
+	// Storage
+	{Kind: "warehouse", NextLevel: 2, Title: "Grand Depot", RequiredTech: "masonry", Cost: domain.Resources{Wood: 60, Stone: 45}, CoinCost: 15, NewVisionRadius: 1, NewBuildRadius: 5},
 	// Knowledge
 	{Kind: "academy", NextLevel: 2, Title: "Grand University", RequiredTech: "antiquities", Cost: domain.Resources{Wood: 65, Stone: 65}, CoinCost: 25, NewVisionRadius: 3, NewBuildRadius: 8},
 	{Kind: "academy", NextLevel: 3, Title: "Research Institute", RequiredTech: "research_university", Cost: domain.Resources{Wood: 100, Stone: 100}, CoinCost: 50, NewVisionRadius: 4, NewBuildRadius: 10},
@@ -120,11 +124,64 @@ type UpgradeStructureResponse struct {
 
 // CollectStructureResponse is returned after collecting passive output from workshop/academy/harbor.
 type CollectStructureResponse struct {
-	Structure      domain.StructureDTO  `json:"structure"`
-	Collected      domain.Resources     `json:"collected"`
-	CoinsGained    int                  `json:"coins_gained"`
-	EraScoreGained int                  `json:"era_score_gained"`
-	Player         domain.PlayerProfile `json:"player"`
+	Structure            domain.StructureDTO  `json:"structure"`
+	Collected            domain.Resources     `json:"collected"`
+	CoinsGained          int                  `json:"coins_gained"`
+	OwnersDelivered      domain.Resources     `json:"owners_delivered"`
+	OwnersCoinsDelivered int                  `json:"owners_coins_delivered,omitempty"`
+	CourierFeeApplied    bool                 `json:"courier_fee_applied,omitempty"`
+	EraScoreGained       int                  `json:"era_score_gained"`
+	Player               domain.PlayerProfile `json:"player"`
+}
+
+// SplitPassiveAmount splits a single accrued integer amount into a 25% collector's
+// courier fee and 75% owner pool.
+func SplitPassiveAmount(total int) (courierFee, ownerPool int) {
+	if total <= 0 {
+		return 0, 0
+	}
+	if total == 1 {
+		return 0, 1
+	}
+	courierFee = int(math.Floor(float64(total) * 0.25))
+	if courierFee < 1 {
+		courierFee = 1
+	}
+	return courierFee, total - courierFee
+}
+
+// allocateOwnerShares divides ownerPool proportionally by MaintenanceScore, placing any
+// rounding remainder onto the top owner (index 0 in the ranked slice).
+func allocateOwnerShares(ownerPool int, owners []domain.StructureShareDTO) map[string]int {
+	out := make(map[string]int, len(owners))
+	if ownerPool <= 0 || len(owners) == 0 {
+		return out
+	}
+	totalScore := 0.0
+	for _, o := range owners {
+		if o.MaintenanceScore > 0 {
+			totalScore += o.MaintenanceScore
+		}
+	}
+	if totalScore <= 0 {
+		out[owners[0].PlayerID] = ownerPool
+		return out
+	}
+	assigned := 0
+	for _, o := range owners {
+		if o.MaintenanceScore <= 0 {
+			continue
+		}
+		share := int(math.Floor(float64(ownerPool) * (o.MaintenanceScore / totalScore)))
+		if share > 0 {
+			out[o.PlayerID] += share
+			assigned += share
+		}
+	}
+	if rem := ownerPool - assigned; rem > 0 {
+		out[owners[0].PlayerID] += rem
+	}
+	return out
 }
 
 // UpgradeStructure upgrades an active non-hut structure to the next level when in range (k <= 1).
@@ -287,12 +344,28 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 
 // CollectStructureOutput collects passive output from an active workshop, academy, or harbor within k <= 1.
 func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID, structureID string) (CollectStructureResponse, error) {
+	res, ev, err := s.collectStructureOutputWithScale(ctx, playerID, structureID, 1.0, false)
+	if err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if s.bus != nil {
+		s.bus.Publish(ctx, ev)
+	}
+	return res, nil
+}
+
+func (s *StructureService) collectStructureOutputWithScale(
+	ctx context.Context,
+	playerID, structureID string,
+	autopilotScale float64,
+	isAutopilot bool,
+) (CollectStructureResponse, eventbus.Event, error) {
 	if _, err := uuid.Parse(structureID); err != nil {
-		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -314,15 +387,15 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return CollectStructureResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+			return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
 		}
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	if st.Kind != "workshop" && st.Kind != "academy" && st.Kind != "harbor" {
-		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "not_collectible", "this structure does not produce collectible output")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "not_collectible", "this structure does not produce collectible output")
 	}
 	if st.Status != "active" {
-		return CollectStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before collecting")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before collecting")
 	}
 
 	var factionID, username string
@@ -334,21 +407,60 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
 		FROM players WHERE id = $1 FOR UPDATE
 	`, playerID).Scan(&factionID, &username, &playerResRaw, &homeID, &lastH3); err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	if factionID != st.FactionID {
-		return CollectStructureResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only collect from your faction's structures")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only collect from your faction's structures")
 	}
 	if lastH3 == nil || *lastH3 == "" {
-		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before collecting")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "location_required", "report your location before collecting")
 	}
 	dist, err := geo.GridDistance(*lastH3, st.H3Index)
 	if err != nil || dist > s.cfg.InteractionRadius {
-		return CollectStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to collect output")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to collect output")
 	}
 	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
+
+	// Load ownership shares before checking the non-owner 50% threshold.
+	shareRows, err := tx.Query(ctx, `
+		SELECT ss.structure_id::text, ss.player_id::text, p.username,
+		       ss.wood, ss.stone, ss.food, ss.granary_food_fed, p.last_location_at, ss.updated_at
+		FROM structure_shares ss
+		JOIN players p ON p.id = ss.player_id
+		WHERE ss.structure_id = $1
+	`, st.ID)
+	if err != nil {
+		return CollectStructureResponse{}, eventbus.Event{}, err
+	}
+	var shareRecords []ShareRecord
+	for shareRows.Next() {
+		var sr ShareRecord
+		if sErr := shareRows.Scan(
+			&sr.StructureID, &sr.PlayerID, &sr.Username,
+			&sr.Wood, &sr.Stone, &sr.Food, &sr.GranaryFoodFed,
+			&sr.LastLocationAt, &sr.UpdatedAt,
+		); sErr != nil {
+			shareRows.Close()
+			return CollectStructureResponse{}, eventbus.Event{}, sErr
+		}
+		shareRecords = append(shareRecords, sr)
+	}
+	shareRows.Close()
+	if err := shareRows.Err(); err != nil {
+		return CollectStructureResponse{}, eventbus.Event{}, err
+	}
+	_, _, _, myScore, _, rankedOwners := ComputeStructureShares(shareRecords, playerID)
+	if len(rankedOwners) == 0 {
+		rankedOwners = []domain.StructureShareDTO{{
+			PlayerID:         st.BuilderID,
+			MaintenanceScore: 1,
+			SharePercent:     100,
+		}}
+	}
+	isOwner := myScore > 0 || st.BuilderID == playerID
+	isSoleOwner := len(rankedOwners) == 1 && rankedOwners[0].PlayerID == playerID
 
 	now := time.Now().UTC()
 	baseTime := st.CreatedAt
@@ -358,9 +470,17 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 		baseTime = *st.CompletedAt
 	}
 	elapsedHours := math.Max(0, now.Sub(baseTime).Hours())
+	if !isOwner && elapsedHours < CourierThresholdHours {
+		hoursLeft := int(math.Ceil(CourierThresholdHours - elapsedHours))
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(
+			http.StatusConflict,
+			"courier_threshold_not_met",
+			fmt.Sprintf("non-owners can collect once 50%% full (%dh left)", max(1, hoursLeft)),
+		)
+	}
 	outRes, outCoins := ComputePassiveStructureOutput(st.Kind, st.Level, elapsedHours)
 	if !outRes.HasPositive() && outCoins <= 0 {
-		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "output_empty", "no output ready yet — check back later")
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "output_empty", "no output ready yet — check back later")
 	}
 
 	stewardCovered, _ := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeID, st.H3Index)
@@ -373,37 +493,146 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 		outCoins = applyPctBonus(outCoins, 30)
 	}
 
+	collectorRes := outRes
+	collectorCoins := outCoins
+	var ownersDelivered domain.Resources
+	ownersCoinsDelivered := 0
+	ownerResPayouts := map[string]domain.Resources{}
+	ownerCoinPayouts := map[string]int{}
+	courierFeeApplied := false
+
+	if !isSoleOwner {
+		courierFeeApplied = true
+		cFood, oFood := SplitPassiveAmount(outRes.Food)
+		cWood, oWood := SplitPassiveAmount(outRes.Wood)
+		cStone, oStone := SplitPassiveAmount(outRes.Stone)
+		cSci, oSci := SplitPassiveAmount(outRes.Science)
+		cCoins, oCoins := SplitPassiveAmount(outCoins)
+		collectorRes = domain.Resources{Food: cFood, Wood: cWood, Stone: cStone, Science: cSci}
+		collectorCoins = cCoins
+
+		for pid, amt := range allocateOwnerShares(oFood, rankedOwners) {
+			r := ownerResPayouts[pid]
+			r.Food += amt
+			ownerResPayouts[pid] = r
+		}
+		for pid, amt := range allocateOwnerShares(oWood, rankedOwners) {
+			r := ownerResPayouts[pid]
+			r.Wood += amt
+			ownerResPayouts[pid] = r
+		}
+		for pid, amt := range allocateOwnerShares(oStone, rankedOwners) {
+			r := ownerResPayouts[pid]
+			r.Stone += amt
+			ownerResPayouts[pid] = r
+		}
+		for pid, amt := range allocateOwnerShares(oSci, rankedOwners) {
+			r := ownerResPayouts[pid]
+			r.Science += amt
+			ownerResPayouts[pid] = r
+		}
+		for pid, amt := range allocateOwnerShares(oCoins, rankedOwners) {
+			ownerCoinPayouts[pid] += amt
+		}
+
+		if selfRes, ok := ownerResPayouts[playerID]; ok {
+			collectorRes = collectorRes.Add(selfRes)
+			delete(ownerResPayouts, playerID)
+		}
+		if selfCoins, ok := ownerCoinPayouts[playerID]; ok {
+			collectorCoins += selfCoins
+			delete(ownerCoinPayouts, playerID)
+		}
+	}
+
+	if isAutopilot {
+		collectorRes = scaleAutopilotResources(collectorRes, autopilotScale)
+		collectorCoins = scaleAutopilotInt(collectorCoins, autopilotScale)
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return CollectStructureResponse{}, eventbus.Event{}, err
+	}
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID))
+	appliedCollectorRes, _ := ClampGainToBackpack(playerRes, collectorRes, backpackCap)
+	if PhysicalResourceTotal(collectorRes) > 0 && collectorRes.Science == 0 && collectorCoins <= 0 &&
+		PhysicalResourceTotal(appliedCollectorRes) == 0 && len(ownerResPayouts) == 0 && len(ownerCoinPayouts) == 0 {
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(
+			http.StatusConflict,
+			"backpack_full",
+			"Backpack full — deposit resources in a Warehouse or spend them",
+		)
+	}
+
 	if _, err := tx.Exec(ctx, `UPDATE structures SET last_produced_at = $1 WHERE id = $2`, now, st.ID); err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	st.LastProducedAt = &now
 	_ = json.Unmarshal(costRaw, &st.Cost)
 	_ = json.Unmarshal(progRaw, &st.Progress)
 	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 
-	var playerRes domain.Resources
-	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
-		return CollectStructureResponse{}, err
+	eraReward := CollectEraReward
+	if isAutopilot {
+		eraReward = scaleAutopilotInt(CollectEraReward, autopilotScale)
 	}
-	newResRaw, err := json.Marshal(playerRes.Add(outRes))
+	newResRaw, err := json.Marshal(playerRes.Add(appliedCollectorRes))
 	if err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players SET resources = $1, coins = coins + $2, era_score = era_score + $3 WHERE id = $4
-	`, newResRaw, outCoins, CollectEraReward, playerID); err != nil {
-		return CollectStructureResponse{}, err
+	`, newResRaw, collectorCoins, eraReward, playerID); err != nil {
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
-	if outCoins > 0 {
+	if collectorCoins > 0 {
 		ref := st.ID
-		if err := recordCoinLedger(ctx, tx, playerID, outCoins, "harbor_income", &ref); err != nil {
-			return CollectStructureResponse{}, err
+		if err := recordCoinLedger(ctx, tx, playerID, collectorCoins, "harbor_income", &ref); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
 		}
 	}
+
+	// Credit non-collector owners directly (soft-overflowing their backpack caps).
+	ownerIDs := make(map[string]struct{}, len(ownerResPayouts)+len(ownerCoinPayouts))
+	for pid := range ownerResPayouts {
+		ownerIDs[pid] = struct{}{}
+	}
+	for pid := range ownerCoinPayouts {
+		ownerIDs[pid] = struct{}{}
+	}
+	for pid := range ownerIDs {
+		oRes := ownerResPayouts[pid]
+		oCoins := ownerCoinPayouts[pid]
+		var oRaw []byte
+		if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&oRaw); err != nil {
+			continue
+		}
+		var existing domain.Resources
+		if err := json.Unmarshal(oRaw, &existing); err != nil {
+			continue
+		}
+		updatedRaw, err := json.Marshal(existing.Add(oRes))
+		if err != nil {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, updatedRaw, oCoins, pid); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		if oCoins > 0 {
+			ref := st.ID
+			if err := recordCoinLedger(ctx, tx, pid, oCoins, "harbor_income", &ref); err != nil {
+				return CollectStructureResponse{}, eventbus.Event{}, err
+			}
+		}
+		ownersDelivered = ownersDelivered.Add(oRes)
+		ownersCoinsDelivered += oCoins
+	}
+
 	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureCollected", map[string]any{
 		"structure_id": st.ID,
@@ -412,23 +641,23 @@ func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID,
 		"kind":         st.Kind,
 	})
 	if err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return CollectStructureResponse{}, err
-	}
-	if s.bus != nil {
-		s.bus.Publish(ctx, ev)
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {
-		return CollectStructureResponse{}, err
+		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
 	return CollectStructureResponse{
-		Structure:      st,
-		Collected:      outRes,
-		CoinsGained:    outCoins,
-		EraScoreGained: CollectEraReward,
-		Player:         profile,
-	}, nil
+		Structure:            st,
+		Collected:            appliedCollectorRes,
+		CoinsGained:          collectorCoins,
+		OwnersDelivered:      ownersDelivered,
+		OwnersCoinsDelivered: ownersCoinsDelivered,
+		CourierFeeApplied:    courierFeeApplied,
+		EraScoreGained:       eraReward,
+		Player:               profile,
+	}, ev, nil
 }

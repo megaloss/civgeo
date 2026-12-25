@@ -68,14 +68,27 @@ fun fieldGuideForStructure(kind: String, level: Int = 1): FieldGuideEntry {
             title = when { level >= 3 -> "Solar Fab"; level == 2 -> "Steam Factory"; else -> "Timber Lumber Mill" },
             subtitle = "Industry • Passive Output",
             spriteRes = sprite,
-            lore = "A humming craft yard turning timber and quarry stone into steady faction supplies. Stockpiles up to 72 hours of Wood and Stone for passing walkers.",
+            lore = "A humming craft yard turning timber and quarry stone into steady faction supplies. Stockpiles up to 72 hours of Wood and Stone for owners and passing couriers.",
             stats = listOf(
                 "Base Output" to "+1.5 Wood & +1.0 Stone / hr",
                 "Upgrade Scaling" to "Lv.2: 1.6× • Lv.3: 2.3×",
+                "Shared Split" to "25% courier fee / 75% owners (non-owners at ≥50%)",
                 "Storage Cap" to "72 hours",
-                "Placement" to "At least 2 hexes from any Home Hut",
             ),
             upgradePath = "Lv.1 Lumber Mill → Lv.2 Steam Factory → Lv.3 Solar Fab",
+        )
+        "warehouse" -> FieldGuideEntry(
+            title = if (level >= 2) "Grand Depot" else "Warehouse",
+            subtitle = "Private Storage • Per-Player Locker",
+            spriteRes = sprite,
+            lore = "Timber-and-stone depot keeping each settler's surplus Food, Wood, and Stone safe in a private locked vault.",
+            stats = listOf(
+                "Locker Capacity" to "Lv.1: 600 • Lv.2: 1,200 (Food+Wood+Stone)",
+                "Privacy" to "Per-player private locker (teammates cannot withdraw yours)",
+                "Science / Coins" to "Uncapped — always carried with you",
+                "Demolish Guard" to "Must be completely empty for all players",
+            ),
+            upgradePath = "Lv.1 Warehouse → Lv.2 Grand Depot (Masonry)",
         )
         "academy" -> FieldGuideEntry(
             title = when { level >= 3 -> "Research Institute"; level == 2 -> "Grand University"; else -> "Village School & Chapel" },

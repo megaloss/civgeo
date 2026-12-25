@@ -64,6 +64,8 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_farm_lv2", "Windmill Estate (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFE074"), True, "draw_struct_farm_lv2"),
     SpriteSpec("struct_workshop_lv1", "Timber Lumber Mill (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B85234", "#8C5832", "#4BA8E0"), True, "draw_struct_workshop_lv1"),
     SpriteSpec("struct_workshop_lv2", "Steam Factory (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#D89A32", "#88847C"), True, "draw_struct_workshop_lv2"),
+    SpriteSpec("struct_warehouse_lv1", "Warehouse Storehouse (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B87A42", "#7C5230", "#E2C082"), True, "draw_struct_warehouse_lv1"),
+    SpriteSpec("struct_warehouse_lv2", "Grand Depot (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D8CEB8", "#9A6234", "#FFD448"), True, "draw_struct_warehouse_lv2"),
     SpriteSpec("struct_academy_lv1", "Village School & Chapel", "4. Co-op Faction Structures", "STRUCTURE", ("#F0E4C8", "#4A78B8", "#FFD448"), True, "draw_struct_academy_lv1"),
     SpriteSpec("struct_academy_lv2", "Grand University (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#F2E4C2", "#3A6CA8", "#FFD448"), True, "draw_struct_academy_lv2"),
     SpriteSpec("struct_harbor_lv1", "Canal Pier & Dock", "4. Co-op Faction Structures", "STRUCTURE", ("#A86E3E", "#D84838", "#3CA8E0"), True, "draw_struct_harbor_lv1"),
@@ -1893,6 +1895,81 @@ def draw_wonder_horizon_spire() -> Image.Image:
         d.ellipse([238, 54, 274, 90], fill=(92, 238, 255, 255), outline=OUTLINE, width=5)
 
     return _compose_pop((72, 382, 440, 456), (256, 178, 238, 140, (255, 226, 118)), paint, sticker_rim=True)
+
+
+def draw_struct_warehouse_lv1() -> Image.Image:
+    """Cozy timber Storehouse / Warehouse with double barn doors, stacked crates, and burlap grain sacks."""
+    def paint(_, d):
+        # Warm stone cobblestone plinth
+        d.ellipse([88, 344, 424, 444], fill=(168, 160, 142, 255), outline=OUTLINE, width=10)
+        d.ellipse([108, 360, 404, 430], fill=(198, 188, 166, 255))
+        # Timber storehouse walls
+        d.rounded_rectangle([128, 232, 384, 396], radius=12, fill=(212, 164, 108, 255), outline=OUTLINE, width=11)
+        d.polygon([(256, 232), (384, 232), (384, 396), (256, 396)], fill=(184, 134, 82, 255))
+        d.rounded_rectangle([128, 232, 384, 396], radius=12, outline=OUTLINE, width=11)
+        # Wide double cargo doors
+        d.rounded_rectangle([206, 294, 306, 396], radius=8, fill=(116, 72, 38, 255), outline=OUTLINE, width=9)
+        d.line([(256, 294), (256, 396)], fill=OUTLINE, width=6)
+        d.line([(212, 326), (300, 326)], fill=(86, 52, 26, 255), width=6)
+        d.ellipse([240, 346, 250, 356], fill=(244, 202, 84, 255))
+        d.ellipse([262, 346, 272, 356], fill=(244, 202, 84, 255))
+        # Pitched warm slate-brown roof
+        roof = [(104, 248), (196, 152), (316, 152), (408, 248)]
+        d.polygon(roof, fill=(154, 92, 54, 255))
+        d.polygon([(256, 152), (316, 152), (408, 248), (256, 248)], fill=(120, 68, 38, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=11)
+        # Hoist pulley beam in gable
+        d.rectangle([244, 178, 268, 236], fill=(126, 84, 46, 255), outline=OUTLINE, width=6)
+        d.ellipse([244, 212, 268, 236], fill=(238, 192, 76, 255), outline=OUTLINE, width=6)
+        # Stacked wooden crates on left & barrel on right
+        d.rectangle([122, 346, 176, 400], fill=(226, 176, 98, 255), outline=OUTLINE, width=8)
+        d.line([(122, 346), (176, 400)], fill=(138, 92, 42, 255), width=5)
+        d.rectangle([136, 308, 180, 350], fill=(236, 192, 118, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([332, 338, 380, 400], radius=14, fill=(142, 86, 44, 255), outline=OUTLINE, width=8)
+        d.line([(334, 356), (378, 356)], fill=(214, 188, 130, 255), width=5)
+        d.line([(334, 380), (378, 380)], fill=(214, 188, 130, 255), width=5)
+
+    return _compose_pop((88, 382, 424, 452), (256, 286, 210, 120, (244, 206, 128)), paint, sticker_rim=True)
+
+
+def draw_struct_warehouse_lv2() -> Image.Image:
+    """Grand Depot (Lv.2): reinforced sandstone storehouse, teal slate roof, brass crane arm, and crate stacks."""
+    def paint(_, d):
+        # Dressed stone plaza plinth
+        d.ellipse([78, 342, 434, 448], fill=(154, 148, 134, 255), outline=OUTLINE, width=10)
+        d.ellipse([98, 358, 414, 434], fill=(224, 214, 192, 255))
+        # Main sandstone hall + side wing
+        d.rounded_rectangle([118, 216, 394, 400], radius=12, fill=(234, 222, 194, 255), outline=OUTLINE, width=11)
+        d.polygon([(256, 216), (394, 216), (394, 400), (256, 400)], fill=(204, 188, 158, 255))
+        d.rounded_rectangle([118, 216, 394, 400], radius=12, outline=OUTLINE, width=11)
+        # Corner timber/stone pilasters
+        d.rectangle([120, 218, 148, 398], fill=(166, 158, 144, 255), outline=OUTLINE, width=6)
+        d.rectangle([364, 218, 392, 398], fill=(146, 138, 124, 255), outline=OUTLINE, width=6)
+        # Wide arched depot doors with brass trim
+        d.rounded_rectangle([200, 288, 312, 398], radius=24, fill=(104, 64, 34, 255), outline=OUTLINE, width=9)
+        d.line([(256, 290), (256, 398)], fill=OUTLINE, width=7)
+        d.rounded_rectangle([208, 300, 304, 326], radius=8, fill=(238, 194, 72, 255), outline=OUTLINE, width=5)
+        # Second-floor loading window + brass hoist arm
+        d.rounded_rectangle([230, 226, 282, 272], radius=8, fill=(255, 212, 98, 255), outline=OUTLINE, width=7)
+        # Steep guild teal-blue shingle roof with dormer & gold finial
+        roof = [(96, 232), (176, 136), (336, 136), (416, 232)]
+        d.polygon(roof, fill=(58, 118, 162, 255))
+        d.polygon([(256, 136), (336, 136), (416, 232), (256, 232)], fill=(40, 86, 124, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=11)
+        # Gold crest badge on ridge
+        d.ellipse([236, 110, 276, 150], fill=(255, 212, 72, 255), outline=OUTLINE, width=8)
+        # Timber loading crane arm on right side
+        d.line([(360, 200), (424, 156)], fill=(128, 82, 42, 255), width=12)
+        d.line([(422, 158), (422, 272)], fill=OUTLINE, width=5)
+        d.rectangle([404, 266, 440, 300], fill=(236, 186, 98, 255), outline=OUTLINE, width=6)
+        # Stacked crates & golden amphora/sacks
+        d.rectangle([108, 344, 164, 402], fill=(228, 178, 96, 255), outline=OUTLINE, width=8)
+        d.line([(108, 344), (164, 402)], fill=(138, 92, 42, 255), width=5)
+        d.rectangle([126, 306, 172, 348], fill=(242, 198, 122, 255), outline=OUTLINE, width=7)
+        d.ellipse([334, 344, 392, 402], fill=(228, 194, 122, 255), outline=OUTLINE, width=8)
+        d.ellipse([350, 314, 400, 366], fill=(216, 180, 108, 255), outline=OUTLINE, width=7)
+
+    return _compose_pop((78, 382, 434, 456), (256, 240, 224, 134, (255, 218, 120)), paint, sticker_rim=True)
 
 
 def draw_struct_workshop_lv1() -> Image.Image:

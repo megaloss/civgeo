@@ -49,6 +49,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 		       COALESCE((SELECT jsonb_agg(r.era ORDER BY r.era) FROM player_era_rewards r WHERE r.player_id = p.id), '[]'::jsonb),
 		       COALESCE((SELECT jsonb_agg(t.tech_id ORDER BY t.tech_id) FROM player_techs t WHERE t.player_id = p.id), '[]'::jsonb),
 		       p.walked_meters, p.streak_days, p.home_structure_id::text, COALESCE(h.level, 0),
+		       COALESCE(p.autopilot_enabled, FALSE),
 		       p.beacon_buff_expires_at, p.golden_age_expires_at, p.future_tech_rank,
 		       CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_h3 ELSE NULL END,
 		   CASE WHEN `+freshVerifiedLocationSQLP+` THEN p.last_lat ELSE NULL END,
@@ -60,6 +61,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	`, playerID).Scan(
 		&p.ID, &p.Username, &p.FactionID, &p.Faction, &p.Kin, &resRaw, &p.Coins, &p.EraScore, &claimedRaw, &techsRaw,
 		&p.WalkedMeters, &p.StreakDays, &p.HomeStructureID, &p.HomeLevel,
+		&p.AutopilotEnabled,
 		&p.BeaconBuffExpiresAt, &p.GoldenAgeExpiresAt, &p.FutureTechRank,
 		&p.LastH3, &p.LastLat, &p.LastLon,
 	)
@@ -73,6 +75,8 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	if err := json.Unmarshal(resRaw, &p.Resources); err != nil {
 		return p, fmt.Errorf("decode player resources: %w", err)
 	}
+	p.BackpackUsed = PhysicalResourceTotal(p.Resources)
+	p.BackpackCap = BackpackCapForHomeLevel(p.HomeLevel)
 	p.EraProgress = BuildEraProgress(p.EraScore)
 	p.AvatarTier = AvatarTierForEra(p.EraProgress.Era)
 	if spec, ok := GetKinSpec(p.Kin); ok {

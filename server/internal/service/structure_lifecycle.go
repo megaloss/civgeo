@@ -189,6 +189,15 @@ func checkSoleFundedOwnerAndClearMarket(
 	if activeListings > 0 {
 		return newAppError(http.StatusConflict, "active_listings_exist", "cancel or wait for active Market listings before modifying this structure")
 	}
+	if st.Kind == "warehouse" {
+		hasItems, wErr := warehouseHasStoredItems(ctx, tx, st.ID)
+		if wErr != nil {
+			return wErr
+		}
+		if hasItems {
+			return newAppError(http.StatusConflict, "warehouse_not_empty", "all players must withdraw stored items before demolishing or selling this Warehouse")
+		}
+	}
 
 	if st.Kind == "hut" {
 		if st.BuilderID != callerID {

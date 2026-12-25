@@ -127,6 +127,9 @@ data class PlayerProfile(
     @SerialName("streak_bonus_pct") val streakBonusPct: Int = 0,
     @SerialName("home_structure_id") val homeStructureId: String? = null,
     @SerialName("home_level") val homeLevel: Int = 0,
+    @SerialName("autopilot_enabled") val autopilotEnabled: Boolean = false,
+    @SerialName("backpack_used") val backpackUsed: Int = 0,
+    @SerialName("backpack_cap") val backpackCap: Int = 250,
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
     @SerialName("unlocked_techs") val unlockedTechs: List<String> = emptyList(),
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
@@ -305,6 +308,10 @@ data class StructureDto(
     @SerialName("stored_food") val storedFood: Double = 0.0,
     @SerialName("food_cap") val foodCap: Int = 0,
     @SerialName("food_per_hour") val foodPerHour: Double = 0.0,
+    @SerialName("warehouse_cap") val warehouseCap: Int = 0,
+    @SerialName("my_stored_resources") val myStoredResources: Resources? = null,
+    @SerialName("my_stored_total") val myStoredTotal: Int = 0,
+    @SerialName("has_stored_items") val hasStoredItems: Boolean = false,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
     @SerialName("is_for_sale") val isForSale: Boolean = false,
@@ -461,6 +468,7 @@ data class LocationResponse(
     @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("beacon_activated") val beaconActivated: Boolean = false,
     @SerialName("movement_accepted") val movementAccepted: Boolean = false,
+    val autopilot: AutopilotSummaryDto? = null,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
     @SerialName("wandering_spawns") val wanderingSpawns: List<WanderingSpawnDto> = emptyList(),
@@ -771,6 +779,7 @@ object StructureBlueprints {
         "hut" to Spec("hut", "Home Hut", Resources(wood = 15, stone = 5), visionRadius = 5, buildRadius = 8),
         "farm" to Spec("farm", "Polder Farm", Resources(wood = 45, stone = 25), visionRadius = 1, buildRadius = 4),
         "workshop" to Spec("workshop", "Lumber Mill", Resources(wood = 40, stone = 20), visionRadius = 1, buildRadius = 4),
+        "warehouse" to Spec("warehouse", "Warehouse", Resources(wood = 40, stone = 25), visionRadius = 1, buildRadius = 4),
         "academy" to Spec("academy", "School & Chapel", Resources(wood = 35, stone = 35), visionRadius = 2, buildRadius = 6),
         "harbor" to Spec("harbor", "Canal Pier", Resources(wood = 45, stone = 25), visionRadius = 2, buildRadius = 5),
         "market" to Spec("market", "Market", Resources(wood = 50, stone = 40), visionRadius = 2, buildRadius = 4, coinCost = 50),
@@ -1045,9 +1054,57 @@ data class CollectStructureResponse(
     val structure: StructureDto,
     val collected: Resources = Resources(),
     @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("owners_delivered") val ownersDelivered: Resources = Resources(),
+    @SerialName("owners_coins_delivered") val ownersCoinsDelivered: Int = 0,
+    @SerialName("courier_fee_applied") val courierFeeApplied: Boolean = false,
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     val player: PlayerProfile,
 )
+
+@Serializable
+data class SetAutopilotRequest(val enabled: Boolean)
+
+@Serializable
+data class AutopilotSummaryDto(
+    @SerialName("harvested_nodes") val harvestedNodes: Int = 0,
+    @SerialName("claimed_caches") val claimedCaches: Int = 0,
+    @SerialName("claimed_wandering") val claimedWandering: Int = 0,
+    @SerialName("collected_structs") val collectedStructs: Int = 0,
+    @SerialName("skipped_full_pack") val skippedFullPack: Int = 0,
+    @SerialName("resources_gained") val resourcesGained: Resources = Resources(),
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+) {
+    val totalActions: Int
+        get() = harvestedNodes + claimedCaches + claimedWandering + collectedStructs
+}
+
+@Serializable
+data class WarehouseTransferRequest(val resources: Resources)
+
+@Serializable
+data class WarehouseTransferResponse(
+    val structure: StructureDto,
+    val transferred: Resources = Resources(),
+    val player: PlayerProfile,
+)
+
+fun Resources.physicalTotal(): Int = food.coerceAtLeast(0) + wood.coerceAtLeast(0) + stone.coerceAtLeast(0)
+
+fun backpackCapForHomeLevel(homeLevel: Int): Int = when {
+    homeLevel >= 4 -> 600
+    homeLevel == 3 -> 450
+    homeLevel == 2 -> 350
+    else -> 250
+}
+
+fun PlayerProfile.resolvedBackpackCap(): Int =
+    if (backpackCap > 0) backpackCap else backpackCapForHomeLevel(homeLevel)
+
+fun PlayerProfile.resolvedBackpackUsed(): Int =
+    if (backpackCap > 0) backpackUsed else resources.physicalTotal()
+
+fun PlayerProfile.formatBackpackCompact(): String = "${resolvedBackpackUsed()}/${resolvedBackpackCap()}"
 
 @Serializable
 data class RemoteMarketListingDto(
@@ -1122,20 +1179,49 @@ data class ContributeWonderResponse(
     val player: PlayerProfile,
 )
 
+const val PASSIVE_COLLECT_CAP_HOURS = 72.0
+const val COURIER_THRESHOLD_HOURS = 36.0
+
 data class PassiveOutputPreview(
     val resources: Resources = Resources(),
     val coins: Int = 0,
+    val elapsedHours: Double = 0.0,
+    val fillPercent: Int = 0,
+    val isOwner: Boolean = true,
+    val isSoleOwner: Boolean = true,
+    val mySharePercent: Double = 100.0,
+    val myPayout: Resources = resources,
+    val myPayoutCoins: Int = coins,
+    val courierUnlocked: Boolean = true,
+    val hoursUntilCourier: Double = 0.0,
 ) {
     val hasAny: Boolean
         get() = resources.food > 0 || resources.wood > 0 || resources.stone > 0 || resources.science > 0 || coins > 0
 
-    fun formatLabel(): String = buildList {
-        if (resources.food > 0) add("${resources.food} Food")
-        if (resources.wood > 0) add("${resources.wood} Wood")
-        if (resources.stone > 0) add("${resources.stone} Stone")
-        if (resources.science > 0) add("${resources.science} Science")
-        if (coins > 0) add("$coins Coins")
-    }.joinToString(", ")
+    val hasMyPayout: Boolean
+        get() = myPayout.food > 0 || myPayout.wood > 0 || myPayout.stone > 0 || myPayout.science > 0 || myPayoutCoins > 0
+
+    val canCollectNow: Boolean
+        get() = hasAny && (isOwner || courierUnlocked)
+
+    fun formatLabel(): String = formatOutputParts(resources, coins)
+
+    fun formatMyPayoutLabel(): String = formatOutputParts(myPayout, myPayoutCoins)
+}
+
+private fun formatOutputParts(resources: Resources, coins: Int): String = buildList {
+    if (resources.food > 0) add("${resources.food} Food")
+    if (resources.wood > 0) add("${resources.wood} Wood")
+    if (resources.stone > 0) add("${resources.stone} Stone")
+    if (resources.science > 0) add("${resources.science} Science")
+    if (coins > 0) add("$coins Coins")
+}.joinToString(", ")
+
+fun splitPassiveAmount(total: Int): Pair<Int, Int> {
+    if (total <= 0) return 0 to 0
+    if (total == 1) return 0 to 1
+    val fee = kotlin.math.floor(total * 0.25).toInt().coerceAtLeast(1)
+    return fee to (total - fee)
 }
 
 fun structureLevelMultiplier(level: Int): Double = when {
@@ -1144,43 +1230,92 @@ fun structureLevelMultiplier(level: Int): Double = when {
     else -> 1.0
 }
 
-fun StructureDto.estimatePassiveOutput(nowEpochMs: Long = System.currentTimeMillis()): PassiveOutputPreview {
+fun StructureDto.estimatePassiveOutput(
+    nowEpochMs: Long = System.currentTimeMillis(),
+    viewerPlayerId: String? = null,
+): PassiveOutputPreview {
     if (status != "active" || kind !in setOf("workshop", "academy", "harbor")) {
         return PassiveOutputPreview()
     }
     val baseIso = lastProducedAt ?: completedAt ?: createdAt
     val baseMs = runCatching { java.time.Instant.parse(baseIso).toEpochMilli() }.getOrNull()
         ?: return PassiveOutputPreview()
-    val elapsedHours = ((nowEpochMs - baseMs) / 3_600_000.0).coerceIn(0.0, 72.0)
-    if (elapsedHours <= 0.0) return PassiveOutputPreview()
+    val elapsedHours = ((nowEpochMs - baseMs) / 3_600_000.0).coerceIn(0.0, PASSIVE_COLLECT_CAP_HOURS)
+    val fillPercent = kotlin.math.floor((elapsedHours / PASSIVE_COLLECT_CAP_HOURS) * 100.0).toInt().coerceIn(0, 100)
     val mult = structureLevelMultiplier(level)
-    return when (kind) {
-        "workshop" -> PassiveOutputPreview(
-            resources = Resources(
-                wood = kotlin.math.floor(elapsedHours * 1.5 * mult).toInt(),
-                stone = kotlin.math.floor(elapsedHours * 1.0 * mult).toInt(),
-            ),
+    val totalRes = when (kind) {
+        "workshop" -> Resources(
+            wood = kotlin.math.floor(elapsedHours * 1.5 * mult).toInt(),
+            stone = kotlin.math.floor(elapsedHours * 1.0 * mult).toInt(),
         )
-        "academy" -> PassiveOutputPreview(
-            resources = Resources(
-                science = kotlin.math.floor(elapsedHours * 0.8 * mult).toInt(),
-            ),
+        "academy" -> Resources(
+            science = kotlin.math.floor(elapsedHours * 0.8 * mult).toInt(),
         )
-        "harbor" -> PassiveOutputPreview(
-            resources = Resources(
-                food = kotlin.math.floor(elapsedHours * 1.2 * mult).toInt(),
-            ),
-            coins = kotlin.math.floor(elapsedHours * 0.4 * mult).toInt(),
+        "harbor" -> Resources(
+            food = kotlin.math.floor(elapsedHours * 1.2 * mult).toInt(),
         )
-        else -> PassiveOutputPreview()
+        else -> Resources()
     }
+    val totalCoins = if (kind == "harbor") kotlin.math.floor(elapsedHours * 0.4 * mult).toInt() else 0
+
+    val isOwner = viewerPlayerId == null || myShareScore > 0.0 || builderId == viewerPlayerId
+    val isSoleOwner = when {
+        viewerPlayerId == null -> contributors.size <= 1
+        contributors.isNotEmpty() -> contributors.size == 1 && contributors.first().playerId == viewerPlayerId
+        else -> builderId == viewerPlayerId
+    }
+    val effectiveSharePct = when {
+        isSoleOwner -> 100.0
+        mySharePercent > 0.0 -> mySharePercent
+        isOwner && contributors.isEmpty() -> 100.0
+        else -> 0.0
+    }
+    val courierUnlocked = elapsedHours >= COURIER_THRESHOLD_HOURS
+    val hoursUntilCourier = (COURIER_THRESHOLD_HOURS - elapsedHours).coerceAtLeast(0.0)
+
+    fun myCut(total: Int): Int {
+        if (total <= 0) return 0
+        if (isSoleOwner) return total
+        val (fee, ownerPool) = splitPassiveAmount(total)
+        val ownerPart = if (isOwner && effectiveSharePct > 0.0) {
+            kotlin.math.floor(ownerPool * (effectiveSharePct / 100.0)).toInt()
+        } else {
+            0
+        }
+        return fee + ownerPart
+    }
+
+    val myPayout = Resources(
+        food = myCut(totalRes.food),
+        wood = myCut(totalRes.wood),
+        stone = myCut(totalRes.stone),
+        science = myCut(totalRes.science),
+    )
+    val myPayoutCoins = myCut(totalCoins)
+
+    return PassiveOutputPreview(
+        resources = totalRes,
+        coins = totalCoins,
+        elapsedHours = elapsedHours,
+        fillPercent = fillPercent,
+        isOwner = isOwner,
+        isSoleOwner = isSoleOwner,
+        mySharePercent = effectiveSharePct,
+        myPayout = myPayout,
+        myPayoutCoins = myPayoutCoins,
+        courierUnlocked = courierUnlocked,
+        hoursUntilCourier = hoursUntilCourier,
+    )
 }
 
-fun StructureDto.hasCollectibleOutput(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+fun StructureDto.hasCollectibleOutput(
+    nowEpochMs: Long = System.currentTimeMillis(),
+    viewerPlayerId: String? = null,
+): Boolean {
     if (status != "active") return false
     return when (kind) {
         "farm" -> storedFood >= 1.0
-        "workshop", "academy", "harbor" -> estimatePassiveOutput(nowEpochMs).hasAny
+        "workshop", "academy", "harbor" -> estimatePassiveOutput(nowEpochMs, viewerPlayerId).canCollectNow
         else -> false
     }
 }

@@ -118,6 +118,10 @@ func TestStructureUpgradesPostgresTerrainCollectAndUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Keep backpack under the 250 cap before collecting, then check upgrade resources.
+	if _, err := pool.Exec(ctx, `UPDATE players SET resources = '{"food":0,"wood":60,"stone":50,"science":0}'::jsonb WHERE id = $1`, playerID); err != nil {
+		t.Fatal(err)
+	}
 	col, err := svc.CollectStructureOutput(ctx, playerID, wsID)
 	if err != nil {
 		t.Fatalf("collect workshop failed: %v", err)

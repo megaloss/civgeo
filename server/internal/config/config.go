@@ -141,6 +141,8 @@ func (c Config) BuildRadiusFor(kind string) int {
 		return 4
 	case "workshop":
 		return 4
+	case "warehouse":
+		return 4
 	case "academy":
 		return 6
 	case "harbor":

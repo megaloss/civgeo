@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,6 +61,9 @@ import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.data.estimatePassiveOutput
+import nl.yurick.civ.data.physicalTotal
+import nl.yurick.civ.data.resolvedBackpackCap
+import nl.yurick.civ.data.resolvedBackpackUsed
 import nl.yurick.civ.data.structureLevelMultiplier
 import kotlin.math.ceil
 
@@ -112,6 +116,8 @@ fun ActionSheetHost(
     onOpenTechTree: () -> Unit = {},
     onUpgradeStructure: (String) -> Unit = {},
     onCollectStructure: (String) -> Unit = {},
+    onDepositWarehouse: (String, Resources) -> Unit = { _, _ -> },
+    onWithdrawWarehouse: (String, Resources) -> Unit = { _, _ -> },
     bannerMessage: String? = null,
 ) {
     if (sheet == null) return
@@ -227,6 +233,8 @@ fun ActionSheetHost(
                     onOpenTechTree = onOpenTechTree,
                     onUpgradeStructure = { onUpgradeStructure(sheet.structure.id) },
                     onCollectStructure = { onCollectStructure(sheet.structure.id) },
+                    onDepositWarehouse = { amt -> onDepositWarehouse(sheet.structure.id, amt) },
+                    onWithdrawWarehouse = { amt -> onWithdrawWarehouse(sheet.structure.id, amt) },
                 )
                 is SelectedSheet.Hex -> HexSheetContent(
                     hex = sheet.hex,
@@ -350,6 +358,8 @@ private fun StructureSheetContent(
     onOpenTechTree: () -> Unit = {},
     onUpgradeStructure: () -> Unit = {},
     onCollectStructure: () -> Unit = {},
+    onDepositWarehouse: (Resources) -> Unit = {},
+    onWithdrawWarehouse: (Resources) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
@@ -370,6 +380,7 @@ private fun StructureSheetContent(
             structure.level == 2 -> "Steam Factory (Lv.2)"
             else -> "Timber Lumber Mill (Lv.1)"
         }
+        "warehouse" -> if (structure.level >= 2) "Grand Depot (Lv.2)" else "Warehouse (Lv.1)"
         "academy" -> when {
             structure.level >= 3 -> "Research Institute (Lv.3)"
             structure.level == 2 -> "Grand University (Lv.2)"
@@ -536,7 +547,7 @@ private fun StructureSheetContent(
         val rate = if (structure.foodPerHour > 0.0) structure.foodPerHour else 2.0
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
-            text = "Farm Silo: $available / $cap Food (+${String.format("%.1f", rate)}/hr)",
+            text = "Ready: $available / $cap Food (+${String.format("%.1f", rate)}/hr)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
@@ -562,34 +573,164 @@ private fun StructureSheetContent(
     }
 
     if (structure.status == "active" && structure.kind in setOf("workshop", "academy", "harbor")) {
-        val preview = structure.estimatePassiveOutput()
+        val preview = structure.estimatePassiveOutput(viewerPlayerId = player?.id)
         val hasOutput = preview.hasAny
         val mult = nl.yurick.civ.data.structureLevelMultiplier(structure.level)
+        val elapsedRounded = kotlin.math.floor(preview.elapsedHours).toInt()
+        val hoursLeft = kotlin.math.ceil(preview.hoursUntilCourier).toInt().coerceAtLeast(1)
         val outputSummary = when (structure.kind) {
             "workshop" -> String.format(java.util.Locale.US, "Produces +%.1fW / +%.1fS per hr (72h cap)", 1.5 * mult, 1.0 * mult)
             "academy" -> String.format(java.util.Locale.US, "Produces +%.1f Science per hr (72h cap)", 0.8 * mult)
             else -> String.format(java.util.Locale.US, "Produces +%.1f Food / +%.1f Coins per hr (72h cap)", 1.2 * mult, 0.4 * mult)
         }
+        val myCutLine = when {
+            !hasOutput -> "Nothing ready yet — check back soon"
+            preview.isSoleOwner -> "You receive: ${preview.formatMyPayoutLabel()} (100%)"
+            preview.isOwner -> {
+                val sharePct = preview.mySharePercent.toInt()
+                "You receive: ${preview.formatMyPayoutLabel()} (25% courier + $sharePct% owner)"
+            }
+            preview.courierUnlocked ->
+                "Courier fee: ${preview.formatMyPayoutLabel()} (25%) • 75% delivered to owners"
+            else ->
+                "Courier unlocks at 50% (${hoursLeft}h left) • 25% fee"
+        }
         val collectLabel = when {
             !hasOutput -> "Nothing to collect"
+            !preview.isOwner && !preview.courierUnlocked -> "Courier ready at 50% (${hoursLeft}h left)"
             !isInRange -> "Move closer (k <= 1) to collect"
-            else -> "Collect ${preview.formatLabel()}"
+            !preview.isOwner -> "Collect Courier Fee (${preview.formatMyPayoutLabel()})"
+            else -> "Collect ${preview.formatMyPayoutLabel()}"
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-        Text(
-            text = outputSummary,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-        )
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+            border = BorderStroke(1.dp, Color(0xFFD4A359)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (hasOutput) {
+                        "Ready: ${preview.formatLabel()} (${preview.fillPercent}% full • ${elapsedRounded}h/72h)"
+                    } else {
+                        "Ready: 0 (${preview.fillPercent}% full • ${elapsedRounded}h/72h)"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                LinearProgressIndicator(
+                    progress = { (preview.fillPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = myCutLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (preview.canCollectNow) Color(0xFF2E7D32) else Color(0xFF6B5A45),
+                )
+                Text(
+                    text = outputSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                )
+            }
+        }
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onCollectStructure()
             },
-            enabled = !isBusy && isInRange && hasOutput,
+            enabled = !isBusy && isInRange && preview.canCollectNow,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(collectLabel)
+        }
+    }
+
+    if (structure.status == "active" && structure.kind == "warehouse" && player != null) {
+        val lockerCap = if (structure.warehouseCap > 0) structure.warehouseCap else if (structure.level >= 2) 1200 else 600
+        val locker = structure.myStoredResources ?: Resources()
+        val lockerTotal = structure.myStoredTotal
+        val backpackFree = (player.resolvedBackpackCap() - player.resolvedBackpackUsed()).coerceAtLeast(0)
+        val lockerFree = (lockerCap - lockerTotal).coerceAtLeast(0)
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFF5EFE0)),
+            border = BorderStroke(1.dp, Color(0xFF9E7B4F)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Your Private Locker: $lockerTotal / $lockerCap",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                LinearProgressIndicator(
+                    progress = { (lockerTotal.toFloat() / lockerCap.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Stored: Food ${locker.food} • Wood ${locker.wood} • Stone ${locker.stone}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = "Backpack: ${player.resolvedBackpackUsed()} / ${player.resolvedBackpackCap()} ($backpackFree free)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                )
+                if (!isInRange) {
+                    Text(
+                        text = "Move closer (k <= 1) to deposit or withdraw.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    val resRows = listOf(
+                        Triple("Food", player.resources.food, locker.food) to { n: Int -> Resources(food = n) },
+                        Triple("Wood", player.resources.wood, locker.wood) to { n: Int -> Resources(wood = n) },
+                        Triple("Stone", player.resources.stone, locker.stone) to { n: Int -> Resources(stone = n) },
+                    )
+                    for ((info, mkRes) in resRows) {
+                        val (label, packAmt, storeAmt) = info
+                        val depMax = minOf(packAmt, lockerFree)
+                        val witMax = minOf(storeAmt, backpackFree)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "$label ($packAmt | $storeAmt)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { onDepositWarehouse(mkRes(minOf(25, depMax))) },
+                                    enabled = !isBusy && depMax > 0,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text("+${minOf(25, depMax.coerceAtLeast(1))}", style = MaterialTheme.typography.labelSmall) }
+                                OutlinedButton(
+                                    onClick = { onDepositWarehouse(mkRes(depMax)) },
+                                    enabled = !isBusy && depMax > 0,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text("All→", style = MaterialTheme.typography.labelSmall) }
+                                OutlinedButton(
+                                    onClick = { onWithdrawWarehouse(mkRes(minOf(25, witMax))) },
+                                    enabled = !isBusy && witMax > 0,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text("←${minOf(25, witMax.coerceAtLeast(1))}", style = MaterialTheme.typography.labelSmall) }
+                                OutlinedButton(
+                                    onClick = { onWithdrawWarehouse(mkRes(witMax)) },
+                                    enabled = !isBusy && witMax > 0,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text("←All", style = MaterialTheme.typography.labelSmall) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1445,7 +1586,7 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     } else {
-        val allowedKinds = listOf("watchtower", "outpost", "monument", "farm", "workshop", "academy", "harbor", "market")
+        val allowedKinds = listOf("watchtower", "outpost", "warehouse", "monument", "farm", "workshop", "academy", "harbor", "market")
         val isFarmland = hex.terrainType == "farmland"
         val isWorkshopTerrain = hex.terrainType == "forest" || hex.terrainType == "urban"
         val isAcademyTerrain = hex.terrainType == "urban" || hex.terrainType == "park"
@@ -1504,9 +1645,10 @@ private fun HexSheetContent(
         val selectedTechLocked = selectedTechReq != null && selectedTechReq.first !in unlockedTechs
         val rows = listOf(
             listOf("watchtower", "outpost"),
-            listOf("farm", "workshop"),
-            listOf("academy", "harbor"),
-            listOf("monument", "market"),
+            listOf("warehouse", "farm"),
+            listOf("workshop", "academy"),
+            listOf("harbor", "monument"),
+            listOf("market"),
         )
         for (rowKinds in rows) {
             Row(
@@ -1727,6 +1869,7 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
         }
         "farm" -> if (level >= 2) R.drawable.struct_farm_lv2 else R.drawable.struct_farm
         "workshop" -> if (level >= 2) R.drawable.struct_workshop_lv2 else R.drawable.struct_workshop_lv1
+        "warehouse" -> if (level >= 2) R.drawable.struct_warehouse_lv2 else R.drawable.struct_warehouse_lv1
         "academy" -> if (level >= 2) R.drawable.struct_academy_lv2 else R.drawable.struct_academy_lv1
         "harbor" -> if (level >= 2) R.drawable.struct_harbor_lv2 else R.drawable.struct_harbor_lv1
         "market" -> R.drawable.struct_market
@@ -1749,6 +1892,7 @@ private fun nextStructureUpgradeSpec(kind: String, currentLevel: Int): Structure
     "farm" to 3 -> StructureUpgradeUiSpec("Greenhouse Complex", "steam_workshops", "Steam & Workshops", Resources(wood = 85, stone = 65), 25)
     "workshop" to 2 -> StructureUpgradeUiSpec("Steam Factory", "steam_workshops", "Steam & Workshops", Resources(wood = 60, stone = 50), 20)
     "workshop" to 3 -> StructureUpgradeUiSpec("Solar Fab", "electric_mobility", "Electric Mobility", Resources(wood = 90, stone = 80), 40)
+    "warehouse" to 2 -> StructureUpgradeUiSpec("Grand Depot", "masonry", "Masonry", Resources(wood = 60, stone = 45), 15)
     "academy" to 2 -> StructureUpgradeUiSpec("Grand University", "antiquities", "Antiquities", Resources(wood = 65, stone = 65), 25)
     "academy" to 3 -> StructureUpgradeUiSpec("Research Institute", "research_university", "Research University", Resources(wood = 100, stone = 100), 50)
     "market" to 2 -> StructureUpgradeUiSpec("Guild Exchange", "banking", "Banking", Resources(wood = 60, stone = 50), 30)
@@ -1831,6 +1975,7 @@ internal fun blueprintPerksSummary(kind: String): String = when (kind) {
     "outpost" -> "Vision k=3 • Reach k=12 • +150 Granary Cap"
     "farm" -> "Farmland • +2.0 Food/hr (60h cap) • Steward +20%"
     "workshop" -> "Forest/Urban • +1.5W +1.0S / hr (72h cap)"
+    "warehouse" -> "Private per-player locker • Lv.1: 600 • Lv.2: 1,200"
     "academy" -> "Urban/Park • +0.8 Science/hr (72h cap)"
     "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
     "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
@@ -1843,6 +1988,7 @@ internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String 
     return when (kind) {
         "farm" -> if (nextLevel == 2) "Vision k=2, Reach k=5, $mult output" else "Reach k=6, $mult output"
         "workshop", "academy", "harbor" -> "$mult hourly output & wider reach"
+        "warehouse" -> "1,200 per-player locker capacity & reach k=5"
         "watchtower" -> if (nextLevel == 2) "Vision k=3, Reach k=10" else "Vision k=5, Reach k=12"
         "outpost" -> if (nextLevel == 2) "Vision k=4, Reach k=15" else "Vision k=5, Reach k=18"
         "market" -> if (nextLevel == 2) "Vision k=3, Reach k=6" else "Vision k=3, Reach k=8"
