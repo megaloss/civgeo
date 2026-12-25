@@ -255,8 +255,8 @@ fun SettingsScreen(
                 ) {
                     for ((mode, label) in listOf(
                         "high" to "High (6s)",
-                        "balanced" to "Balanced (12s)",
-                        "saver" to "Saver (25s)",
+                        "balanced" to "Balanced (10s)",
+                        "saver" to "Saver (15s)",
                     )) {
                         FilterChip(
                             selected = settings.gpsIntervalMode == mode,

@@ -72,7 +72,7 @@ The very first player in the world to uncover a hex (`first_discovered_by IS NUL
 * **Heading-Up Compass Camera**: An optional toggle in **Settings** rotates the map camera smoothly with your live compass bearing while following your movement.
 
 ### Movement, GPS & Background Exploration
-* **Configurable GPS Profiles**: The Android client uses `FusedLocationProviderClient` with user-selectable battery/accuracy profiles in **Settings**: **High (`6s`)**, **Balanced (`12s`)**, and **Saver (`25s`)**.
+* **Configurable GPS Profiles**: The Android client uses `FusedLocationProviderClient` with user-selectable battery/accuracy profiles in **Settings**: **High (`6s`)**, **Balanced (`10s`)**, and **Saver (`15s`)**, all with a **`0m`** minimum distance filter so stationary heartbeats stay inside the server's 30-second verification window. Stale cached `lastLocation` fixes (`> 15s` old or `> 50m` accuracy) are ignored on startup so they cannot poison onboarding or location recovery baselines.
 * **Background / Screen-Off Exploration Mode**: An optional toggle in **Settings** runs an Android Foreground Service (`ExplorationForegroundService`, requiring notification + Allow-All-The-Time background location permission) with a persistent notification and **"Stop"** action so Fog of War continues lifting, distance milestones accrue, and customizable Finding/Milestone alerts fire with vibration even with the screen off.
 * **Validation (when `DEV_MODE=false`)**:
   * Rejects GPS readings coarser than **`MAX_ACCURACY_M = 100.0m`** (`422 low_gps_accuracy`). Distance credit and gameplay verification additionally require `accuracy_m <= 50m`.

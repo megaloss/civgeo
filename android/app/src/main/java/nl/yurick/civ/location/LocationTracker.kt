@@ -22,9 +22,9 @@ class LocationTracker(context: Context) {
         stop()
 
         val (priority, intervalMs, minIntervalMs, minDistanceM) = when (intervalMode) {
-            "saver" -> Quad(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 25000L, 10000L, 30f)
-            "balanced" -> Quad(Priority.PRIORITY_HIGH_ACCURACY, 12000L, 5000L, 18f)
-            else -> Quad(Priority.PRIORITY_HIGH_ACCURACY, 6000L, 3000L, 15f)
+            "saver" -> Quad(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 15000L, 6000L, 0f)
+            "balanced" -> Quad(Priority.PRIORITY_HIGH_ACCURACY, 10000L, 4000L, 0f)
+            else -> Quad(Priority.PRIORITY_HIGH_ACCURACY, 6000L, 3000L, 0f)
         }
 
         val request = LocationRequest.Builder(priority, intervalMs)
@@ -41,7 +41,11 @@ class LocationTracker(context: Context) {
 
         try {
             client.lastLocation.addOnSuccessListener { loc ->
-                if (loc != null) onLocation(loc)
+                if (loc == null) return@addOnSuccessListener
+                val ageMs = System.currentTimeMillis() - loc.time
+                if (loc.accuracy <= 50f && ageMs in 0L..15_000L) {
+                    onLocation(loc)
+                }
             }
             client.requestLocationUpdates(request, cb, Looper.getMainLooper())
         } catch (_: SecurityException) {

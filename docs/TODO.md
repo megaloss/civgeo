@@ -8,6 +8,8 @@
 
 ## Recently Completed
 
+* [x] **Fix Continuous GPS Verification Lockouts (`v0.17.3` / Build 26)** (`LocationTracker.kt`, `SettingsScreen.kt`, `build.gradle.kts`): Removed `15/18/30m` `minUpdateDistanceMeters` filter (`0f` across all profiles) and adjusted intervals to `6s / 10s / 15s` so stationary pauses stay within the server's 30s cadence window; guarded `client.lastLocation` to ignore fixes `> 15s` old or `> 50m` accuracy.
+
 * [x] **Nearby Teammate Presence & Unverified Home Revalidation (`v0.17.2` / Build 25)** (`world_service.go`, `security_freshness_integration_test.go`, `ApiModels.kt`, `GameViewModel.kt`, `MapStateReducer.kt`, `MapStateReducerTest.kt`): Added strict-fog-safe `nearby_players` to `BootstrapResponse` (`queryActiveNearbyPlayers`), preserved active teammates across stationary location heartbeats, and allowed unverified legacy baselines with an active Home Hut to clear `location_revalidation_required` on an accurate Home fix without anchor drift or rewards.
 
 * [x] **Canal Pier (`harbor`) Pre-Validation & Waterfront Highlight (`v0.17.1` / Build 24)** (`models.go`, `common.go`, `markets.go`, `markets_test.go`, `ApiModels.kt`, `ActionSheets.kt`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`, `GeoJsonBuilderTest.kt`): Added strict-fog-safe `harbor_water_ok` on active hexes adjacent (`k <= 1`) to active `terrain_type = 'water'` hexes, pre-disabled the Start Canal Pier button on dry hexes with inline major-water copy, and reused `SRC_MARKET_VALID` to highlight valid waterfront hexes when Harbor is selected.

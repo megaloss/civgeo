@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.17.3",
+    "build": 26,
+    "date": "2026-12-25",
+    "title": "Fix Continuous GPS Verification Lockouts",
+    "highlights": [
+      "Removed the 15–30m minimum distance filter on Android GPS updates and tightened intervals to 6s / 10s / 15s so pausing to play never trips the server's 30-second verification window.",
+      "Ignored stale cached GPS fixes (> 15s old or > 50m accuracy) on startup so Settings → Recover Location and onboarding verify reliably."
+    ]
+  },
+  {
     "version": "0.17.2",
     "build": 25,
     "date": "2026-12-25",
