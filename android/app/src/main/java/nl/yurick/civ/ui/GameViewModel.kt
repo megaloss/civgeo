@@ -487,12 +487,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 "${res.events.last().eventType} nearby"
             else -> prev.bannerMessage
         }
-        val nextBanner = when {
-            res.movementAccepted -> banner
-            res.player.lastH3.isNullOrBlank() ->
-                "Report again from your current area to re-establish verified location"
-            else -> "GPS report not accepted; verified location unchanged"
-        }
+        val nextBanner = resolveLocationBanner(res, banner, prev.bannerMessage)
         return prev.copy(
             isSyncing = false,
             player = res.player,
@@ -1739,4 +1734,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         is ApiException -> err.message
         else -> err.message ?: "Network error"
     }
+}
+
+private const val GPS_REJECTED_BANNER = "GPS report not accepted; verified location unchanged"
+private const val GPS_UNVERIFIED_BANNER = "Report again from your current area to re-establish verified location"
+
+internal fun resolveLocationBanner(
+    res: LocationResponse,
+    movementBanner: String?,
+    prevBanner: String?,
+): String? = when {
+    res.movementAccepted -> movementBanner
+    res.locationRevalidated ->
+        if (prevBanner == GPS_REJECTED_BANNER || prevBanner == GPS_UNVERIFIED_BANNER) null else prevBanner
+    res.player.lastH3.isNullOrBlank() -> GPS_UNVERIFIED_BANNER
+    else -> GPS_REJECTED_BANNER
 }

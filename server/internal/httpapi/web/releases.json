@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.18.1",
+    "build": 28,
+    "date": "2026-12-25",
+    "title": "Silent Stationary & Home GPS Revalidation",
+    "highlights": [
+      "Fixed false-alarm 'GPS report not accepted; verified location unchanged' banner spam when paused or testing from Home.",
+      "The API now marks stationary and Home indoor presence refreshes with location_revalidated so the app stays silent and clears stale GPS warnings while still flagging genuinely rejected or unverified reports."
+    ]
+  },
+  {
     "version": "0.18.0",
     "build": 27,
     "date": "2026-12-25",

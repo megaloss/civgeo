@@ -1,7 +1,10 @@
 package nl.yurick.civ
 
+import nl.yurick.civ.data.LocationResponse
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.Resources
+import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.ui.resolveLocationBanner
 import nl.yurick.civ.ui.verifiedHomePlacementRing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,5 +43,69 @@ class VerifiedLocationUiTest {
         val noServerCells = verifiedHomePlacementRing(verifiedPlayer, "verified-cell", false, emptySet())
         assertFalse(noServerCells.active)
         assertNull(noServerCells.lat)
+    }
+
+    @Test
+    fun stationaryRevalidatedHeartbeatIsSilentAndClearsPriorGpsWarning() {
+        val revalidatedResp = LocationResponse(
+            player = verifiedPlayer,
+            currentH3 = "verified-cell",
+            newlyDiscoveredH3 = emptyList(),
+            movementAccepted = false,
+            hexes = emptyList(),
+            findings = emptyList(),
+            structures = emptyList(),
+            territory = TerritoryDto(),
+            nearbyPlayers = emptyList(),
+            events = emptyList(),
+            latestSeq = 1L,
+            locationRevalidated = true,
+        )
+        assertNull(
+            resolveLocationBanner(
+                revalidatedResp,
+                movementBanner = "ignored",
+                prevBanner = "GPS report not accepted; verified location unchanged",
+            ),
+        )
+        assertNull(
+            resolveLocationBanner(
+                revalidatedResp,
+                movementBanner = "ignored",
+                prevBanner = "Report again from your current area to re-establish verified location",
+            ),
+        )
+        assertEquals(
+            "Harvested +5 Wood",
+            resolveLocationBanner(revalidatedResp, movementBanner = "ignored", prevBanner = "Harvested +5 Wood"),
+        )
+    }
+
+    @Test
+    fun rejectedAndUnverifiedReportsStillShowGpsWarning() {
+        val rejected = LocationResponse(
+            player = verifiedPlayer,
+            currentH3 = "verified-cell",
+            newlyDiscoveredH3 = emptyList(),
+            movementAccepted = false,
+            hexes = emptyList(),
+            findings = emptyList(),
+            structures = emptyList(),
+            territory = TerritoryDto(),
+            nearbyPlayers = emptyList(),
+            events = emptyList(),
+            latestSeq = 1L,
+            locationRevalidated = false,
+        )
+        assertEquals(
+            "GPS report not accepted; verified location unchanged",
+            resolveLocationBanner(rejected, movementBanner = null, prevBanner = null),
+        )
+
+        val unverified = rejected.copy(player = verifiedPlayer.copy(lastH3 = null))
+        assertEquals(
+            "Report again from your current area to re-establish verified location",
+            resolveLocationBanner(unverified, movementBanner = null, prevBanner = null),
+        )
     }
 }

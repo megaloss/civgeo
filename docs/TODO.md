@@ -8,6 +8,8 @@
 
 ## Recently Completed
 
+* [x] **Silent Stationary & Home GPS Revalidation Banner Fix (`v0.18.1` / Build 28)** (`world_service.go`, `security_freshness_integration_test.go`, `ApiModels.kt`, `GameViewModel.kt`, `VerifiedLocationUiTest.kt`): Exposed `location_revalidated` on `LocationResponse` and added `resolveLocationBanner` so stationary/Home heartbeats refresh verification silently (and clear stale GPS warnings) instead of spamming `"GPS report not accepted; verified location unchanged"`.
+
 * [x] **Public-Path Curved Expedition Loops & Wandering Spawns (`v0.18.0` / Build 27)** (`022_hex_public_paths.sql`, `hexgen.py`, `pbf.py`, `db.py`, `backfill_public_paths.py`, `phase3.go`, `engagement.go`, `ApiModels.kt`, `GeoJsonBuilder.kt`): Added `hexes.has_public_path` classifying publicly accessible walkable/cyclable OSM ways (excluding private/restricted access, `foot=no`, driveways/parking aisles, indoor paths, and motorways/trunks/primary), upgraded `StartExpeditionTrail` to BFS-connected curved loops with `route_points` polyline rendering on Android, and filtered `EnsureWanderingSpawns` to public-path hexes (with non-water fallback for synthetic test DBs).
 
 * [x] **Fix Continuous GPS Verification Lockouts (`v0.17.3` / Build 26)** (`LocationTracker.kt`, `SettingsScreen.kt`, `build.gradle.kts`): Removed `15/18/30m` `minUpdateDistanceMeters` filter (`0f` across all profiles) and adjusted intervals to `6s / 10s / 15s` so stationary pauses stay within the server's 30s cadence window; guarded `client.lastLocation` to ignore fixes `> 15s` old or `> 50m` accuracy.

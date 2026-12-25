@@ -64,8 +64,9 @@ type LocationResponse struct {
 	DistanceGainedM    float64                  `json:"distance_gained_m"`
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
 	CoinsGained        int                      `json:"coins_gained,omitempty"`
-	BeaconActivated    bool                     `json:"beacon_activated"`
-	MovementAccepted   bool                     `json:"movement_accepted"`
+	BeaconActivated     bool                     `json:"beacon_activated"`
+	MovementAccepted    bool                     `json:"movement_accepted"`
+	LocationRevalidated bool                     `json:"location_revalidated"`
 	Hexes              []domain.HexDTO            `json:"hexes"`
 	Findings           []domain.FindingDTO        `json:"findings"`
 	WanderingSpawns    []domain.WanderingSpawnDTO `json:"wandering_spawns"`
@@ -1341,8 +1342,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,
 		CoinsGained:        expeditionCoins,
-		BeaconActivated:    beaconActivated,
-		MovementAccepted:   movement.accepted,
+		BeaconActivated:     beaconActivated,
+		MovementAccepted:    movement.accepted,
+		LocationRevalidated: revalidated,
 		Hexes:              hexes,
 		Findings:           findings,
 		WanderingSpawns:    wanderingSpawns,

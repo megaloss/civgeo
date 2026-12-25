@@ -282,7 +282,7 @@ func TestLocationPostgresStationaryHomeBaselineVerifiesWithoutRewards(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if coarse.CurrentH3 != "" || coarse.Player.LastH3 != nil || coarse.MovementAccepted || coarse.DistanceGainedM != 0 {
+	if coarse.CurrentH3 != "" || coarse.Player.LastH3 != nil || coarse.MovementAccepted || coarse.LocationRevalidated || coarse.DistanceGainedM != 0 {
 		t.Fatalf("coarse stationary fix unexpectedly verified baseline: %+v", coarse)
 	}
 
@@ -291,8 +291,8 @@ func TestLocationPostgresStationaryHomeBaselineVerifiesWithoutRewards(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.MovementAccepted || resp.DistanceGainedM != 0 || len(resp.NewlyDiscoveredH3) != 0 || len(resp.Hexes) != 0 || resp.Player.EraScore != 100 {
-		t.Fatalf("stationary baseline verification granted movement rewards: %+v", resp)
+	if resp.MovementAccepted || !resp.LocationRevalidated || resp.DistanceGainedM != 0 || len(resp.NewlyDiscoveredH3) != 0 || len(resp.Hexes) != 0 || resp.Player.EraScore != 100 {
+		t.Fatalf("stationary baseline verification granted movement rewards or missed LocationRevalidated: %+v", resp)
 	}
 	if resp.CurrentH3 != homeCell || resp.Player.LastH3 == nil || *resp.Player.LastH3 != homeCell {
 		t.Fatalf("stationary baseline did not return verified home cell: %+v", resp)

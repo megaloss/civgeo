@@ -472,6 +472,7 @@ data class LocationResponse(
     @SerialName("nearby_players") val nearbyPlayers: List<NearbyPlayerDto>,
     val events: List<RegionEventDto>,
     @SerialName("latest_seq") val latestSeq: Long,
+    @SerialName("location_revalidated") val locationRevalidated: Boolean = false,
 )
 
 @Serializable
