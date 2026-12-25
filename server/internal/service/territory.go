@@ -224,3 +224,67 @@ func loadPlayerTerritory(
 
 	return res, structures, dto, nil
 }
+
+// clipVisibleTerritoryBoundary computes the strictly active-visible subset of
+// connected buildable territory cells (using only structures already in
+// visibleStructures) and builds BoundaryGeoJSON solely from those active hexes
+// so no fogged or shrouded cell is ever included or crossed.
+func clipVisibleTerritoryBoundary(
+	ctx context.Context,
+	q querier,
+	rawZones []domain.TerritoryZoneDTO,
+	visibleStructures []domain.StructureDTO,
+	visibleTerritory *domain.TerritoryDTO,
+	visibleCells map[string]struct{},
+) (map[string]struct{}, error) {
+	inTerritorySet := make(map[string]struct{})
+	if visibleTerritory == nil || !visibleTerritory.HasHome {
+		if visibleTerritory != nil {
+			visibleTerritory.BoundaryGeoJSON = nil
+		}
+		return inTerritorySet, nil
+	}
+	visibleIDs := make(map[string]struct{}, len(visibleStructures))
+	for _, st := range visibleStructures {
+		visibleIDs[st.ID] = struct{}{}
+	}
+	for _, zone := range rawZones {
+		if !zone.Connected || zone.Status != "active" || zone.BuildRadius <= 0 {
+			continue
+		}
+		if _, ok := visibleIDs[zone.StructureID]; !ok {
+			continue
+		}
+		disk, err := geo.GridDisk(zone.CenterH3, zone.BuildRadius)
+		if err != nil {
+			continue
+		}
+		for _, cell := range disk {
+			if _, ok := visibleCells[cell]; ok {
+				inTerritorySet[cell] = struct{}{}
+			}
+		}
+	}
+	if len(inTerritorySet) == 0 {
+		visibleTerritory.BoundaryGeoJSON = nil
+		return inTerritorySet, nil
+	}
+	inTerritoryCells := make([]string, 0, len(inTerritorySet))
+	for cell := range inTerritorySet {
+		inTerritoryCells = append(inTerritoryCells, cell)
+	}
+	var geoJSON *string
+	if err := q.QueryRow(ctx, `
+		SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_Union(geom), 0.00003))
+		FROM hexes
+		WHERE h3_index = ANY($1)
+	`, inTerritoryCells).Scan(&geoJSON); err != nil {
+		return nil, fmt.Errorf("union clipped visible territory polygon: %w", err)
+	}
+	if geoJSON != nil && *geoJSON != "" {
+		visibleTerritory.BoundaryGeoJSON = json.RawMessage(*geoJSON)
+	} else {
+		visibleTerritory.BoundaryGeoJSON = nil
+	}
+	return inTerritorySet, nil
+}

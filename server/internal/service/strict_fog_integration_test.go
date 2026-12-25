@@ -236,6 +236,103 @@ func TestFilterVisibleTerritoryPreservesHomeConnectedWhenBuildDiskExceedsVision(
 	}
 }
 
+func TestBootstrapPostgresClipsTerritoryBoundaryToActiveVision(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "strict-fog-clipped-territory", 0)
+	const regionID = "strict-fog-clipped-territory-region"
+	const zero = `{"food":0,"wood":0,"stone":0,"science":0}`
+	homeLat, homeLon := 52.1485, 4.5625
+	homeCell := insertEraLocationHex(t, ctx, pool, regionID, homeLat, homeLon, zero, "")
+
+	// Active neighbor within Home vision (k <= 5).
+	nearDisk, err := geo.GridDisk(homeCell, 1)
+	if err != nil || len(nearDisk) < 2 {
+		t.Fatalf("near disk: %v, %v", nearDisk, err)
+	}
+	nearCell := nearDisk[1]
+	nearCenter, err := geo.CellCenter(nearCell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertEraLocationHex(t, ctx, pool, regionID, nearCenter.Lat, nearCenter.Lon, zero, "")
+
+	// Fogged hex inside build_radius=12 but outside Home vision=5 (k=7).
+	farDisk, err := geo.GridDisk(homeCell, 7)
+	if err != nil {
+		t.Fatalf("far disk: %v", err)
+	}
+	var farCell string
+	for _, c := range farDisk {
+		if d, dErr := geo.GridDistance(homeCell, c); dErr == nil && d == 7 {
+			farCell = c
+			break
+		}
+	}
+	if farCell == "" {
+		t.Fatal("failed to pick a k=7 cell from GridDisk")
+	}
+	farCenter, err := geo.CellCenter(farCell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertEraLocationHex(t, ctx, pool, regionID, farCenter.Lat, farCenter.Lon, zero, "tree_oak")
+
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		SELECT $1, faction_id, $2, 'hut', 'active', '{"food":0,"wood":15,"stone":5,"science":0}', '{"food":0,"wood":15,"stone":5,"science":0}', 5, 12, 4, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, homeCell, playerID).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE players SET home_structure_id = $2 WHERE id = $1`, playerID, homeID); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 1, InteractionRadius: 1}, eventbus.NewInMemoryBus(nil))
+	resp, err := world.Bootstrap(ctx, playerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Territory.HasHome {
+		t.Fatal("expected Territory.HasHome = true")
+	}
+	if len(resp.Territory.BoundaryGeoJSON) == 0 {
+		t.Fatal("expected clipped Territory.BoundaryGeoJSON to be non-empty for active Home vision")
+	}
+
+	var foundHome bool
+	for _, st := range resp.Structures {
+		if st.ID == homeID {
+			foundHome = true
+			if !st.Connected || !st.InTerritory {
+				t.Fatalf("expected Home Hut connected=true and in_territory=true, got %+v", st)
+			}
+		}
+	}
+	if !foundHome {
+		t.Fatal("Home Hut missing from bootstrap structures")
+	}
+
+	for _, h := range resp.DiscoveredHexes {
+		if h.H3Index == farCell {
+			t.Fatalf("fogged hex %s leaked into bootstrap DiscoveredHexes", farCell)
+		}
+		if h.Visibility == "active" && !h.InTerritory {
+			t.Fatalf("active hex %s inside Home build radius had in_territory=false", h.H3Index)
+		}
+	}
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), farCell) {
+		t.Fatalf("fogged hex %s leaked into serialized bootstrap JSON", farCell)
+	}
+}
+
 func TestStrictFogPostgresRejectedReportReturnsNoWorldDeltas(t *testing.T) {
 	pool := eraIntegrationPool(t)
 	ctx := context.Background()

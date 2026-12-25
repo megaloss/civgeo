@@ -188,7 +188,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		return BootstrapResponse{}, err
 	}
 
-	terrRes, structures, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
+	terrRes, structures, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, false)
 	if err != nil {
 		return BootstrapResponse{}, err
 	}
@@ -280,8 +280,17 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		authorizedCells[cell] = struct{}{}
 	}
 	visibleStructures, visibleTerritory := filterVisibleTerritory(structures, terrDTO, authorizedCells)
+	inTerritorySet, err := clipVisibleTerritoryBoundary(ctx, s.pool, terrDTO.Zones, visibleStructures, &visibleTerritory, authorizedCells)
+	if err != nil {
+		return BootstrapResponse{}, err
+	}
+	for i := range visibleStructures {
+		_, ok := inTerritorySet[visibleStructures[i].H3Index]
+		visibleStructures[i].InTerritory = ok
+	}
 	for i := range hexes {
-		hexes[i].InTerritory = visibleTerritoryContainsHex(visibleTerritory, hexes[i].H3Index)
+		_, ok := inTerritorySet[hexes[i].H3Index]
+		hexes[i].InTerritory = ok
 	}
 	if err := annotateHexMarketEligibility(ctx, s.pool, hexes, authorizedCells); err != nil {
 		return BootstrapResponse{}, err
@@ -1153,7 +1162,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, err
 	}
 
-	terrRes, allFactionStructs, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, true)
+	terrRes, allFactionStructs, terrDTO, err := loadPlayerTerritory(ctx, s.pool, playerID, player.FactionID, player.HomeStructureID, false)
 	if err != nil {
 		return LocationResponse{}, err
 	}
@@ -1164,6 +1173,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	authorizedList := visibleCellList(authorizedCells)
 	responseDetailCells := responseVisibleCells
 	visibleStructures, visibleTerritory := filterVisibleTerritory(allFactionStructs, terrDTO, authorizedCells)
+	var inTerritorySet map[string]struct{}
 	if !movement.accepted {
 		// Rejected reports never poll new world deltas. Already authorized
 		// territory remains unchanged; bootstrap handles visibility expiry.
@@ -1172,6 +1182,16 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		responseParentDisk = []string{}
 		visibleStructures = []domain.StructureDTO{}
 		visibleTerritory = domain.TerritoryDTO{Zones: []domain.TerritoryZoneDTO{}}
+	} else {
+		var clipErr error
+		inTerritorySet, clipErr = clipVisibleTerritoryBoundary(ctx, s.pool, terrDTO.Zones, visibleStructures, &visibleTerritory, authorizedCells)
+		if clipErr != nil {
+			return LocationResponse{}, clipErr
+		}
+		for i := range visibleStructures {
+			_, ok := inTerritorySet[visibleStructures[i].H3Index]
+			visibleStructures[i].InTerritory = ok
+		}
 	}
 
 	hexRows, err := s.pool.Query(ctx, `
@@ -1200,7 +1220,8 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 
 	for i := range hexes {
-		hexes[i].InTerritory = visibleTerritoryContainsHex(visibleTerritory, hexes[i].H3Index)
+		_, ok := inTerritorySet[hexes[i].H3Index]
+		hexes[i].InTerritory = ok
 	}
 	if err := annotateHexMarketEligibility(ctx, s.pool, hexes, authorizedCells); err != nil {
 		return LocationResponse{}, err
