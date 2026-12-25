@@ -364,6 +364,17 @@ To keep familiar neighborhoods fresh between major expansions (tuned for ~10 co-
 
 ---
 
+### Market Revival, Festivals, Relic Synthesis, Faction Wonders & Hall of Fame *(Iteration 12)*
+* **P2P Relic Trading** (`currency_guilds` tech): Sellers can list unconsumed `ancient_ruin` Relics on active Markets (`resource = 'relic'`, escrowed via `finding_claims.consumed_for = 'market_escrow'`). On purchase, `finding_claims` transfers atomically to the buyer (`409 already_owned_relic` if the buyer already owns that landmark), with normal Steward tax routed to `tax_coins_pending`. Cancelling, expiring, or removing a Market releases the escrowed Relic back to the seller.
+* **Remote Market Browse (`GET /api/v1/markets/browse`)** (`banking` tech): Inspect active listings across all faction Markets from the **Town Hub** before walking to buy.
+* **Harvest Festivals (`POST /api/v1/faction/festival`)** (`harvest_festivals` tech): Spend **`150 Food`** from `factions.granary_food` (requires at least one active Outpost or Monument) to launch a 24-hour faction-wide **`+25%` Era & Coin** festival (`+30 Era` to host).
+* **Antiquities Relic Synthesis (`POST /api/v1/tech/synthesize-relic`)** (`antiquities` tech): Spend **`150 Science + 30 Coins`** on a 7-day cooldown (`last_relic_synth_at`) to forge 1 fresh unconsumed `ancient_ruin` Relic (`+15 Era`).
+* **Faction Wonders & Public Hall of Fame (`GET /api/v1/wonders`, `POST /api/v1/wonders/{slug}/contribute`, public `GET /api/v1/hall-of-fame`)**:
+  * **The Great Windmill** (`great_windmill`): `500W / 350S / 400F / 200 Sci / 100c` — permanent `+20%` Farm & Workshop output aura.
+  * **The Grand Observatory** (`grand_observatory`): `450W / 500S / 250F / 600 Sci / 180c` — permanent `+15%` Science & expanded horizon aura.
+  * **The Horizon Spire** (`horizon_spire`): `900W / 900S / 600F / 1,000 Sci / 350c` — Civilization Victory crowning the Hall of Fame.
+  * Contributing awards `+1 Era` per `10` units (min `+1`); completing any Wonder awards **`+100 Era + 50 Coins`** to every contributor and displays it in the public **Hall of Fame** on `civ.yurick.nl`.
+
 ## 10. Map Visual Language (Android UI)
 
 The Android client renders **authenticated, server-side fog-masked Minish Cap PNG raster tiles** (`GET /api/v1/tiles/{z}/{x}/{y}.png`) and active-filtered place labels (`GET /api/v1/tiles/places.geojson`) over a neutral `#D8D2C4` backdrop. Public `/tiles/*` routes stay removed (`404`). Every non-active pixel is overwritten server-side with opaque `#D8D2C4` fog before transmission. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required.

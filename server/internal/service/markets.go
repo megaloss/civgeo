@@ -538,7 +538,9 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, p.username,
-		       ml.resource, ml.qty, ml.price_coins, ml.status, ml.expires_at, ml.created_at
+		       ml.resource, ml.qty, ml.price_coins, ml.finding_claim_id::text,
+		       COALESCE(ml.relic_title, ''), COALESCE(ml.relic_sprite_key, ''),
+		       ml.status, ml.expires_at, ml.created_at
 		FROM market_listings ml
 		JOIN players p ON p.id = ml.seller_id
 		WHERE ml.structure_id = $1
@@ -556,7 +558,9 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 		var l domain.MarketListingDTO
 		if err := rows.Scan(
 			&l.ID, &l.StructureID, &l.SellerID, &l.SellerUsername,
-			&l.Resource, &l.Qty, &l.PriceCoins, &l.Status, &l.ExpiresAt, &l.CreatedAt,
+			&l.Resource, &l.Qty, &l.PriceCoins, &l.FindingClaimID,
+			&l.RelicTitle, &l.RelicSpriteKey,
+			&l.Status, &l.ExpiresAt, &l.CreatedAt,
 		); err != nil {
 			return domain.MarketDetailsResponse{}, err
 		}
@@ -693,13 +697,17 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 	// Lock listing after structure.
 	var listing domain.MarketListingDTO
 	err = tx.QueryRow(ctx, `
-		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins, status, expires_at, created_at
+		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins,
+		       finding_claim_id::text, COALESCE(relic_title, ''), COALESCE(relic_sprite_key, ''),
+		       status, expires_at, created_at
 		FROM market_listings
 		WHERE id = $1 AND structure_id = $2
 		FOR UPDATE
 	`, listingID, structureID).Scan(
 		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
-		&listing.Qty, &listing.PriceCoins, &listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
+		&listing.Qty, &listing.PriceCoins, &listing.FindingClaimID,
+		&listing.RelicTitle, &listing.RelicSpriteKey,
+		&listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -740,8 +748,10 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 	if listing.Qty <= 0 || listing.PriceCoins <= 0 || !fitsDatabaseInt(listing.Qty) || !fitsDatabaseInt(listing.PriceCoins) {
 		return BuyListingResponse{}, invalidTradeSize("listing contains an invalid quantity or price")
 	}
-	if _, err := validateMarketResource(listing.Resource); err != nil {
-		return BuyListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+	if listing.Resource != "relic" {
+		if _, err := validateMarketResource(listing.Resource); err != nil {
+			return BuyListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+		}
 	}
 	if buyer.coins < 0 || seller.coins < 0 || buyer.res.HasNegative() || seller.res.HasNegative() || st.TaxCoinsPending < 0 {
 		return BuyListingResponse{}, fmt.Errorf("invalid negative market balance")
@@ -768,16 +778,43 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 	if !ok || !fitsDatabaseInt(taxPending) {
 		return BuyListingResponse{}, invalidTradeSize("purchase would overflow pending market tax")
 	}
-	buyerRes, ok := addResourceAmountChecked(buyer.res, listing.Resource, listing.Qty)
-	if !ok {
-		return BuyListingResponse{}, invalidTradeSize("purchase would overflow buyer resources")
-	}
-	buyerResRaw, err := json.Marshal(buyerRes)
-	if err != nil {
-		return BuyListingResponse{}, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1, resources = $2 WHERE id = $3`, buyerCoins, buyerResRaw, buyerID); err != nil {
-		return BuyListingResponse{}, fmt.Errorf("debit buyer: %w", err)
+	if listing.Resource == "relic" {
+		if listing.FindingClaimID == nil || *listing.FindingClaimID == "" {
+			return BuyListingResponse{}, fmt.Errorf("relic listing missing finding_claim_id")
+		}
+		var findingID string
+		if err := tx.QueryRow(ctx, `SELECT finding_id::text FROM finding_claims WHERE id = $1 FOR UPDATE`, *listing.FindingClaimID).Scan(&findingID); err != nil {
+			return BuyListingResponse{}, newAppError(http.StatusConflict, "listing_unavailable", "escrowed relic is no longer available")
+		}
+		var alreadyOwned bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM finding_claims WHERE player_id = $1 AND finding_id = $2 AND id <> $3)
+		`, buyerID, findingID, *listing.FindingClaimID).Scan(&alreadyOwned); err != nil {
+			return BuyListingResponse{}, err
+		}
+		if alreadyOwned {
+			return BuyListingResponse{}, newAppError(http.StatusConflict, "already_owned_relic", "you already own this landmark's Relic")
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE finding_claims SET player_id = $1, consumed_for = NULL, consumed_at = NULL WHERE id = $2
+		`, buyerID, *listing.FindingClaimID); err != nil {
+			return BuyListingResponse{}, fmt.Errorf("transfer escrowed relic: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1 WHERE id = $2`, buyerCoins, buyerID); err != nil {
+			return BuyListingResponse{}, fmt.Errorf("debit buyer for relic: %w", err)
+		}
+	} else {
+		buyerRes, ok := addResourceAmountChecked(buyer.res, listing.Resource, listing.Qty)
+		if !ok {
+			return BuyListingResponse{}, invalidTradeSize("purchase would overflow buyer resources")
+		}
+		buyerResRaw, err := json.Marshal(buyerRes)
+		if err != nil {
+			return BuyListingResponse{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1, resources = $2 WHERE id = $3`, buyerCoins, buyerResRaw, buyerID); err != nil {
+			return BuyListingResponse{}, fmt.Errorf("debit buyer: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE players SET coins = $1 WHERE id = $2`, sellerCoins, listing.SellerID); err != nil {
 		return BuyListingResponse{}, fmt.Errorf("credit seller: %w", err)
@@ -841,13 +878,17 @@ func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID
 
 	var listing domain.MarketListingDTO
 	err = tx.QueryRow(ctx, `
-		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins, status, expires_at, created_at
+		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins,
+		       finding_claim_id::text, COALESCE(relic_title, ''), COALESCE(relic_sprite_key, ''),
+		       status, expires_at, created_at
 		FROM market_listings
 		WHERE id = $1 AND structure_id = $2
 		FOR UPDATE
 	`, listingID, structureID).Scan(
 		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
-		&listing.Qty, &listing.PriceCoins, &listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
+		&listing.Qty, &listing.PriceCoins, &listing.FindingClaimID,
+		&listing.RelicTitle, &listing.RelicSpriteKey,
+		&listing.Status, &listing.ExpiresAt, &listing.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -874,19 +915,30 @@ func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID
 	if listing.Qty <= 0 || res.HasNegative() {
 		return CancelListingResponse{}, fmt.Errorf("invalid listing refund balance")
 	}
-	if _, err := validateMarketResource(listing.Resource); err != nil {
-		return CancelListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
-	}
-	newRes, ok := addResourceAmountChecked(res, listing.Resource, listing.Qty)
-	if !ok {
-		return CancelListingResponse{}, invalidTradeSize("refund would overflow resource balance")
-	}
-	newResRaw, err := json.Marshal(newRes)
-	if err != nil {
-		return CancelListingResponse{}, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newResRaw, sellerID); err != nil {
-		return CancelListingResponse{}, fmt.Errorf("refund cancelled listing: %w", err)
+	if listing.Resource == "relic" {
+		if listing.FindingClaimID != nil && *listing.FindingClaimID != "" {
+			if _, err := tx.Exec(ctx, `
+				UPDATE finding_claims SET consumed_for = NULL, consumed_at = NULL
+				WHERE id = $1 AND consumed_for = 'market_escrow'
+			`, *listing.FindingClaimID); err != nil {
+				return CancelListingResponse{}, fmt.Errorf("release escrowed relic: %w", err)
+			}
+		}
+	} else {
+		if _, err := validateMarketResource(listing.Resource); err != nil {
+			return CancelListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+		}
+		newRes, ok := addResourceAmountChecked(res, listing.Resource, listing.Qty)
+		if !ok {
+			return CancelListingResponse{}, invalidTradeSize("refund would overflow resource balance")
+		}
+		newResRaw, err := json.Marshal(newRes)
+		if err != nil {
+			return CancelListingResponse{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, newResRaw, sellerID); err != nil {
+			return CancelListingResponse{}, fmt.Errorf("refund cancelled listing: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE id = $1`, listingID); err != nil {
 		return CancelListingResponse{}, fmt.Errorf("mark listing cancelled: %w", err)
@@ -1275,7 +1327,7 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
-		SELECT id, seller_id::text, resource, qty
+		SELECT id, seller_id::text, resource, qty, finding_claim_id::text
 		FROM market_listings
 		WHERE status = 'active' AND expires_at <= $1
 		FOR UPDATE SKIP LOCKED
@@ -1284,16 +1336,17 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		return 0, fmt.Errorf("query expired listings: %w", err)
 	}
 	type expRow struct {
-		id       int64
-		sellerID string
-		resource string
-		qty      int
+		id             int64
+		sellerID       string
+		resource       string
+		qty            int
+		findingClaimID *string
 	}
 	var expired []expRow
 	sellerSet := make(map[string]struct{})
 	for rows.Next() {
 		var r expRow
-		if err := rows.Scan(&r.id, &r.sellerID, &r.resource, &r.qty); err != nil {
+		if err := rows.Scan(&r.id, &r.sellerID, &r.resource, &r.qty, &r.findingClaimID); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -1317,6 +1370,17 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 
 	refunds := make(map[string]domain.Resources, len(sellerIDs))
 	for _, r := range expired {
+		if r.resource == "relic" {
+			if r.findingClaimID != nil && *r.findingClaimID != "" {
+				if _, err := tx.Exec(ctx, `
+					UPDATE finding_claims SET consumed_for = NULL, consumed_at = NULL
+					WHERE id = $1 AND consumed_for = 'market_escrow'
+				`, *r.findingClaimID); err != nil {
+					return 0, fmt.Errorf("release expired relic %d: %w", r.id, err)
+				}
+			}
+			continue
+		}
 		if r.qty <= 0 {
 			return 0, fmt.Errorf("expired listing %d has invalid quantity", r.id)
 		}
@@ -1366,4 +1430,146 @@ func ExpireMarketListings(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		return 0, fmt.Errorf("commit expire listings tx: %w", err)
 	}
 	return len(expired), nil
+}
+
+// CreateRelicListing escrows an unconsumed ancient_ruin Relic claim on an active Market (requires currency_guilds).
+func (s *MarketService) CreateRelicListing(ctx context.Context, playerID, structureID, findingClaimID string, priceCoins int) (CreateListingResponse, error) {
+	if _, err := uuid.Parse(findingClaimID); err != nil {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_claim_id", "finding_claim_id must be a UUID")
+	}
+	if priceCoins <= 0 || !fitsDatabaseInt(priceCoins) {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "invalid_price", "price must be a positive integer")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true); err != nil {
+		return CreateListingResponse{}, err
+	}
+	var hasTech bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = 'currency_guilds')`, playerID).Scan(&hasTech); err != nil {
+		return CreateListingResponse{}, err
+	}
+	if !hasTech {
+		return CreateListingResponse{}, newAppError(http.StatusForbidden, "tech_required", "research Currency & Guilds to trade Relics on Markets")
+	}
+	econCfg, err := LoadEconomyConfig(ctx, tx)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+
+	var username string
+	if err := tx.QueryRow(ctx, `SELECT username FROM players WHERE id = $1`, playerID).Scan(&username); err != nil {
+		return CreateListingResponse{}, err
+	}
+
+	var kind, landmark, spriteKey string
+	var consumedFor *string
+	err = tx.QueryRow(ctx, `
+		SELECT f.kind, f.title, COALESCE(f.sprite_key, 'relic_ancient_ruin_pedestal'), fc.consumed_for
+		FROM finding_claims fc
+		JOIN findings f ON f.id = fc.finding_id
+		WHERE fc.id = $1 AND fc.player_id = $2
+		FOR UPDATE OF fc
+	`, findingClaimID, playerID).Scan(&kind, &landmark, &spriteKey, &consumedFor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CreateListingResponse{}, newAppError(http.StatusNotFound, "relic_not_found", "Relic claim not found in your Vault")
+	}
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	if kind != "ancient_ruin" {
+		return CreateListingResponse{}, newAppError(http.StatusBadRequest, "relic_not_tradeable", "only ancient ruin Relics can be traded on Markets")
+	}
+	if consumedFor != nil && *consumedFor != "" {
+		return CreateListingResponse{}, newAppError(http.StatusConflict, "relic_unavailable", "Relic is already slotted, escrowed, or spent")
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE finding_claims SET consumed_for = 'market_escrow', consumed_at = now() WHERE id = $1
+	`, findingClaimID); err != nil {
+		return CreateListingResponse{}, err
+	}
+	relicTitle := FormatRelicTitle(spriteKey, landmark)
+	expiresAt := time.Now().UTC().Add(time.Duration(econCfg.ListingTTLHours) * time.Hour)
+	var listing domain.MarketListingDTO
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO market_listings (structure_id, seller_id, resource, qty, price_coins, finding_claim_id, relic_title, relic_sprite_key, status, expires_at)
+		VALUES ($1, $2, 'relic', 1, $3, $4, $5, $6, 'active', $7)
+		RETURNING id, structure_id::text, seller_id::text, resource, qty, price_coins, finding_claim_id::text, COALESCE(relic_title, ''), COALESCE(relic_sprite_key, ''), status, expires_at, created_at
+	`, structureID, playerID, priceCoins, findingClaimID, relicTitle, spriteKey, expiresAt).Scan(
+		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
+		&listing.Qty, &listing.PriceCoins, &listing.FindingClaimID,
+		&listing.RelicTitle, &listing.RelicSpriteKey, &listing.Status,
+		&listing.ExpiresAt, &listing.CreatedAt,
+	); err != nil {
+		return CreateListingResponse{}, err
+	}
+	listing.SellerUsername = username
+	listing.IsMine = true
+
+	if err := tx.Commit(ctx); err != nil {
+		return CreateListingResponse{}, err
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return CreateListingResponse{}, err
+	}
+	return CreateListingResponse{Listing: listing, Player: profile}, nil
+}
+
+// BrowseMarkets returns active P2P listings across all faction Markets (requires banking tech).
+func (s *MarketService) BrowseMarkets(ctx context.Context, playerID string) ([]domain.RemoteMarketListingDTO, error) {
+	var factionID string
+	if err := s.pool.QueryRow(ctx, `SELECT faction_id::text FROM players WHERE id = $1`, playerID).Scan(&factionID); err != nil {
+		return nil, err
+	}
+	var hasTech bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = 'banking')`, playerID).Scan(&hasTech); err != nil {
+		return nil, err
+	}
+	if !hasTech {
+		return nil, newAppError(http.StatusForbidden, "tech_required", "research Banking in the Tech Tree to browse Markets remotely")
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, p.username,
+		       ml.resource, ml.qty, ml.price_coins, ml.finding_claim_id::text,
+		       COALESCE(ml.relic_title, ''), COALESCE(ml.relic_sprite_key, ''),
+		       ml.status, ml.expires_at, ml.created_at, st.level
+		FROM market_listings ml
+		JOIN structures st ON st.id = ml.structure_id
+		JOIN players p ON p.id = ml.seller_id
+		WHERE st.faction_id = $1
+		  AND st.status = 'active'
+		  AND st.kind = 'market'
+		  AND ml.status = 'active'
+		  AND ml.expires_at > now()
+		ORDER BY ml.created_at DESC
+		LIMIT 50
+	`, factionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []domain.RemoteMarketListingDTO{}
+	for rows.Next() {
+		var r domain.RemoteMarketListingDTO
+		if err := rows.Scan(
+			&r.ID, &r.StructureID, &r.SellerID, &r.SellerUsername,
+			&r.Resource, &r.Qty, &r.PriceCoins, &r.FindingClaimID,
+			&r.RelicTitle, &r.RelicSpriteKey,
+			&r.Status, &r.ExpiresAt, &r.CreatedAt, &r.MarketLevel,
+		); err != nil {
+			return nil, err
+		}
+		r.IsMine = r.SellerID == playerID
+		list = append(list, r)
+	}
+	return list, rows.Err()
 }

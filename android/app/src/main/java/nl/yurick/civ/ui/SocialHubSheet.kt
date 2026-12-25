@@ -36,6 +36,13 @@ import androidx.compose.ui.unit.dp
 import nl.yurick.civ.data.LeaderboardEntryDto
 import nl.yurick.civ.data.PlayerProfile
 import nl.yurick.civ.data.SocialHubResponse
+import nl.yurick.civ.data.FactionWonderDto
+import nl.yurick.civ.data.RemoteMarketListingDto
+import nl.yurick.civ.data.ContributeWonderRequest
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
+import nl.yurick.civ.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +58,11 @@ fun SocialHubSheet(
     onCancelTrail: () -> Unit,
     onClaimContract: (String) -> Unit,
     onContributeProject: (wood: Int, stone: Int, food: Int) -> Unit,
+    wonders: List<FactionWonderDto> = emptyList(),
+    remoteListings: List<RemoteMarketListingDto> = emptyList(),
+    onStartFestival: () -> Unit = {},
+    onSynthesizeRelic: () -> Unit = {},
+    onContributeWonder: (String, ContributeWonderRequest) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -98,7 +110,17 @@ fun SocialHubSheet(
                 ) {
                     when (tabIndex) {
                         0 -> DailyTab(hub, activeTrail, isBusy, onStartTrail, onCancelTrail, onClaimContract)
-                        1 -> CoopProjectTab(hub, player, isBusy, onContributeProject)
+                        1 -> CoopProjectTab(
+                            hub = hub,
+                            player = player,
+                            isBusy = isBusy,
+                            wonders = wonders,
+                            remoteListings = remoteListings,
+                            onContributeProject = onContributeProject,
+                            onStartFestival = onStartFestival,
+                            onSynthesizeRelic = onSynthesizeRelic,
+                            onContributeWonder = onContributeWonder,
+                        )
                         2 -> ChronicleTab(hub)
                         else -> LeaderboardsTab(hub)
                     }
@@ -213,7 +235,12 @@ private fun CoopProjectTab(
     hub: SocialHubResponse,
     player: PlayerProfile?,
     isBusy: Boolean,
+    wonders: List<FactionWonderDto>,
+    remoteListings: List<RemoteMarketListingDto>,
     onContributeProject: (wood: Int, stone: Int, food: Int) -> Unit,
+    onStartFestival: () -> Unit,
+    onSynthesizeRelic: () -> Unit,
+    onContributeWonder: (String, ContributeWonderRequest) -> Unit,
 ) {
     val wp = hub.weeklyProject
     Card(
@@ -264,6 +291,85 @@ private fun CoopProjectTab(
             "Completion pays +25 Coins & +30 Era Score to every contributor and unlocks +25% harvests for 7 days.",
             style = MaterialTheme.typography.labelSmall,
         )
+    }
+
+    if (player != null) {
+        val unlocked = player.unlockedTechs.toSet()
+        HorizontalDivider()
+        Text("Festivals & Relic Synthesis", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onStartFestival,
+                enabled = !isBusy && "harvest_festivals" in unlocked,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if ("harvest_festivals" in unlocked) "Festival (150F)" else "Festival (Tech)")
+            }
+            OutlinedButton(
+                onClick = onSynthesizeRelic,
+                enabled = !isBusy && "antiquities" in unlocked && player.resources.science >= 150 && player.coins >= 30,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if ("antiquities" in unlocked) "Forge Relic" else "Relic (Tech)")
+            }
+        }
+    }
+
+    if (wonders.isNotEmpty()) {
+        HorizontalDivider()
+        Text("Faction Wonders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        for (w in wonders) {
+            val spriteRes = when (w.spriteKey) {
+                "wonder_great_windmill" -> R.drawable.wonder_great_windmill
+                "wonder_grand_observatory" -> R.drawable.wonder_grand_observatory
+                "wonder_horizon_spire" -> R.drawable.wonder_horizon_spire
+                else -> R.drawable.struct_monument_lv2
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(painterResource(spriteRes), w.title, Modifier.size(40.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(w.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(w.perkSummary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    ProjectBar("Wood", w.woodProgress, w.woodTarget, "")
+                    ProjectBar("Stone", w.stoneProgress, w.stoneTarget, "")
+                    ProjectBar("Food", w.foodProgress, w.foodTarget, "")
+                    ProjectBar("Science", w.scienceProgress, w.scienceTarget, "")
+                    ProjectBar("Coins", w.coinsProgress, w.coinsTarget, "")
+                    if (w.completedAt != null) {
+                        Text("Completed!", style = MaterialTheme.typography.labelMedium, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                    } else if (player != null) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(
+                                onClick = { onContributeWonder(w.slug, ContributeWonderRequest(wood = 25, stone = 25)) },
+                                enabled = !isBusy && (player.resources.wood > 0 || player.resources.stone > 0),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("+25W/S") }
+                            OutlinedButton(
+                                onClick = { onContributeWonder(w.slug, ContributeWonderRequest(food = 25, science = 25, coins = 10)) },
+                                enabled = !isBusy && (player.resources.food > 0 || player.resources.science > 0 || player.coins > 0),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("+25F/Sci") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (remoteListings.isNotEmpty()) {
+        HorizontalDivider()
+        Text("Remote Market Deals (Banking)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        for (item in remoteListings) {
+            val label = if (item.resource == "relic") item.relicTitle.ifBlank { "Ancient Relic" } else "${item.qty} ${item.resource}"
+            Text("• $label — ${item.priceCoins}c (${item.sellerUsername})", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

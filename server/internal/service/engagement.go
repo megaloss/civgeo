@@ -565,6 +565,12 @@ func FormatChronicleEntry(eventType string, payload map[string]any) string {
 		return fmt.Sprintf("%s upgraded %s to Lv.%d %s", who, str("kind"), num("new_level"), str("title"))
 	case "StructureCollected":
 		return fmt.Sprintf("%s collected output from a %s", who, str("kind"))
+	case "HarvestFestivalStarted":
+		return fmt.Sprintf("%s launched a 24h Harvest Festival! (+25%% Era & Coins)", who)
+	case "RelicSynthesized":
+		return fmt.Sprintf("%s synthesized %s from the archives!", who, str("title"))
+	case "WonderCompleted":
+		return fmt.Sprintf("Faction completed the Wonder: %s!", str("title"))
 	case "StructureStarted":
 		return fmt.Sprintf("%s started a %s blueprint", who, str("kind"))
 	case "FrontierExpanded":

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.15.0",
+    "build": 20,
+    "date": "2026-12-25",
+    "title": "Faction Wonders, Hall of Fame, Harvest Festivals & Relic Trading",
+    "highlights": [
+      "Added 3 monumental co-op Faction Wonders with new fairy-tale sprites (The Great Windmill, The Grand Observatory, The Horizon Spire) contributing toward permanent auras, +100 Era / +50 Coins completion bonuses, and the live public Hall of Fame on civ.yurick.nl.",
+      "Added 24-hour Harvest Festivals (burn 150 Granary Food at an Outpost/Monument for +25% Era & Coins faction-wide) and Antiquities Relic Synthesis (forge an ancient ruin Relic for 150 Science + 30 Coins on a 7-day cooldown).",
+      "Revived Markets with P2P ancient ruin Relic listings (Currency & Guilds) and Remote Market Browse inside the Town Hub (Banking)."
+    ]
+  },
+  {
     "version": "0.14.0",
     "build": 19,
     "date": "2026-12-25",

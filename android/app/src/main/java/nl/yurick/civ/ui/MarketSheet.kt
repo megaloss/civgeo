@@ -256,13 +256,19 @@ private fun P2PListingsTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Image(
-                            painter = painterResource(marketResourceIcon(listing.resource)),
+                            painter = painterResource(
+                                if (listing.resource == "relic") R.drawable.relic_ancient_ruin_pedestal else marketResourceIcon(listing.resource),
+                            ),
                             contentDescription = listing.resource,
                             modifier = Modifier.size(28.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${listing.qty} ${listing.resource.replaceFirstChar { it.uppercase() }}",
+                                text = if (listing.resource == "relic") {
+                                    listing.relicTitle.ifBlank { "Ancient Relic" }
+                                } else {
+                                    "${listing.qty} ${listing.resource.replaceFirstChar { it.uppercase() }}"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )

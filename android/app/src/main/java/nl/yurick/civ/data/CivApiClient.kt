@@ -278,6 +278,26 @@ class CivApiClient(
     suspend fun collectStructure(baseUrl: String, token: String, structureId: String): CollectStructureResponse =
         postEmpty(baseUrl, "/api/v1/structures/$structureId/collect", token)
 
+    suspend fun browseMarkets(baseUrl: String, token: String): List<RemoteMarketListingDto> =
+        get(baseUrl, "/api/v1/markets/browse", token)
+
+    suspend fun startHarvestFestival(baseUrl: String, token: String): HarvestFestivalResponse =
+        postEmpty(baseUrl, "/api/v1/faction/festival", token)
+
+    suspend fun synthesizeRelic(baseUrl: String, token: String): SynthesizeRelicResponse =
+        postEmpty(baseUrl, "/api/v1/tech/synthesize-relic", token)
+
+    suspend fun fetchWonders(baseUrl: String, token: String): List<FactionWonderDto> =
+        get(baseUrl, "/api/v1/wonders", token)
+
+    suspend fun contributeWonder(
+        baseUrl: String,
+        token: String,
+        slug: String,
+        req: ContributeWonderRequest,
+    ): ContributeWonderResponse =
+        post(baseUrl, "/api/v1/wonders/$slug/contribute", req, token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,

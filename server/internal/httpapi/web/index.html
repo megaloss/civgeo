@@ -652,6 +652,47 @@
     </section>
     {{end}}
 
+    <section class="section" id="hall-of-fame">
+      <h2 class="section-title">Hall of Fame</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3 style="margin: 0 0 8px;">Completed Wonders</h3>
+          <div id="hof-wonders" style="font-size: 0.94rem; color: var(--umber-muted);">Loading Wonders...</div>
+        </article>
+        <article class="card">
+          <h3 style="margin: 0 0 8px;">Top Settlers</h3>
+          <div id="hof-settlers" style="font-size: 0.94rem; color: var(--umber-muted);">Loading leaderboard...</div>
+        </article>
+      </div>
+    </section>
+
+    <script>
+      fetch('/api/v1/hall-of-fame')
+        .then(r => r.json())
+        .then(d => {
+          const wEl = document.getElementById('hof-wonders');
+          const sEl = document.getElementById('hof-settlers');
+          if (!d.completed_wonders || d.completed_wonders.length === 0) {
+            wEl.textContent = 'No Wonders completed yet — rally the faction!';
+          } else {
+            wEl.innerHTML = d.completed_wonders.map(w =>
+              `<div style="margin-bottom:6px;"><strong>${w.title}</strong> — ${w.perk_summary}</div>`
+            ).join('');
+          }
+          if (!d.top_settlers || d.top_settlers.length === 0) {
+            sEl.textContent = 'No settlers ranked yet.';
+          } else {
+            sEl.innerHTML = d.top_settlers.slice(0, 5).map((p, i) =>
+              `<div style="margin-bottom:4px;">${i+1}. <strong>${p.username}</strong> — ${p.era_name} (${p.era_score} Era, ${p.walked_km} km)</div>`
+            ).join('');
+          }
+        })
+        .catch(() => {
+          document.getElementById('hof-wonders').textContent = 'Unavailable';
+          document.getElementById('hof-settlers').textContent = 'Unavailable';
+        });
+    </script>
+
     <footer>
       CivGeo &middot; Pijnacker–Delft Settlers &middot;
       <a href="#release-notes">Release Notes</a> &middot;

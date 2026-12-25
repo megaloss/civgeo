@@ -2,12 +2,13 @@
 
 ## Open Items
 
-* [ ] **Iteration 12 — Market Revival & Endgame Sinks**: P2P `ancient_ruin` Relic listings, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
 * [ ] **Iteration 13 — Evolving Kin Avatars & Subtle Perks**: Add 6 cozy fairy-tale Kin (*Woodland Elves*, *Hearth Dwarves*, *Polder Halflings*, *Riverkin*, *Arcankin*, *Vanguard Orcs*) with 4 Era-evolving Minish Cap sprites each (`24` total, used for both `player_self` and `player_ally` from Caveman/Ancient → Medieval → Industrial/Modern → Future/Horizon), subtle role perks, registration picker + one-time free pick for existing players, and future Multi-Faction tie-in.
 
 ---
 
 ## Recently Completed
+
+* [x] **Iteration 12 — Market Revival, Harvest Festivals, Relic Synthesis, Faction Wonders & Hall of Fame (`v0.15.0` / Build 20)** (`020_market_revival_wonders_and_sinks.sql`, `endgame.go`, `endgame_test.go`, `handlers_endgame.go`, `markets.go`, `index.html`, `SocialHubSheet.kt`, `MarketSheet.kt`, `generate_sprite_catalog.py`): Added P2P `ancient_ruin` Relic trading & escrow release, `GET /api/v1/markets/browse` (`banking`), 24h Harvest Festivals (`150` Granary Food, `+25%` Era & Coins), Antiquities Relic Synthesis (`150 Sci + 30c`, 7d CD), 3 co-op Faction Wonders (`great_windmill`, `grand_observatory`, `horizon_spire`) with fairy-tale sprites, public `GET /api/v1/hall-of-fame` + live landing page card.
 
 * [x] **Iteration 11 — Caveman Home Hut Lv.1, 3 New Structure Lines (`workshop`, `academy`, `harbor`), Multi-Level Upgrades & 5 Upgraded Sprites (`v0.14.0` / Build 19)** (`structure_upgrades.go`, `structure_upgrades_test.go`, `structure_service.go`, `handlers_structures.go`, `GeoJsonBuilder.kt`, `ActionSheets.kt`, `WorldMapScreen.kt`, `generate_sprite_catalog.py`): Added buildable `workshop` (Wood & Stone), `academy` (Science), and water-adjacent `harbor` (Food & Coins) with 72h-capped passive collection (`POST /api/v1/structures/{id}/collect`), generic Lv.1→Lv.3 upgrades (`POST /api/v1/structures/{id}/upgrade`, `+25 Era`), redrawn caveman `struct_hut.png`, and 5 new fairy-tale sprites (`struct_workshop_lv2`, `struct_academy_lv2`, `struct_harbor_lv2`, `struct_watchtower_lv2`, `struct_outpost_lv2`).
 

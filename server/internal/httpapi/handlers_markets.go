@@ -10,9 +10,10 @@ import (
 )
 
 type createMarketListingRequest struct {
-	Resource   string `json:"resource"`
-	Qty        int    `json:"qty"`
-	PriceCoins int    `json:"price_coins"`
+	Resource       string `json:"resource"`
+	Qty            int    `json:"qty"`
+	PriceCoins     int    `json:"price_coins"`
+	FindingClaimID string `json:"finding_claim_id"`
 }
 
 type npcTradeRequest struct {
@@ -48,7 +49,13 @@ func handleCreateMarketListing(svc *service.MarketService, logger *slog.Logger) 
 			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
 			return
 		}
-		res, err := svc.CreateListing(r.Context(), playerID, structureID, req.Resource, req.Qty, req.PriceCoins)
+		var res service.CreateListingResponse
+		var err error
+		if req.Resource == "relic" {
+			res, err = svc.CreateRelicListing(r.Context(), playerID, structureID, req.FindingClaimID, req.PriceCoins)
+		} else {
+			res, err = svc.CreateListing(r.Context(), playerID, structureID, req.Resource, req.Qty, req.PriceCoins)
+		}
 		if err != nil {
 			writeServiceError(w, logger, err)
 			return

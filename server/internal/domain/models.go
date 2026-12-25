@@ -526,10 +526,82 @@ type MarketListingDTO struct {
 	Resource       string    `json:"resource"`
 	Qty            int       `json:"qty"`
 	PriceCoins     int       `json:"price_coins"`
+	FindingClaimID *string   `json:"finding_claim_id,omitempty"`
+	RelicTitle     string    `json:"relic_title,omitempty"`
+	RelicSpriteKey string    `json:"relic_sprite_key,omitempty"`
 	Status         string    `json:"status"`
 	IsMine         bool      `json:"is_mine"`
 	ExpiresAt      time.Time `json:"expires_at"`
 	CreatedAt      time.Time `json:"created_at"`
+}
+
+// RemoteMarketListingDTO is returned by remote Market browse (Banking tech).
+type RemoteMarketListingDTO struct {
+	MarketListingDTO
+	MarketLevel int `json:"market_level"`
+}
+
+// HarvestFestivalResponse is returned after hosting a 24h faction Harvest Festival.
+type HarvestFestivalResponse struct {
+	FestivalExpiresAt time.Time     `json:"festival_expires_at"`
+	GranaryFood       float64       `json:"granary_food"`
+	EraScoreGained    int           `json:"era_score_gained"`
+	Player            PlayerProfile `json:"player"`
+}
+
+// SynthesizeRelicResponse is returned after forging an ancient_ruin Relic via Antiquities.
+type SynthesizeRelicResponse struct {
+	FindingClaimID string        `json:"finding_claim_id"`
+	SpriteKey      string        `json:"sprite_key"`
+	RelicTitle     string        `json:"relic_title"`
+	LandmarkName   string        `json:"landmark_name"`
+	EraScoreGained int           `json:"era_score_gained"`
+	Player         PlayerProfile `json:"player"`
+}
+
+// FactionWonderDTO describes a co-op Faction Wonder and its completion progress.
+type FactionWonderDTO struct {
+	ID              string     `json:"id"`
+	Slug            string     `json:"slug"`
+	Title           string     `json:"title"`
+	Description     string     `json:"description"`
+	SpriteKey       string     `json:"sprite_key"`
+	PerkSummary     string     `json:"perk_summary"`
+	WoodTarget      int        `json:"wood_target"`
+	WoodProgress    int        `json:"wood_progress"`
+	StoneTarget     int        `json:"stone_target"`
+	StoneProgress   int        `json:"stone_progress"`
+	FoodTarget      int        `json:"food_target"`
+	FoodProgress    int        `json:"food_progress"`
+	ScienceTarget   int        `json:"science_target"`
+	ScienceProgress int        `json:"science_progress"`
+	CoinsTarget     int        `json:"coins_target"`
+	CoinsProgress   int        `json:"coins_progress"`
+	CompletedAt     *time.Time `json:"completed_at,omitempty"`
+	MyContribution  int        `json:"my_contribution"`
+}
+
+// HallOfFameWonderDTO summarizes a completed Wonder publicly.
+type HallOfFameWonderDTO struct {
+	Title       string    `json:"title"`
+	SpriteKey   string    `json:"sprite_key"`
+	PerkSummary string    `json:"perk_summary"`
+	FactionName string    `json:"faction_name"`
+	CompletedAt time.Time `json:"completed_at"`
+}
+
+// HallOfFameSettlerDTO summarizes a top player publicly without coordinates or PII.
+type HallOfFameSettlerDTO struct {
+	Username string  `json:"username"`
+	EraScore int     `json:"era_score"`
+	EraName  string  `json:"era_name"`
+	WalkedKM float64 `json:"walked_km"`
+}
+
+// HallOfFameDTO is served publicly at GET /api/v1/hall-of-fame.
+type HallOfFameDTO struct {
+	CompletedWonders []HallOfFameWonderDTO  `json:"completed_wonders"`
+	TopSettlers      []HallOfFameSettlerDTO `json:"top_settlers"`
 }
 
 // MarketDetailsResponse returns active listings, NPC vendor rates/till status, and Steward tax info.

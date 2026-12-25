@@ -562,6 +562,9 @@ data class MarketListingDto(
     val resource: String,
     val qty: Int,
     @SerialName("price_coins") val priceCoins: Int,
+    @SerialName("finding_claim_id") val findingClaimId: String? = null,
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("relic_sprite_key") val relicSpriteKey: String = "",
     val status: String = "active",
     @SerialName("is_mine") val isMine: Boolean = false,
     @SerialName("expires_at") val expiresAt: String = "",
@@ -595,6 +598,7 @@ data class CreateMarketListingRequest(
     val resource: String,
     val qty: Int,
     @SerialName("price_coins") val priceCoins: Int,
+    @SerialName("finding_claim_id") val findingClaimId: String = "",
 )
 
 @Serializable
@@ -1022,6 +1026,79 @@ data class CollectStructureResponse(
     val structure: StructureDto,
     val collected: Resources = Resources(),
     @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class RemoteMarketListingDto(
+    val id: Long,
+    @SerialName("structure_id") val structureId: String,
+    @SerialName("seller_id") val sellerId: String,
+    @SerialName("seller_username") val sellerUsername: String = "",
+    val resource: String,
+    val qty: Int,
+    @SerialName("price_coins") val priceCoins: Int,
+    @SerialName("finding_claim_id") val findingClaimId: String? = null,
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("relic_sprite_key") val relicSpriteKey: String = "",
+    @SerialName("market_level") val marketLevel: Int = 1,
+    @SerialName("is_mine") val isMine: Boolean = false,
+)
+
+@Serializable
+data class HarvestFestivalResponse(
+    @SerialName("festival_expires_at") val festivalExpiresAt: String,
+    @SerialName("granary_food") val granaryFood: Double = 0.0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class SynthesizeRelicResponse(
+    @SerialName("finding_claim_id") val findingClaimId: String,
+    @SerialName("sprite_key") val spriteKey: String = "",
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("landmark_name") val landmarkName: String = "",
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class FactionWonderDto(
+    val id: String,
+    val slug: String,
+    val title: String,
+    val description: String = "",
+    @SerialName("sprite_key") val spriteKey: String = "",
+    @SerialName("perk_summary") val perkSummary: String = "",
+    @SerialName("wood_target") val woodTarget: Int = 0,
+    @SerialName("wood_progress") val woodProgress: Int = 0,
+    @SerialName("stone_target") val stoneTarget: Int = 0,
+    @SerialName("stone_progress") val stoneProgress: Int = 0,
+    @SerialName("food_target") val foodTarget: Int = 0,
+    @SerialName("food_progress") val foodProgress: Int = 0,
+    @SerialName("science_target") val scienceTarget: Int = 0,
+    @SerialName("science_progress") val scienceProgress: Int = 0,
+    @SerialName("coins_target") val coinsTarget: Int = 0,
+    @SerialName("coins_progress") val coinsProgress: Int = 0,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("my_contribution") val myContribution: Int = 0,
+)
+
+@Serializable
+data class ContributeWonderRequest(
+    val wood: Int = 0,
+    val stone: Int = 0,
+    val food: Int = 0,
+    val science: Int = 0,
+    val coins: Int = 0,
+)
+
+@Serializable
+data class ContributeWonderResponse(
+    val wonder: FactionWonderDto,
+    val completed: Boolean = false,
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     val player: PlayerProfile,
 )

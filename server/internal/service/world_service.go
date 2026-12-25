@@ -1526,6 +1526,10 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 			eraBonus = applyPctBonus(eraBonus, 30)
 		}
 	}
+	if HasActiveFestivalBuff(ctx, tx, factionID, time.Now().UTC()) {
+		eraBonus = applyPctBonus(eraBonus, 25)
+		outcomeMessage += " (+25% Festival!)"
+	}
 
 	var harvestedAt time.Time
 	if err := tx.QueryRow(ctx, `

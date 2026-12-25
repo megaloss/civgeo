@@ -81,7 +81,7 @@ func refundMarketListingsForRemoval(
 	marketStructureID, resettingPlayerID string,
 ) error {
 	rows, err := tx.Query(ctx, `
-		SELECT seller_id::text, resource, qty
+		SELECT seller_id::text, resource, qty, finding_claim_id::text
 		FROM market_listings
 		WHERE structure_id = $1 AND status = 'active'
 		FOR UPDATE
@@ -96,11 +96,21 @@ func refundMarketListingsForRemoval(
 	for rows.Next() {
 		var sellerID, resource string
 		var qty int
-		if err := rows.Scan(&sellerID, &resource, &qty); err != nil {
+		var claimID *string
+		if err := rows.Scan(&sellerID, &resource, &qty, &claimID); err != nil {
 			rows.Close()
 			return err
 		}
 		hasActive = true
+		if resource == "relic" {
+			if claimID != nil && *claimID != "" {
+				_, _ = tx.Exec(ctx, `
+					UPDATE finding_claims SET consumed_for = NULL, consumed_at = NULL
+					WHERE id = $1 AND consumed_for = 'market_escrow'
+				`, *claimID)
+			}
+			continue
+		}
 		if sellerID == resettingPlayerID {
 			continue
 		}

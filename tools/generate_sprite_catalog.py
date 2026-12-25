@@ -75,6 +75,9 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_outpost_lv2", "Walled Burgh (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#DFD4BE", "#C83E38", "#FFD448"), True, "draw_struct_outpost_lv2"),
     SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
     SpriteSpec("struct_monument_lv2", "Civic Hall / Cathedral", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF4DA", "#E0A422", "#C84248"), True, "draw_struct_monument_lv2"),
+    SpriteSpec("wonder_great_windmill", "The Great Windmill (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFD448"), True, "draw_wonder_great_windmill"),
+    SpriteSpec("wonder_grand_observatory", "Grand Observatory (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#3878D0", "#F6ECD4", "#FFD448"), True, "draw_wonder_grand_observatory"),
+    SpriteSpec("wonder_horizon_spire", "The Horizon Spire (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#FFD448", "#5CE4FF"), True, "draw_wonder_horizon_spire"),
     SpriteSpec("struct_building", "Under Construction", "4. Co-op Faction Structures", "STRUCTURE", ("#F08020", "#FFA840", "#C48A48"), True, "draw_struct_building"),
 
     # 5. HUD Micro-Icons
@@ -1769,6 +1772,96 @@ def draw_struct_outpost_lv2() -> Image.Image:
         d.line([(232, 246), (280, 246), (280, 286), (256, 302), (232, 286), (232, 246)], fill=OUTLINE, width=6)
 
     return _compose_pop((70, 382, 442, 452), (256, 232, 220, 126, (255, 206, 110)), paint, sticker_rim=True)
+
+
+def draw_wonder_great_windmill() -> Image.Image:
+    """Monumental fairy-tale Great Windmill Wonder with golden sails, wheat ring, timber gallery & crimson pennant."""
+    def paint(_, d):
+        d.ellipse([66, 338, 446, 448], fill=(122, 186, 68, 255), outline=OUTLINE, width=10)
+        d.ellipse([90, 350, 422, 434], fill=(238, 198, 72, 255))
+        tower = [(158, 404), (192, 166), (320, 166), (354, 404)]
+        d.polygon(tower, fill=(248, 232, 196, 255))
+        d.polygon([(264, 166), (320, 166), (354, 404), (274, 404)], fill=(224, 198, 154, 255))
+        d.polygon([(158, 404), (176, 306), (336, 306), (354, 404)], fill=(202, 112, 68, 255))
+        d.line(tower + [tower[0]], fill=OUTLINE, width=11)
+        d.rounded_rectangle([144, 286, 368, 314], radius=8, fill=(148, 88, 42, 255), outline=OUTLINE, width=9)
+        d.rounded_rectangle([222, 336, 290, 404], radius=28, fill=(116, 68, 34, 255), outline=OUTLINE, width=9)
+        cap = [(172, 174), (210, 108), (256, 86), (302, 108), (340, 174)]
+        d.polygon(cap, fill=(214, 74, 52, 255))
+        d.line(cap + [cap[0]], fill=OUTLINE, width=11)
+        d.line([(256, 86), (256, 40)], fill=OUTLINE, width=8)
+        flag = [(256, 42), (338, 56), (256, 70)]
+        d.polygon(flag, fill=(255, 212, 64, 255))
+        d.line(flag + [flag[0]], fill=OUTLINE, width=6)
+        cx, cy = 256, 172
+        for angle_deg in (28, 118, 208, 298):
+            rad = math.radians(angle_deg)
+            ux, uy = math.cos(rad), math.sin(rad)
+            px, py = -uy, ux
+            ex, ey = cx + ux * 176, cy + uy * 176
+            sail = [(cx + ux * 30, cy + uy * 30), (ex, ey), (ex + px * 46, ey + py * 46), (cx + ux * 38 + px * 38, cy + uy * 38 + py * 38)]
+            d.polygon(sail, fill=(255, 246, 214, 240))
+            d.line(sail + [sail[0]], fill=(142, 86, 38, 255), width=6)
+            d.line([(cx, cy), (ex, ey)], fill=OUTLINE, width=9)
+        d.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=(255, 210, 68, 255), outline=OUTLINE, width=8)
+
+    return _compose_pop((66, 382, 446, 456), (256, 224, 232, 136, (255, 220, 96)), paint, sticker_rim=True)
+
+
+def draw_wonder_grand_observatory() -> Image.Image:
+    """Fairy-tale Grand Observatory Wonder with sapphire dome, golden brass telescope & glowing star arches."""
+    def paint(_, d):
+        d.ellipse([72, 344, 440, 446], fill=(120, 174, 88, 255), outline=OUTLINE, width=10)
+        d.ellipse([96, 358, 416, 430], fill=(228, 218, 194, 255))
+        d.rounded_rectangle([120, 238, 392, 400], radius=14, fill=(248, 238, 214, 255), outline=OUTLINE, width=11)
+        d.rectangle([282, 244, 386, 394], fill=(222, 206, 174, 255))
+        dome = [(140, 248), (156, 152), (198, 98), (256, 80), (314, 98), (356, 152), (372, 248)]
+        d.polygon(dome, fill=(54, 118, 208, 255))
+        d.polygon([(256, 80), (314, 98), (356, 152), (372, 248), (256, 248)], fill=(38, 86, 160, 255))
+        d.line(dome + [dome[0]], fill=OUTLINE, width=11)
+        # Golden brass telescope protruding skyward
+        scope = [(268, 166), (398, 62), (422, 92), (294, 196)]
+        d.polygon(scope, fill=(244, 192, 62, 255))
+        d.line(scope + [scope[0]], fill=OUTLINE, width=9)
+        d.ellipse([392, 54, 432, 96], fill=(92, 228, 255, 255), outline=OUTLINE, width=7)
+        # Glowing crescent & star emblem + warm library windows
+        d.ellipse([212, 134, 272, 194], fill=(255, 228, 112, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([226, 316, 286, 400], radius=24, fill=(132, 78, 38, 255), outline=OUTLINE, width=9)
+        for wx in (152, 326):
+            d.rounded_rectangle([wx, 292, wx + 32, 352], radius=14, fill=(255, 224, 112, 255), outline=OUTLINE, width=7)
+
+    return _compose_pop((72, 382, 440, 454), (256, 210, 232, 134, (108, 210, 255)), paint, sticker_rim=True)
+
+
+def draw_wonder_horizon_spire() -> Image.Image:
+    """Radiant Horizon Spire Victory Wonder: ivory-and-gold citadel spire crowned with a floating cyan crystal star."""
+    def paint(_, d):
+        d.ellipse([72, 344, 440, 446], fill=(238, 224, 190, 255), outline=OUTLINE, width=10)
+        # Twin golden buttresses
+        for bx in (118, 318):
+            butt = [(bx, 400), (bx + 36, 224), (bx + 76, 400)]
+            d.polygon(butt, fill=(246, 234, 204, 255))
+            d.line(butt + [butt[0]], fill=OUTLINE, width=10)
+        # Central rising ivory & gold spire
+        spire = [(186, 402), (218, 146), (256, 86), (294, 146), (326, 402)]
+        d.polygon(spire, fill=(255, 246, 222, 255))
+        d.polygon([(256, 86), (294, 146), (326, 402), (256, 402)], fill=(234, 210, 162, 255))
+        d.line(spire + [spire[0]], fill=OUTLINE, width=11)
+        # Gold bands & radiant arched portal
+        for by in (210, 276):
+            d.rounded_rectangle([196, by, 316, by + 20], radius=6, fill=(255, 208, 64, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([226, 316, 286, 402], radius=26, fill=(92, 228, 255, 255), outline=(218, 162, 36, 255), width=8)
+        # Floating cyan-gold star crown at the apex
+        star = []
+        for i in range(10):
+            ang = math.radians(i * 36 - 90)
+            r = 56 if i % 2 == 0 else 24
+            star.append((256 + math.cos(ang) * r, 72 + math.sin(ang) * r))
+        d.polygon(star, fill=(255, 234, 102, 255))
+        d.line(star + [star[0]], fill=OUTLINE, width=8)
+        d.ellipse([238, 54, 274, 90], fill=(92, 238, 255, 255), outline=OUTLINE, width=5)
+
+    return _compose_pop((72, 382, 440, 456), (256, 178, 238, 140, (255, 226, 118)), paint, sticker_rim=True)
 
 
 def draw_struct_workshop_lv1() -> Image.Image:

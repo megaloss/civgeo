@@ -860,6 +860,11 @@ fun WorldMapScreen(
                 onCancelTrail = viewModel::cancelTrail,
                 onClaimContract = viewModel::claimDailyContract,
                 onContributeProject = viewModel::contributeWeeklyProject,
+                wonders = state.wonders,
+                remoteListings = state.remoteListings,
+                onStartFestival = viewModel::startHarvestFestival,
+                onSynthesizeRelic = viewModel::synthesizeRelic,
+                onContributeWonder = viewModel::contributeWonder,
                 onDismiss = { showSocialHub = false },
             )
         }

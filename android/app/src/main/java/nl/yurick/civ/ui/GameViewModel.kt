@@ -66,6 +66,8 @@ data class GameUiState(
     val techTree: nl.yurick.civ.data.TechTreeDto? = null,
     val isTechLoading: Boolean = false,
     val techError: String? = null,
+    val wonders: List<nl.yurick.civ.data.FactionWonderDto> = emptyList(),
+    val remoteListings: List<nl.yurick.civ.data.RemoteMarketListingDto> = emptyList(),
     val structuresById: Map<String, StructureDto> = emptyMap(),
     val territory: TerritoryDto = TerritoryDto(),
     val factionEconomy: FactionEconomyDto? = null,
@@ -1419,11 +1421,74 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSocialLoading = true, socialError = null) }
             try {
                 val hub = api.fetchSocialHub(url, token)
+                val wonders = runCatching { api.fetchWonders(url, token) }.getOrDefault(emptyList())
+                val remote = runCatching { api.browseMarkets(url, token) }.getOrDefault(emptyList())
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
-                _state.update { it.copy(socialHub = hub, isSocialLoading = false, socialError = null) }
+                _state.update { it.copy(socialHub = hub, wonders = wonders, remoteListings = remote, isSocialLoading = false, socialError = null) }
             } catch (err: Exception) {
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 _state.update { it.copy(isSocialLoading = false, socialError = formatError(err)) }
+            }
+        }
+    }
+
+    fun startHarvestFestival() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.startHarvestFestival(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, player = res.player, bannerMessage = "Harvest Festival started! (+25% Era & Coins for 24h)") }
+                loadSocialHub()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun synthesizeRelic() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.synthesizeRelic(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, player = res.player, bannerMessage = "Synthesized ${res.relicTitle}! (+${res.eraScoreGained} Era)") }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun contributeWonder(slug: String, req: nl.yurick.civ.data.ContributeWonderRequest) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.contributeWonder(url, token, slug, req)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        wonders = prev.wonders.map { if (it.slug == slug) res.wonder else it },
+                        bannerMessage = if (res.completed) {
+                            "Wonder Completed: ${res.wonder.title}! (+${res.eraScoreGained} Era & +50c)"
+                        } else {
+                            "Contributed to ${res.wonder.title}! (+${res.eraScoreGained} Era)"
+                        },
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
             }
         }
     }

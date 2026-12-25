@@ -428,7 +428,21 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+### Market Revival, Festivals, Relic Synthesis, Wonders & Hall of Fame
+
+* **`GET /api/v1/markets/browse`** *(Auth, `banking`)*: Lists active P2P offers across all faction Markets (including Relic listings).
+* **`POST /api/v1/markets/{structure_id}/listings`** *(Auth)*: Also supports `{"resource": "relic", "qty": 1, "price_coins": 40, "finding_claim_id": "..."}` (`currency_guilds` tech) to escrow and trade `ancient_ruin` Relics.
+* **`POST /api/v1/faction/festival`** *(Auth, `harvest_festivals`)*: Spends `150` Granary Food (requires active Outpost or Monument) for a 24h faction-wide `+25%` Era & Coin buff (`+30 Era` to host).
+* **`POST /api/v1/tech/synthesize-relic`** *(Auth, `antiquities`)*: Spends `150 Science + 30 Coins` (7d cooldown) to forge 1 unowned `ancient_ruin` Relic (`+15 Era`).
+* **`GET /api/v1/wonders`** & **`POST /api/v1/wonders/{slug}/contribute`** *(Auth)*: Lists and funds the 3 co-op Faction Wonders (`great_windmill`, `grand_observatory`, `horizon_spire`). Completion awards `+100 Era + 50 Coins` to every contributor.
+* **`GET /api/v1/hall-of-fame`** *(Public)*: PII-free summary of completed Wonders and top 10 Settlers by Era Score (rendered on `civ.yurick.nl`).
+
+---
+
 ## Domain Events (`region_events`)
+* `HarvestFestivalStarted`
+* `RelicSynthesized`
+* `WonderCompleted`
 * `StructureUpgraded`
 * `StructureCollected`
 * `TechResearched`

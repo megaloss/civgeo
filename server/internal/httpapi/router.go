@@ -87,6 +87,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 		r.Route("/api/v1", func(r chi.Router) {
 			r.With(downloadIPLimit).Get("/app/version", handleAppVersion(deps.APKFilePath))
+			r.With(staticIPLimit).Get("/hall-of-fame", handleHallOfFame(deps.WorldService, deps.Logger))
 
 			// Forwarded IPs are honored only for explicitly configured reverse proxies.
 			authIPLimit := rateLimitIP(newTokenBucketLimiter(1.0/5.0, 10), trustedProxies)
@@ -123,6 +124,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/cancel-sale", handleCancelStructureSale(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/buy-structure", handleBuyStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/relocate", handleRelocateStructure(deps.StructureService, deps.Logger))
+				r.With(readLimit, sessionLimit).Get("/markets/browse", handleBrowseMarkets(deps.MarketService, deps.Logger))
 				r.With(readLimit, sessionLimit).Get("/markets/{structure_id}", handleGetMarket(deps.MarketService, deps.Logger))
 				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/listings", handleCreateMarketListing(deps.MarketService, deps.Logger))
 				r.With(tradeLimit, sessionLimit).Post("/markets/{structure_id}/listings/{listing_id}/buy", handleBuyMarketListing(deps.MarketService, deps.Logger))
@@ -136,6 +138,10 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(readLimit, sessionLimit).Get("/social/hub", handleSocialHub(deps.WorldService, deps.Logger))
 				r.With(readLimit, sessionLimit).Get("/tech", handleGetTechTree(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/tech/{id}/research", handleResearchTech(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/tech/synthesize-relic", handleSynthesizeRelic(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/faction/festival", handleStartHarvestFestival(deps.WorldService, deps.Logger))
+				r.With(readLimit, sessionLimit).Get("/wonders", handleListWonders(deps.WorldService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/wonders/{slug}/contribute", handleContributeWonder(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/wandering/{id}/claim", handleClaimWanderingSpawn(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/contracts/{id}/claim", handleClaimDailyContract(deps.WorldService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/faction/project/contribute", handleContributeWeeklyProject(deps.WorldService, deps.Logger))

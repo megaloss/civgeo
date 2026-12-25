@@ -26,7 +26,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ---
 
-## Complete Sprite Inventory (54 Sprites)
+## Complete Sprite Inventory (57 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -72,7 +72,10 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
 | `struct_outpost_lv2` | Walled Burgh (Lv.2) | Structure | Interactive overlay | `#DFD4BE`, `#C83E38`, `#FFD448` | Approved & Integrated |
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
-| `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Tech / Upgrade art | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
+| `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Interactive overlay | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
+| `wonder_great_windmill` | The Great Windmill (Wonder) | Structure | Co-op Wonder | `#D89A3E`, `#C84E3C`, `#FFD448` | Approved & Integrated |
+| `wonder_grand_observatory` | Grand Observatory (Wonder) | Structure | Co-op Wonder | `#3878D0`, `#F6ECD4`, `#FFD448` | Approved & Integrated |
+| `wonder_horizon_spire` | The Horizon Spire (Wonder) | Structure | Co-op Wonder | `#FFF6DC`, `#FFD448`, `#5CE4FF` | Approved & Integrated |
 | `struct_building` | Under Construction | Structure | Interactive overlay | `#F08020`, `#FFA840`, `#C48A48` | Approved & Integrated |
 | `hud_food` | Food - Baguette (HUD) | HUD Micro-Icon (golden scored baguette) | Top bar & sheets | `#D98A2B`, `#F2B642`, `#FFF3C8` | Approved & Integrated |
 | `hud_wood` | Wood - Logs (HUD) | HUD Micro-Icon (3 stacked side/3-4 logs + leaf) | Top bar & sheets | `#965E32`, `#E8BE82`, `#58C848` | Approved & Integrated |
