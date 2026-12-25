@@ -115,6 +115,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.circleTranslate
 import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.fillPattern
@@ -127,6 +128,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconSize
+import org.maplibre.android.style.layers.PropertyFactory.iconTranslate
 import org.maplibre.android.style.layers.PropertyFactory.lineBlur
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
@@ -1580,6 +1582,10 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_monument_lv2", decodeSprite(context, R.drawable.struct_monument_lv2))
     style.addImage("struct_building", decodeSprite(context, R.drawable.struct_building))
     style.addImage("res_harvest_ready", decodeSprite(context, R.drawable.res_harvest_ready))
+    style.addImage("hud_food", decodeSprite(context, R.drawable.hud_food))
+    style.addImage("hud_wood", decodeSprite(context, R.drawable.hud_wood))
+    style.addImage("hud_science", decodeSprite(context, R.drawable.hud_science))
+    style.addImage("hud_coin", decodeSprite(context, R.drawable.hud_coin))
     style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))
     for (key in KinCatalog.ALL_SPRITE_KEYS) {
         style.addImage(key, decodeSprite(context, KinCatalog.drawableRes(key)))
@@ -1618,7 +1624,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_SHROUD, GeoJsonBuilder.buildShroudGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_FOG, GeoJsonBuilder.buildFogGeoJson(state.hexesById.values)))
     style.addSource(GeoJsonSource(SRC_HARVEST_PIPS, GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now)))
-    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme)))
+    style.addSource(GeoJsonSource(SRC_STRUCTURES, GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now)))
     style.addSource(GeoJsonSource(SRC_CLAIMED_RELICS, GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_FINDINGS, GeoJsonBuilder.buildFindingsGeoJson(state.findingsById.values, state.hexesById, state.seasonTheme)))
     style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
@@ -1975,6 +1981,48 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
+        CircleLayer("structures-collect-badge-bg", SRC_STRUCTURES)
+            .withFilter(Expression.eq(Expression.get("collect_ready"), Expression.literal(true)))
+            .withProperties(
+                circleColor("#FFF8E7"),
+                circleOpacity(0.95f),
+                circleStrokeColor("#E6A817"),
+                circleStrokeWidth(2.0f),
+                circleTranslate(arrayOf(0f, -28f)),
+                circleRadius(
+                    Expression.interpolate(
+                        Expression.exponential(1.5f),
+                        Expression.zoom(),
+                        Expression.stop(12.0, 7.0f),
+                        Expression.stop(14.0, 9.0f),
+                        Expression.stop(16.0, 12.0f),
+                        Expression.stop(18.0, 15.0f),
+                    ),
+                ),
+            ),
+    )
+    style.addLayer(
+        SymbolLayer("structures-collect-badge-icon", SRC_STRUCTURES)
+            .withFilter(Expression.eq(Expression.get("collect_ready"), Expression.literal(true)))
+            .withProperties(
+                iconImage(Expression.get("collect_icon")),
+                iconAnchor(Property.ICON_ANCHOR_CENTER),
+                iconTranslate(arrayOf(0f, -28f)),
+                iconSize(
+                    Expression.interpolate(
+                        Expression.exponential(1.5f),
+                        Expression.zoom(),
+                        Expression.stop(12.0, 0.11f),
+                        Expression.stop(14.0, 0.16f),
+                        Expression.stop(16.0, 0.24f),
+                        Expression.stop(18.0, 0.34f),
+                    ),
+                ),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
+            ),
+    )
+    style.addLayer(
         SymbolLayer("claimed-relics-symbol", SRC_CLAIMED_RELICS).withProperties(
             iconImage(Expression.get("icon")),
             iconAnchor(Property.ICON_ANCHOR_BOTTOM),
@@ -2236,7 +2284,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_HARVEST_PIPS)
         ?.setGeoJson(GeoJsonBuilder.buildHarvestPipsGeoJson(state.hexesById.values, state.inRangeH3, now))
     style.getSourceAs<GeoJsonSource>(SRC_STRUCTURES)
-        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme))
+        ?.setGeoJson(GeoJsonBuilder.buildStructuresGeoJson(state.structuresById.values, state.hexesById, state.seasonTheme, now))
     style.getSourceAs<GeoJsonSource>(SRC_CLAIMED_RELICS)
         ?.setGeoJson(GeoJsonBuilder.buildClaimedRareRelicsGeoJson(state.claimedRareRelics, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_FINDINGS)
@@ -2278,7 +2326,7 @@ private fun handleMapFeatureTap(
         return
     }
 
-    val structure = map.queryRenderedFeatures(pt, "structures-symbol", "structures-halo-layer").firstOrNull()
+    val structure = map.queryRenderedFeatures(pt, "structures-collect-badge-icon", "structures-symbol", "structures-halo-layer").firstOrNull()
     if (structure != null && structure.hasProperty("id")) {
         viewModel.selectStructure(structure.getStringProperty("id"))
         return

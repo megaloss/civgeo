@@ -55,6 +55,8 @@ import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
+import nl.yurick.civ.data.estimatePassiveOutput
+import nl.yurick.civ.data.structureLevelMultiplier
 import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -525,10 +527,18 @@ private fun StructureSheetContent(
     }
 
     if (structure.status == "active" && structure.kind in setOf("workshop", "academy", "harbor")) {
+        val preview = structure.estimatePassiveOutput()
+        val hasOutput = preview.hasAny
+        val mult = nl.yurick.civ.data.structureLevelMultiplier(structure.level)
         val outputSummary = when (structure.kind) {
-            "workshop" -> "Produces +1.5W / +1.0S per hr (72h cap)"
-            "academy" -> "Produces +0.8 Science per hr (72h cap)"
-            else -> "Produces +1.2 Food / +0.4 Coins per hr (72h cap)"
+            "workshop" -> String.format(java.util.Locale.US, "Produces +%.1fW / +%.1fS per hr (72h cap)", 1.5 * mult, 1.0 * mult)
+            "academy" -> String.format(java.util.Locale.US, "Produces +%.1f Science per hr (72h cap)", 0.8 * mult)
+            else -> String.format(java.util.Locale.US, "Produces +%.1f Food / +%.1f Coins per hr (72h cap)", 1.2 * mult, 0.4 * mult)
+        }
+        val collectLabel = when {
+            !hasOutput -> "Nothing to collect"
+            !isInRange -> "Move closer (k <= 1) to collect"
+            else -> "Collect ${preview.formatLabel()}"
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
         Text(
@@ -541,10 +551,10 @@ private fun StructureSheetContent(
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onCollectStructure()
             },
-            enabled = !isBusy && isInRange,
+            enabled = !isBusy && isInRange && hasOutput,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (isInRange) "Collect Output" else "Move closer (k <= 1) to collect")
+            Text(collectLabel)
         }
     }
 

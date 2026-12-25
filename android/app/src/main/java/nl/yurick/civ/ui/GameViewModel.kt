@@ -376,7 +376,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val url = _state.value.serverUrl
         val sinceSeq = _state.value.latestSeq
         viewModelScope.launch {
-            _state.update { it.copy(isSyncing = true, gpsLat = lat, gpsLon = lon) }
+            _state.update { it.copy(gpsLat = lat, gpsLon = lon) }
             try {
                 val res = api.updateLocation(
                     url,
@@ -415,7 +415,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } catch (err: Exception) {
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) prev
-                    else prev.copy(isSyncing = false, bannerMessage = formatError(err))
+                    else prev.copy(bannerMessage = formatError(err))
                 }
             }
         }
@@ -489,7 +489,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val nextBanner = resolveLocationBanner(res, banner, prev.bannerMessage)
         return prev.copy(
-            isSyncing = false,
             player = res.player,
             currentH3 = res.currentH3?.takeIf { it.isNotBlank() },
             gpsLat = lat,

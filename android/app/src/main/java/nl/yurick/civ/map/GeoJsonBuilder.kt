@@ -16,6 +16,7 @@ import nl.yurick.civ.data.ExpeditionTrailDto
 import nl.yurick.civ.data.PolderStormDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.data.WanderingSpawnDto
+import nl.yurick.civ.data.hasCollectibleOutput
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -523,6 +524,7 @@ object GeoJsonBuilder {
         structures: Collection<StructureDto>,
         hexesById: Map<String, HexDto>,
         seasonTheme: String = "",
+        nowEpochMs: Long = System.currentTimeMillis(),
     ): String {
         val activeStructures = structures.filter { hexesById[it.h3Index]?.isActive == true }
         val byHex = activeStructures.groupBy { it.h3Index }
@@ -539,6 +541,14 @@ object GeoJsonBuilder {
                         lon += 0.00010 * cos(angle)
                         lat += 0.00007 * sin(angle)
                     }
+                    val collectReady = s.hasCollectibleOutput(nowEpochMs)
+                    val collectIcon = when (s.kind) {
+                        "farm" -> "hud_food"
+                        "workshop" -> "hud_wood"
+                        "academy" -> "hud_science"
+                        "harbor" -> "hud_coin"
+                        else -> ""
+                    }
                     add(
                         pointFeature(
                             lon = lon,
@@ -554,6 +564,8 @@ object GeoJsonBuilder {
                                 put("connected", s.connected)
                                 put("build_radius", s.buildRadius)
                                 put("in_territory", s.inTerritory)
+                                put("collect_ready", collectReady)
+                                put("collect_icon", collectIcon)
                                 put("label", structureLabel(s.kind, s.status, s.storedFood, s.level, s.isForSale))
                                 put("color", structureColor(s.status, s.kind, s.connected, s.level))
                                 put("icon", seasonalIcon(structureIcon(s.kind, s.status, s.level), seasonTheme))

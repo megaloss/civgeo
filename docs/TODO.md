@@ -8,6 +8,8 @@
 
 ## Recently Completed
 
+* [x] **Structure Collect-Ready Badges, Exact Preview & No-Blink Heartbeats (`v0.18.2` / Build 29)** (`GameViewModel.kt`, `ApiModels.kt`, `ActionSheets.kt`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`, `GeoJsonBuilderTest.kt`): Stopped background GPS heartbeats from toggling `isSyncing` (fixing action button blinking), added `estimatePassiveOutput`/`hasCollectibleOutput` with level-scaled hourly rates, disabled empty Collect buttons with `"Nothing to collect"` (showing `"Collect <amount>"` when ready), and added a floating cream/gold resource badge (`hud_food`/`hud_wood`/`hud_science`/`hud_coin`) above ready structures on the map.
+
 * [x] **Fix False Orphaned Status After Structure Mutations** (`territory.go`, `structure_upgrades.go`, `structure_lifecycle.go`, `home.go`, `structure_upgrades_test.go`): Added `populateStructureTerritoryAndShares` so `UpgradeStructure`, `CollectStructureOutput`, `PutStructureForSale`, `CancelStructureSale`, `BuyStructure`, `RelocateStructure`, and `UpgradeHome` return accurate `connected`, `in_territory`, Steward/share, and `in_home_range` fields instead of defaulting `connected` to `false` (server-only fix, no APK rebuild needed).
 
 * [x] **Silent Stationary & Home GPS Revalidation Banner Fix (`v0.18.1` / Build 28)** (`world_service.go`, `security_freshness_integration_test.go`, `ApiModels.kt`, `GameViewModel.kt`, `VerifiedLocationUiTest.kt`): Exposed `location_revalidated` on `LocationResponse` and added `resolveLocationBanner` so stationary/Home heartbeats refresh verification silently (and clear stale GPS warnings) instead of spamming `"GPS report not accepted; verified location unchanged"`.

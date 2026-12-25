@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.18.2",
+    "build": 29,
+    "date": "2026-12-25",
+    "title": "Structure Collect Badges, Output Previews & No-Blink Buttons",
+    "highlights": [
+      "Workshop, Academy, Harbor, and Polder Farm now display a small floating resource badge above their map sprite whenever output is ready to collect.",
+      "The Collect button previews exact ready resources (e.g. 'Collect 24 Wood, 16 Stone') with level-scaled hourly rates, and disables with 'Nothing to collect' when empty.",
+      "Background GPS heartbeats no longer toggle button busy state, stopping the Collect button from blinking every few seconds."
+    ]
+  },
+  {
     "version": "0.18.1",
     "build": 28,
     "date": "2026-12-25",

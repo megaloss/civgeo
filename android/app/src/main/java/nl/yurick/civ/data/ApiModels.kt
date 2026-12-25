@@ -1121,3 +1121,66 @@ data class ContributeWonderResponse(
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     val player: PlayerProfile,
 )
+
+data class PassiveOutputPreview(
+    val resources: Resources = Resources(),
+    val coins: Int = 0,
+) {
+    val hasAny: Boolean
+        get() = resources.food > 0 || resources.wood > 0 || resources.stone > 0 || resources.science > 0 || coins > 0
+
+    fun formatLabel(): String = buildList {
+        if (resources.food > 0) add("${resources.food} Food")
+        if (resources.wood > 0) add("${resources.wood} Wood")
+        if (resources.stone > 0) add("${resources.stone} Stone")
+        if (resources.science > 0) add("${resources.science} Science")
+        if (coins > 0) add("$coins Coins")
+    }.joinToString(", ")
+}
+
+fun structureLevelMultiplier(level: Int): Double = when {
+    level >= 3 -> 2.3
+    level == 2 -> 1.6
+    else -> 1.0
+}
+
+fun StructureDto.estimatePassiveOutput(nowEpochMs: Long = System.currentTimeMillis()): PassiveOutputPreview {
+    if (status != "active" || kind !in setOf("workshop", "academy", "harbor")) {
+        return PassiveOutputPreview()
+    }
+    val baseIso = lastProducedAt ?: completedAt ?: createdAt
+    val baseMs = runCatching { java.time.Instant.parse(baseIso).toEpochMilli() }.getOrNull()
+        ?: return PassiveOutputPreview()
+    val elapsedHours = ((nowEpochMs - baseMs) / 3_600_000.0).coerceIn(0.0, 72.0)
+    if (elapsedHours <= 0.0) return PassiveOutputPreview()
+    val mult = structureLevelMultiplier(level)
+    return when (kind) {
+        "workshop" -> PassiveOutputPreview(
+            resources = Resources(
+                wood = kotlin.math.floor(elapsedHours * 1.5 * mult).toInt(),
+                stone = kotlin.math.floor(elapsedHours * 1.0 * mult).toInt(),
+            ),
+        )
+        "academy" -> PassiveOutputPreview(
+            resources = Resources(
+                science = kotlin.math.floor(elapsedHours * 0.8 * mult).toInt(),
+            ),
+        )
+        "harbor" -> PassiveOutputPreview(
+            resources = Resources(
+                food = kotlin.math.floor(elapsedHours * 1.2 * mult).toInt(),
+            ),
+            coins = kotlin.math.floor(elapsedHours * 0.4 * mult).toInt(),
+        )
+        else -> PassiveOutputPreview()
+    }
+}
+
+fun StructureDto.hasCollectibleOutput(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+    if (status != "active") return false
+    return when (kind) {
+        "farm" -> storedFood >= 1.0
+        "workshop", "academy", "harbor" -> estimatePassiveOutput(nowEpochMs).hasAny
+        else -> false
+    }
+}

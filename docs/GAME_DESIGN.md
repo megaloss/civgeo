@@ -396,7 +396,7 @@ The Android client renders **authenticated, server-side fog-masked Minish Cap PN
 | **Frontier Edge Outline** | `#26A69A` dashed line | Active frontier edge only |
 | **Findings & First Discoverer Plaques** | Existing category pins, halos, and faded claimed-relic plaques | Active-cell findings/relics only |
 | **Player Territory** | Warm gold boundary, orphan rings, and placement previews | Clipped strictly to active-visible hexes inside connected visible structures' build discs (never crossing fogged cells); hidden when Home is fogged |
-| **Structures** | Existing `struct_*` sprites, halos, and labels | Active-cell structures only; hidden cached structures are removed |
+| **Structures** | Existing `struct_*` sprites, halos, labels, and floating `#FFF8E7`/`#E6A817` resource badge when output is ready | Active-cell structures only; hidden cached structures are removed. Active `farm`, `workshop`, `academy`, and `harbor` buildings show a small floating `hud_food`/`hud_wood`/`hud_science`/`hud_coin` badge when output is ready to collect; their sheet Collect button previews the exact ready amount or disables with `"Nothing to collect"`. |
 | **Nearby Teammate** | `player_ally` pawn and username | Fresh nearby players on active hexes only |
 | **You + Compass** | Existing blue beacon and golden heading arrow | Own live GPS marker; cosmetic only |
 | **Map Controls & HUD** | Existing HUD, Relic Vault, Granary, action sheets, and Market sheet | Gameplay behavior is unchanged |

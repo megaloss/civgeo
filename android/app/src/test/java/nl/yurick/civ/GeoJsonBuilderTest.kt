@@ -19,6 +19,7 @@ import nl.yurick.civ.data.Resources
 import nl.yurick.civ.data.StructureDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.data.TerritoryZoneDto
+import nl.yurick.civ.data.estimatePassiveOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -547,5 +548,47 @@ class GeoJsonBuilderTest {
         assertEquals(1, features.size)
         assertEquals(validHex.h3Index, features[0].jsonObject["properties"]!!.jsonObject["h3_index"]!!.jsonPrimitive.content)
         assertEquals("harbor", features[0].jsonObject["properties"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun structureCollectBadgesAndPassiveOutputPreview() {
+        val baseMs = java.time.Instant.parse("2026-12-25T10:00:00Z").toEpochMilli()
+        val nowMs = baseMs + 10L * 3_600_000L // +10h
+        val workshopReady = StructureDto(
+            id = "ws-ready", h3Index = sampleHex.h3Index, factionId = "fac-1", builderId = "p-1",
+            kind = "workshop", status = "active", cost = Resources(wood = 40, stone = 20),
+            progress = Resources(wood = 40, stone = 20), visionRadius = 1, buildRadius = 4, level = 2,
+            createdAt = "2026-12-25T10:00:00Z", lastProducedAt = "2026-12-25T10:00:00Z",
+        )
+        val wsPreview = workshopReady.estimatePassiveOutput(nowMs)
+        assertTrue(wsPreview.hasAny)
+        assertEquals(24, wsPreview.resources.wood)
+        assertEquals(16, wsPreview.resources.stone)
+        assertEquals("24 Wood, 16 Stone", wsPreview.formatLabel())
+
+        val workshopEmpty = workshopReady.copy(id = "ws-empty", lastProducedAt = "2026-12-25T20:00:00Z")
+        val academyReady = workshopReady.copy(id = "ac-ready", kind = "academy", level = 1)
+        val harborReady = workshopReady.copy(id = "hb-ready", kind = "harbor", level = 1)
+        val farmReady = workshopReady.copy(id = "fm-ready", kind = "farm", storedFood = 5.0)
+        val farmEmpty = workshopReady.copy(id = "fm-empty", kind = "farm", storedFood = 0.5)
+
+        val geo = GeoJsonBuilder.buildStructuresGeoJson(
+            listOf(workshopReady, workshopEmpty, academyReady, harborReady, farmReady, farmEmpty),
+            mapOf(sampleHex.h3Index to sampleHex),
+            nowEpochMs = nowMs,
+        )
+        val byId = Json.parseToJsonElement(geo).jsonObject["features"]!!.jsonArray
+            .associateBy { it.jsonObject["properties"]!!.jsonObject["id"]!!.jsonPrimitive.content }
+
+        assertTrue(byId["ws-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
+        assertEquals("hud_wood", byId["ws-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_icon"]!!.jsonPrimitive.content)
+        assertFalse(byId["ws-empty"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
+        assertTrue(byId["ac-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
+        assertEquals("hud_science", byId["ac-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_icon"]!!.jsonPrimitive.content)
+        assertTrue(byId["hb-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
+        assertEquals("hud_coin", byId["hb-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_icon"]!!.jsonPrimitive.content)
+        assertTrue(byId["fm-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
+        assertEquals("hud_food", byId["fm-ready"]!!.jsonObject["properties"]!!.jsonObject["collect_icon"]!!.jsonPrimitive.content)
+        assertFalse(byId["fm-empty"]!!.jsonObject["properties"]!!.jsonObject["collect_ready"]!!.jsonPrimitive.boolean)
     }
 }
