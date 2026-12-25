@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.16.0",
+    "build": 21,
+    "date": "2026-12-25",
+    "title": "Evolving Kin Avatars & Subtle Perks",
+    "highlights": [
+      "Choose one of 6 cozy fairy-tale Kin on registration (or via a one-time free picker for existing accounts): Woodland Elves, Hearth Dwarves, Polder Halflings, Riverkin, Arcankin, and Vanguard Orcs.",
+      "Added 24 distinct Minish Cap avatar sprites (4 Era evolution tiers per Kin from Era I–II through Era VII) rendered for both your own marker and nearby teammates on the map, plus your HUD thumbnail and Settings card.",
+      "Each Kin grants subtle synergistic perks across walking distance, tree/stone/food/study harvesting, Canal Fishing luck, blueprints, Tech Science costs, Granary/NPC trades, Trails, Storms, Frontiers, and Outposts."
+    ]
+  },
+  {
     "version": "0.15.0",
     "build": 20,
     "date": "2026-12-25",

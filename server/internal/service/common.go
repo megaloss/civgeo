@@ -45,7 +45,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	var p domain.PlayerProfile
 	var resRaw, claimedRaw, techsRaw []byte
 	err := q.QueryRow(ctx, `
-		SELECT p.id::text, p.username, p.faction_id::text, f.name, p.resources, p.coins, p.era_score,
+		SELECT p.id::text, p.username, p.faction_id::text, f.name, COALESCE(p.kin, ''), p.resources, p.coins, p.era_score,
 		       COALESCE((SELECT jsonb_agg(r.era ORDER BY r.era) FROM player_era_rewards r WHERE r.player_id = p.id), '[]'::jsonb),
 		       COALESCE((SELECT jsonb_agg(t.tech_id ORDER BY t.tech_id) FROM player_techs t WHERE t.player_id = p.id), '[]'::jsonb),
 		       p.walked_meters, p.streak_days, p.home_structure_id::text, COALESCE(h.level, 0),
@@ -58,7 +58,7 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 		LEFT JOIN structures h ON h.id = p.home_structure_id
 		WHERE p.id = $1
 	`, playerID).Scan(
-		&p.ID, &p.Username, &p.FactionID, &p.Faction, &resRaw, &p.Coins, &p.EraScore, &claimedRaw, &techsRaw,
+		&p.ID, &p.Username, &p.FactionID, &p.Faction, &p.Kin, &resRaw, &p.Coins, &p.EraScore, &claimedRaw, &techsRaw,
 		&p.WalkedMeters, &p.StreakDays, &p.HomeStructureID, &p.HomeLevel,
 		&p.BeaconBuffExpiresAt, &p.GoldenAgeExpiresAt, &p.FutureTechRank,
 		&p.LastH3, &p.LastLat, &p.LastLon,
@@ -74,6 +74,12 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 		return p, fmt.Errorf("decode player resources: %w", err)
 	}
 	p.EraProgress = BuildEraProgress(p.EraScore)
+	p.AvatarTier = AvatarTierForEra(p.EraProgress.Era)
+	if spec, ok := GetKinSpec(p.Kin); ok {
+		p.KinName = spec.Name
+		p.KinPerkSummary = spec.PerkSummary
+		p.AvatarSpriteKey = AvatarSpriteKey(p.Kin, p.EraProgress.Era)
+	}
 	if err := json.Unmarshal(claimedRaw, &p.EraProgress.ClaimedRewardEras); err != nil {
 		return p, fmt.Errorf("decode claimed era rewards: %w", err)
 	}

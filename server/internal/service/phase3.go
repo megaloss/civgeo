@@ -324,6 +324,12 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 			trailEra = applyPctBonus(trailEra, 30)
 		}
 	}
+	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
+		trailCoins = ApplyKinTrailOrWanderingCoins(trailCoins, playerKin)
+		if playerKin == "orc" {
+			trailEra, _ = ApplyKinVanguardRewards(trailEra, 0, playerKin)
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE players SET resources = $1, coins = coins + $2, era_score = era_score + $3 WHERE id = $4
 	`, newResRaw, trailCoins, trailEra, playerID); err != nil {
@@ -517,6 +523,9 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 		return ResolveStormResponse{}, newAppError(http.StatusForbidden, "too_far", "move closer (k <= 1) to repair the structure")
 	}
 
+	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
+		rEra, rCoins = ApplyKinVanguardRewards(rEra, rCoins, playerKin)
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE polder_storms SET status = 'resolved', resolved_by = $1, resolved_at = $2 WHERE id = $3
 	`, playerID, now, stormID); err != nil {

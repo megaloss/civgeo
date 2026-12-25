@@ -550,6 +550,7 @@ object GeoJsonBuilder {
                             put("player_id", p.playerId)
                             put("username", p.username)
                             put("h3_index", p.h3Index)
+                            put("icon", p.avatarSpriteKey?.takeIf { it.isNotBlank() } ?: "player_ally")
                         },
                     ),
                 )
@@ -558,7 +559,12 @@ object GeoJsonBuilder {
         return featureCollection(features)
     }
 
-    fun buildSelfMarkerGeoJson(lat: Double?, lon: Double?, bearingDeg: Float = 0f): String {
+    fun buildSelfMarkerGeoJson(
+        lat: Double?,
+        lon: Double?,
+        bearingDeg: Float = 0f,
+        avatarSpriteKey: String = "",
+    ): String {
         val features = buildJsonArray {
             if (lat != null && lon != null) {
                 add(
@@ -568,6 +574,7 @@ object GeoJsonBuilder {
                         properties = buildJsonObject {
                             put("self", true)
                             put("bearing", bearingDeg.toDouble())
+                            put("icon", avatarSpriteKey)
                         },
                     ),
                 )

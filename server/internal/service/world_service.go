@@ -775,12 +775,12 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	var prevH3, verifiedH3 *string
 	var prevAt, verifiedAt, beaconExpiresAt *time.Time
 	var revalidationRequired bool
-	var username, factionID string
+	var username, factionID, playerKin string
 	var playerResRaw []byte
 	var walkedMeters float64
 	var m500Count, m2kmCount int
 	err = tx.QueryRow(ctx, `
-		SELECT username, faction_id::text, resources, walked_meters,
+		SELECT username, faction_id::text, COALESCE(kin, ''), resources, walked_meters,
 		       milestone_500m_count, milestone_2km_count,
 		       last_reported_h3, last_reported_lat, last_reported_lon, last_reported_at,
 		       last_h3, last_lat, last_lon, verified_location_at, location_revalidation_required, beacon_buff_expires_at
@@ -788,7 +788,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		WHERE id = $1
 		FOR UPDATE
 	`, playerID).Scan(
-		&username, &factionID, &playerResRaw, &walkedMeters,
+		&username, &factionID, &playerKin, &playerResRaw, &walkedMeters,
 		&m500Count, &m2kmCount,
 		&prevH3, &prevLat, &prevLon, &prevAt,
 		&verifiedH3, &verifiedLat, &verifiedLon, &verifiedAt, &revalidationRequired, &beaconExpiresAt,
@@ -978,6 +978,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	var distanceGained float64
 	if movement.accepted {
 		distanceGained = CreditedWalkDistanceWithCap(movement.distanceM, movement.elapsedSeconds, req.AccuracyM, 7.0+buffs.CyclingCapBonus+techBonuses.CyclingCapBonus)
+		if distanceGained > 0 {
+			distanceGained = ApplyKinWalkDistance(distanceGained, playerKin)
+		}
 		if distanceGained > 0 && techBonuses.DistanceCreditPct > 0 {
 			distanceGained *= 1.0 + float64(techBonuses.DistanceCreditPct)/100.0
 		}
@@ -1133,7 +1136,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 
 			if len(firstList) > 0 {
 				eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
-				scienceBonus := len(firstList) * 2
+				scienceBonus := ApplyKinFirstHexScience(len(firstList)*2, playerKin)
 				if _, err := tx.Exec(ctx, `
 				UPDATE players
 				SET era_score = era_score + $1,
@@ -1384,16 +1387,16 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var factionID string
+	var factionID, playerKin string
 	var homeStructureID, lastH3 *string
 	var beaconExpiresAt *time.Time
 	var playerResRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at, resources
+		SELECT faction_id::text, COALESCE(kin, ''), home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at, resources
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&factionID, &homeStructureID, &lastH3, &beaconExpiresAt, &playerResRaw)
+	`, playerID).Scan(&factionID, &playerKin, &homeStructureID, &lastH3, &beaconExpiresAt, &playerResRaw)
 	if err != nil {
 		return HarvestHexResponse{}, fmt.Errorf("lock player: %w", err)
 	}
@@ -1463,7 +1466,12 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	outcomeTitle := nodeDisplayName(*resourceNode)
 	outcomeMessage := fmt.Sprintf("Harvested %s! (+%d Era Score)", outcomeTitle, eraBonus)
 	if *resourceNode == "food_fish" {
-		yields, eraBonus, outcomeTitle, outcomeMessage = RollFishingCatch(rand.Float64())
+		yields, eraBonus, outcomeTitle, outcomeMessage = RollFishingCatchForKin(rand.Float64(), playerKin)
+	}
+
+	if kinYields, kinApplied := ApplyKinHarvestBonus(*resourceNode, yields, playerKin); kinApplied {
+		yields = kinYields
+		outcomeMessage += " (+Kin Perk!)"
 	}
 
 	stewardCovered, err := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeStructureID, h3Index)
@@ -1529,6 +1537,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if HasActiveFestivalBuff(ctx, tx, factionID, time.Now().UTC()) {
 		eraBonus = applyPctBonus(eraBonus, 25)
 		outcomeMessage += " (+25% Festival!)"
+	}
+	if playerKin == "orc" {
+		eraBonus, _ = ApplyKinVanguardRewards(eraBonus, 0, playerKin)
 	}
 
 	var harvestedAt time.Time
@@ -1653,7 +1664,7 @@ func (s *WorldService) queryClaimedRareRelics(ctx context.Context, cells []strin
 
 func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, parentDisk, visibleCells []string) ([]domain.NearbyPlayerDTO, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT p.id::text, p.username, p.faction_id::text, p.last_h3,
+		SELECT p.id::text, p.username, p.faction_id::text, COALESCE(p.kin, ''), p.era_score, p.last_h3,
 		       h.center_lat, h.center_lon, p.verified_location_at
 		FROM players p
 		JOIN hexes h ON h.h3_index = p.last_h3
@@ -1670,12 +1681,16 @@ func (s *WorldService) queryNearbyPlayers(ctx context.Context, playerID string, 
 	list := []domain.NearbyPlayerDTO{}
 	for rows.Next() {
 		var np domain.NearbyPlayerDTO
+		var eraScore int
 		if err := rows.Scan(
-			&np.PlayerID, &np.Username, &np.FactionID, &np.H3Index,
+			&np.PlayerID, &np.Username, &np.FactionID, &np.Kin, &eraScore, &np.H3Index,
 			&np.Center.Lat, &np.Center.Lon, &np.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
+		era := BuildEraProgress(eraScore).Era
+		np.AvatarTier = AvatarTierForEra(era)
+		np.AvatarSpriteKey = AvatarSpriteKey(np.Kin, era)
 		list = append(list, np)
 	}
 	return list, rows.Err()

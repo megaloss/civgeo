@@ -912,6 +912,12 @@ func (s *WorldService) ClaimWanderingSpawn(ctx context.Context, playerID, spawnI
 	var curRes, gainRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
 	_ = json.Unmarshal(rewardRaw, &gainRes)
+	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
+		rewardCoins = ApplyKinTrailOrWanderingCoins(rewardCoins, playerKin)
+		if playerKin == "orc" {
+			rewardEra, _ = ApplyKinVanguardRewards(rewardEra, 0, playerKin)
+		}
+	}
 	newResRaw, _ := json.Marshal(curRes.Add(gainRes))
 	if _, err := tx.Exec(ctx, `
 		UPDATE players SET resources = $1, coins = coins + $2, era_score = era_score + $3 WHERE id = $4
@@ -1004,6 +1010,9 @@ func (s *WorldService) ClaimDailyContract(ctx context.Context, playerID, contrac
 	var curRes, gainRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
 	_ = json.Unmarshal(rewardRaw, &gainRes)
+	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
+		rewardEra, _ = ApplyKinVanguardRewards(rewardEra, 0, playerKin)
+	}
 	newResRaw, _ := json.Marshal(curRes.Add(gainRes))
 	if _, err := tx.Exec(ctx, `UPDATE daily_contracts SET claimed_at = now() WHERE id = $1`, contractID); err != nil {
 		return ClaimContractResponse{}, err

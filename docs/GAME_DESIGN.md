@@ -413,16 +413,30 @@ See [docs/TODO.md](TODO.md) for upcoming tasks.
 7. **Canal & Water** (`harbor`): **Canal Dock (Lv.1)** → Canal Tollhouse / Lock → Pumping Station → Hydro Grid.
 8. **Civic & Wonders** (`monument`): Town Monument → **Cathedral / Civic Hall (Lv.2)** → World Wonders (Great Windmill / Observatory) → Horizon Spire Victory.
 
+## 13. Evolving Kin Avatars & Subtle Perks (Iteration 13)
+
+Players pick one of **6 cozy fairy-tale Kin** that visually evolve across 4 Era tiers (`24` distinct Minish Cap sprites shared by `player_self` and `player_ally` map markers) and grant subtle, synergistic walking, gathering, building, and trading perks. All players remain inside the shared co-op faction for now while preparing for optional future Multi-Faction splits.
+
+| Kin | ID | Palette | Subtle Perks |
+| :--- | :--- | :--- | :--- |
+| **Woodland Elves** | `elf` | Emerald & Gold | **`+10%`** walk distance credit & **`+1` Wood** on tree chops (`tree_oak`, `tree_pine`) |
+| **Hearth Dwarves** | `dwarf` | Terracotta & Brass | **`+1` Stone** on boulders/quarries (`rock_boulder`, `rock_quarry`) & **`-10%` Wood/Stone** on own blueprints (floor, min `1` when base `> 0`) |
+| **Polder Halflings** | `halfling` | Honey & Red Cap | **`+10%` Food** on fixed food nodes & Polder Farms (ceil, min `+1`) & **`+1` Coin** on Granary deposits and NPC Market trades |
+| **Riverkin** | `riverkin` | Aqua & Coral | Improved Canal Fishing odds (**Golden Koi** at roll `>= 0.85`, **Driftwood** at `>= 0.72` vs. `0.93` / `0.80`) & **`+10%` Coins** on Expedition Trails & Wandering Spawns (ceil, min `+1`) |
+| **Arcankin** | `arcankin` | Indigo & Cyan | **`+15%` Science** on `civic_study` & first-hex discoveries (ceil, min `+1`) & **`-5%` Tech Tree Science cost** (floor, min `1` when base `> 0`) |
+| **Vanguard Orcs** | `orc` | Crimson & Bronze | **`+15%` Era Score** (ceil, min `+1`) & **`+5` Coins** on Polder Storm resolutions, triggered Frontier Expansions, and completed Outposts |
+
+### Visual Evolution Tiers (`avatar_tier` & `avatar_sprite_key`)
+Sprite keys follow `kin_<kin>_t<1..4>` (rendered in unified Minish Cap style with `#3E2A1A` outlines, cel sunlight, `#FFFDF4` sticker rim, and soft ground shadow):
+* **Tier 1 (`t1`) — Era I–II**: Primitive / Ancient pioneer garb.
+* **Tier 2 (`t2`) — Era III–IV**: Medieval / Renaissance guild attire.
+* **Tier 3 (`t3`) — Era V–VI**: Industrial / Modern expedition gear.
+* **Tier 4 (`t4`) — Era VII**: Future / Horizon regalia.
+
+### Selection & Reset Rules
+* New players pick a Kin during registration (`POST /api/v1/auth/register`, optional `kin` field).
+* Existing accounts with `kin = NULL` receive a one-time free picker (`POST /api/v1/account/kin`); once chosen, changing returns `409 kin_already_chosen`.
+* `players.kin` represents player identity and is preserved across `POST /api/v1/account/reset` (while `avatar_tier` returns to `t1` with Era Score `0`).
+
 ### Next Iterations
-* **Iteration 11**: Generic multi-level structure upgrades (`POST /api/v1/structures/{id}/upgrade`) + `Workshop`, `Academy`, and `Harbor` structures with distinct Minish Cap sprites.
-* **Iteration 12**: P2P `ancient_ruin` Relic trading, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
-* **Iteration 13 — Evolving Kin Avatars & Subtle Perks**:
-  * Players choose one of **6 cozy fairy-tale Kin** on registration (plus a one-time free picker for existing accounts), staying inside the shared co-op faction for now while optionally supporting future rival/allied Multi-Faction splits:
-    1. **Woodland Elves** *(Emerald & Gold)*: `+10%` walk distance credit & `+1` Wood on tree chops.
-    2. **Hearth Dwarves** *(Terracotta & Brass)*: `+1` Stone on boulder/quarry & `-10%` Stone/Wood on own blueprints.
-    3. **Polder Halflings** *(Honey & Red Cap)*: `+10%` Food (nodes & Farms) & `+1` Coin on Granary/NPC trade.
-    4. **Riverkin (Otter/Foxfolk)** *(Aqua & Coral)*: Higher Fishing luck (better Golden Koi odds) & `+10%` Trail/Wandering Coins.
-    5. **Arcankin (Owl/Sages)** *(Indigo & Cyan)*: `+15%` Science (`civic_study` & first-hex) & `-5%` Tech Science cost.
-    6. **Vanguard Orcs** *(Crimson & Bronze)*: `+15%` Era & `+5 Coins` on Polder Storms, Frontier Expansions, and Outposts.
-  * **4 Visual Evolution Tiers** per Kin (`24` distinct warm Minish Cap sprites, used for both `player_self` inside the compass ring and `player_ally` markers): **Tier 1** (Era I–II, primitive/caveman), **Tier 2** (Era III–IV, medieval/renaissance), **Tier 3** (Era V–VI, industrial/modern), **Tier 4** (Era VII, future/horizon).
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

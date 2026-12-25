@@ -404,10 +404,18 @@ fun WorldMapScreen(
         state.displayLat,
         state.displayLon,
         state.headingDeg,
+        state.player?.avatarSpriteKey,
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>(SRC_SELF)
-            ?.setGeoJson(GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg))
+            ?.setGeoJson(
+                GeoJsonBuilder.buildSelfMarkerGeoJson(
+                    state.displayLat,
+                    state.displayLon,
+                    state.headingDeg,
+                    state.player?.avatarSpriteKey.orEmpty(),
+                ),
+            )
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "selfBeaconPulse")
@@ -905,6 +913,14 @@ fun WorldMapScreen(
                 onDismiss = viewModel::dismissClaimCelebration,
             )
         }
+
+        if (state.player != null && state.player.kin.isNullOrBlank()) {
+            OneTimeKinPickerDialog(
+                isBusy = state.isSyncing,
+                errorText = state.bannerMessage,
+                onConfirm = viewModel::chooseKin,
+            )
+        }
     }
 }
 
@@ -1024,6 +1040,13 @@ private fun HudCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        player?.avatarSpriteKey?.takeIf { it.isNotBlank() }?.let { spriteKey ->
+                            Image(
+                                painter = painterResource(KinCatalog.drawableRes(spriteKey)),
+                                contentDescription = player.kinName ?: "Kin avatar",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                         Text(
                             text = player?.username ?: "Settler",
                             style = MaterialTheme.typography.titleSmall,
@@ -1515,6 +1538,9 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_building", decodeSprite(context, R.drawable.struct_building))
     style.addImage("res_harvest_ready", decodeSprite(context, R.drawable.res_harvest_ready))
     style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))
+    for (key in KinCatalog.ALL_SPRITE_KEYS) {
+        style.addImage(key, decodeSprite(context, KinCatalog.drawableRes(key)))
+    }
 
     val now = System.currentTimeMillis()
     val occupiedH3 = state.occupiedH3()
@@ -1540,7 +1566,17 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TRAIL_POINTS, GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail)))
     style.addSource(GeoJsonSource(SRC_STORMS, GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
-    style.addSource(GeoJsonSource(SRC_SELF, GeoJsonBuilder.buildSelfMarkerGeoJson(state.displayLat, state.displayLon, state.headingDeg)))
+    style.addSource(
+        GeoJsonSource(
+            SRC_SELF,
+            GeoJsonBuilder.buildSelfMarkerGeoJson(
+                state.displayLat,
+                state.displayLon,
+                state.headingDeg,
+                state.player?.avatarSpriteKey.orEmpty(),
+            ),
+        ),
+    )
 
     // Invisible hex hit-test layer over authenticated server-masked Minish Cap raster tiles.
     style.addLayer(
@@ -2024,7 +2060,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     )
     style.addLayer(
         SymbolLayer("players-symbol", SRC_PLAYERS).withProperties(
-            iconImage("player_ally"),
+            iconImage(Expression.get("icon")),
             iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             iconSize(
                 Expression.interpolate(
@@ -2057,6 +2093,26 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             circleStrokeColor("#FFFFFF"),
             circleStrokeWidth(2.5f),
         ),
+    )
+    style.addLayer(
+        SymbolLayer("self-avatar-symbol", SRC_SELF)
+            .withFilter(Expression.neq(Expression.get("icon"), Expression.literal("")))
+            .withProperties(
+                iconImage(Expression.get("icon")),
+                iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                iconOffset(arrayOf(0f, -6f)),
+                iconSize(
+                    Expression.interpolate(
+                        Expression.exponential(1.5f),
+                        Expression.zoom(),
+                        Expression.stop(12.0, 0.20f),
+                        Expression.stop(15.0, 0.42f),
+                        Expression.stop(18.0, 0.78f),
+                    ),
+                ),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
+            ),
     )
     style.addLayer(
         SymbolLayer("self-heading-symbol", SRC_SELF).withProperties(

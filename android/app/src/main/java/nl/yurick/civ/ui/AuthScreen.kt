@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,18 +35,20 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AuthScreen(
     state: GameUiState,
-    onSubmit: (serverUrl: String, username: String, password: String, isRegister: Boolean) -> Unit,
+    onSubmit: (serverUrl: String, username: String, password: String, isRegister: Boolean, kin: String?) -> Unit,
 ) {
     var serverUrl by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegister by remember { mutableStateOf(false) }
+    var selectedKin by remember { mutableStateOf("halfling") }
 
     Scaffold { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -109,6 +113,18 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
+                    if (isRegister) {
+                        Text(
+                            text = "Choose Your Kin (evolves across Eras I–VII)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        KinPickerGrid(
+                            selectedKin = selectedKin,
+                            onSelect = { selectedKin = it },
+                        )
+                    }
+
                     if (!state.authError.isNullOrBlank()) {
                         Text(
                             text = state.authError,
@@ -118,7 +134,7 @@ fun AuthScreen(
                     }
 
                     Button(
-                        onClick = { onSubmit(serverUrl, username, password, isRegister) },
+                        onClick = { onSubmit(serverUrl, username, password, isRegister, if (isRegister) selectedKin else null) },
                         enabled = !state.isAuthBusy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

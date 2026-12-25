@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,11 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import nl.yurick.civ.BuildConfig
+import nl.yurick.civ.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +142,47 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 0. Kin & Era Evolution Tier Card
+            SectionCard("Kin & Avatar Evolution") {
+                val player = state.player
+                val spec = KinCatalog.specById(player?.kin)
+                if (player != null && spec != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(KinCatalog.drawableRes(player.avatarSpriteKey)),
+                            contentDescription = spec.name,
+                            modifier = Modifier.size(56.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = player.kinName ?: spec.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${KinCatalog.tierLabel(player.avatarTier)} • ${spec.paletteLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = spec.accent,
+                            )
+                            Text(
+                                text = player.kinPerkSummary ?: spec.perkSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No Kin selected yet. Return to the map to pick your starting Kin and unlock evolving avatars.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
             // 1. Background / Screen-Off Exploration & Map Controls
             SectionCard("Exploration & Screen-Off Mode") {
                 SettingSwitchRow(

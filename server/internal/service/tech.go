@@ -536,7 +536,8 @@ func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, now
 			}
 		}
 		eraMet := era >= spec.Era
-		affordable := player.Resources.Science >= spec.ScienceCost &&
+		scienceCost := ApplyKinTechScienceCost(spec.ScienceCost, player.Kin)
+		affordable := player.Resources.Science >= scienceCost &&
 			player.Coins >= spec.CoinCost &&
 			player.Resources.Food >= spec.FoodCost
 		canResearch := (!isUnlocked) && eraMet && prereqsMet && affordable
@@ -548,7 +549,7 @@ func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, now
 			Subtitle:         spec.Subtitle,
 			Description:      spec.Description,
 			SpriteKey:        spec.SpriteKey,
-			ScienceCost:      spec.ScienceCost,
+			ScienceCost:      scienceCost,
 			CoinCost:         spec.CoinCost,
 			FoodCost:         spec.FoodCost,
 			Prereqs:          prereqs,
@@ -677,11 +678,13 @@ func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string
 		}
 	}
 
-	if res.Science < spec.ScienceCost || res.Food < spec.FoodCost || coins < spec.CoinCost {
+	playerKin, _ := loadPlayerKin(ctx, tx, playerID)
+	scienceCost := ApplyKinTechScienceCost(spec.ScienceCost, playerKin)
+	if res.Science < scienceCost || res.Food < spec.FoodCost || coins < spec.CoinCost {
 		return ResearchTechResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough Science, Coins, or Food to research this technology")
 	}
 
-	res.Science -= spec.ScienceCost
+	res.Science -= scienceCost
 	res.Food -= spec.FoodCost
 	coins -= spec.CoinCost
 

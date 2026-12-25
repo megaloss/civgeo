@@ -26,7 +26,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ---
 
-## Complete Sprite Inventory (57 Sprites)
+## Complete Sprite Inventory (81 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -87,6 +87,12 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `hud_tech` | Tech Scroll & Astrolabe | HUD Micro-Icon | Map FAB & Tech Tree | `#F4E2B8`, `#3888E0`, `#FFD448` | Approved & Integrated |
 | `player_self` | Player Beacon & Compass | Player Marker | Top-most map overlay | `#1E88E5`, `#FFB300`, `#FFFFFF` | Approved & Integrated |
 | `player_ally` | Teammate Pawn | Player Marker | Map overlay | `#00B894`, `#4CE0B8`, `#FFE6A8` | Approved & Integrated |
+| `kin_elf_t1`–`kin_elf_t4` | Woodland Elf (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#2E9E52`, `#FFD448`, `#8CE266` | Approved & Integrated |
+| `kin_dwarf_t1`–`kin_dwarf_t4` | Hearth Dwarf (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#C85A38`, `#E0A838`, `#9EA7AD` | Approved & Integrated |
+| `kin_halfling_t1`–`kin_halfling_t4` | Polder Halfling (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#E8A838`, `#D84238`, `#FFF0C8` | Approved & Integrated |
+| `kin_riverkin_t1`–`kin_riverkin_t4` | Riverkin (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#2AA8C8`, `#F06A52`, `#9EE8E8` | Approved & Integrated |
+| `kin_arcankin_t1`–`kin_arcankin_t4` | Arcankin (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#4840A8`, `#4CE0FF`, `#FFD448` | Approved & Integrated |
+| `kin_orc_t1`–`kin_orc_t4` | Vanguard Orc (Tiers 1–4) | Kin Avatar (4 Era Tiers) | Self & Ally marker | `#C83838`, `#C48838`, `#6EA454` | Approved & Integrated |
 
 ---
 

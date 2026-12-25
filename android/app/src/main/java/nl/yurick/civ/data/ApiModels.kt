@@ -117,6 +117,11 @@ data class PlayerProfile(
     val coins: Int = 0,
     @SerialName("era_score") val eraScore: Int,
     @SerialName("era_progress") val eraProgress: EraProgressDto? = null,
+    val kin: String? = null,
+    @SerialName("kin_name") val kinName: String? = null,
+    @SerialName("kin_perk_summary") val kinPerkSummary: String? = null,
+    @SerialName("avatar_tier") val avatarTier: Int = 1,
+    @SerialName("avatar_sprite_key") val avatarSpriteKey: String? = null,
     @SerialName("walked_meters") val walkedMeters: Double = 0.0,
     @SerialName("streak_days") val streakDays: Int = 0,
     @SerialName("streak_bonus_pct") val streakBonusPct: Int = 0,
@@ -381,6 +386,9 @@ data class NearbyPlayerDto(
     @SerialName("h3_index") val h3Index: String,
     val center: LatLngDto,
     @SerialName("updated_at") val updatedAt: String,
+    val kin: String? = null,
+    @SerialName("avatar_tier") val avatarTier: Int = 1,
+    @SerialName("avatar_sprite_key") val avatarSpriteKey: String? = null,
 )
 
 @Serializable
@@ -395,6 +403,12 @@ data class RegionEventDto(
 data class AuthRequest(
     val username: String,
     val password: String,
+    val kin: String? = null,
+)
+
+@Serializable
+data class ChooseKinRequest(
+    val kin: String,
 )
 
 @Serializable

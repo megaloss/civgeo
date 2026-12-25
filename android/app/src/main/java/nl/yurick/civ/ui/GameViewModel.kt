@@ -190,7 +190,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun authenticate(serverUrl: String, username: String, password: String, isRegister: Boolean) {
+    fun authenticate(serverUrl: String, username: String, password: String, isRegister: Boolean, kin: String? = null) {
         val cleanUrl = serverUrl.trim().trimEnd('/')
         if (cleanUrl.isBlank() || username.isBlank() || password.isBlank()) {
             _state.update { it.copy(authError = "Server URL, username, and password are required") }
@@ -209,7 +209,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val res = if (isRegister) {
-                    api.register(cleanUrl, username.trim(), password)
+                    api.register(cleanUrl, username.trim(), password, kin)
                 } else {
                     api.login(cleanUrl, username.trim(), password)
                 }
@@ -834,6 +834,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 settings = it.settings,
                 settingsFeedback = "Server URL changed. Sign in again.",
             )
+        }
+    }
+
+    fun chooseKin(kin: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val profile = api.chooseKin(url, token, kin)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val label = profile.kinName?.takeIf { it.isNotBlank() } ?: (KinCatalog.specById(kin)?.name ?: kin)
+                _state.update {
+                    it.copy(
+                        player = profile,
+                        isSyncing = false,
+                        bannerMessage = "Kin chosen: $label!",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update {
+                    it.copy(
+                        isSyncing = false,
+                        bannerMessage = formatError(err),
+                    )
+                }
+            }
         }
     }
 

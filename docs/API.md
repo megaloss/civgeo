@@ -70,12 +70,21 @@ Authenticated clients fetch fog-masked Minish Cap tiles and active-cell place la
 Registers a new player in the default `'settlers'` co-op faction and returns a 7-day HS256 JWT bound to the player's server-side auth epoch.
 * **Request**:
   ```json
-  {"username": "alice", "password": "password123"}
+  {"username": "alice", "password": "password123", "kin": "halfling"}
   ```
   * `username`: 3–32 chars (`[a-zA-Z0-9_-]`)
   * `password`: minimum 6 chars
+  * `kin` *(optional)*: one of `elf`, `dwarf`, `halfling`, `riverkin`, `arcankin`, `orc`
 * **201 Created**: `{"token": "...", "player": PlayerProfile}`
-* **Errors**: `400 invalid_username | invalid_password`, `409 username_taken`
+* **Errors**: `400 invalid_username | invalid_password | invalid_kin`, `409 username_taken`
+
+---
+
+### `POST /api/v1/account/kin` *(Auth)*
+Assigns a player's Kin once for existing accounts where `kin` is unset (`NULL`). `players.kin` is identity and survives `POST /api/v1/account/reset`.
+* **Request**: `{"kin": "elf"}` (one of `elf`, `dwarf`, `halfling`, `riverkin`, `arcankin`, `orc`)
+* **200 OK**: `PlayerProfile` (including `kin`, `kin_name`, `kin_perk_summary`, `avatar_tier`, and `avatar_sprite_key`)
+* **Errors**: `400 invalid_json | invalid_kin`, `404 player_not_found`, `409 kin_already_chosen`
 
 ---
 

@@ -35,12 +35,25 @@ type AuthResult struct {
 
 // Register creates a new player in the default co-op faction and returns a JWT.
 func (s *AuthService) Register(ctx context.Context, username, password string) (AuthResult, error) {
+	return s.RegisterWithKin(ctx, username, password, "")
+}
+
+// RegisterWithKin creates a new player with an optional starting Kin selection.
+func (s *AuthService) RegisterWithKin(ctx context.Context, username, password, kin string) (AuthResult, error) {
 	username = strings.TrimSpace(username)
 	if !usernamePattern.MatchString(username) {
 		return AuthResult{}, newAppError(http.StatusBadRequest, "invalid_username", "username must be 3-32 characters (letters, digits, _, -)")
 	}
 	if len(password) < 6 {
 		return AuthResult{}, newAppError(http.StatusBadRequest, "invalid_password", "password must be at least 6 characters")
+	}
+	var kinPtr *string
+	normKin := strings.TrimSpace(strings.ToLower(kin))
+	if normKin != "" {
+		if !IsValidKin(normKin) {
+			return AuthResult{}, newAppError(http.StatusBadRequest, "invalid_kin", "kin must be one of: elf, dwarf, halfling, riverkin, arcankin, orc")
+		}
+		kinPtr = &normKin
 	}
 
 	hash, err := auth.HashPassword(password)
@@ -63,10 +76,10 @@ func (s *AuthService) Register(ctx context.Context, username, password string) (
 	var playerID string
 	var authEpoch int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO players (username, password_hash, faction_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO players (username, password_hash, faction_id, kin)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id::text, auth_epoch
-	`, username, hash, factionID).Scan(&playerID, &authEpoch)
+	`, username, hash, factionID, kinPtr).Scan(&playerID, &authEpoch)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return AuthResult{}, newAppError(http.StatusConflict, "username_taken", "username is already registered")

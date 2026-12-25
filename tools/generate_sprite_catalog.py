@@ -93,6 +93,37 @@ SPECS: list[SpriteSpec] = [
     # 6. Players & Beacons
     SpriteSpec("player_self", "Player Beacon & Compass", "6. Players & Compass Beacons", "PLAYER", ("#1E88E5", "#FFB300", "#FFFFFF"), True, "draw_player_self"),
     SpriteSpec("player_ally", "Teammate Pawn", "6. Players & Compass Beacons", "PLAYER", ("#00B894", "#4CE0B8", "#FFE6A8"), True, "draw_player_ally"),
+
+    # 6b. Evolving Kin Avatars (6 Kin x 4 Era Tiers = 24 sprites)
+    SpriteSpec("kin_elf_t1", "Woodland Elf T1 (Leaf Scout)", "6. Players & Compass Beacons", "PLAYER", ("#2E9E52", "#FFD448", "#8CE266"), True, "draw_kin_elf_t1"),
+    SpriteSpec("kin_elf_t2", "Woodland Elf T2 (Ranger)", "6. Players & Compass Beacons", "PLAYER", ("#248646", "#FFD448", "#62C47A"), True, "draw_kin_elf_t2"),
+    SpriteSpec("kin_elf_t3", "Woodland Elf T3 (Botanist)", "6. Players & Compass Beacons", "PLAYER", ("#1E7454", "#F2BE42", "#90E8A8"), True, "draw_kin_elf_t3"),
+    SpriteSpec("kin_elf_t4", "Woodland Elf T4 (Solar Sage)", "6. Players & Compass Beacons", "PLAYER", ("#28C87A", "#FFE468", "#D4FFF0"), True, "draw_kin_elf_t4"),
+
+    SpriteSpec("kin_dwarf_t1", "Hearth Dwarf T1 (Flint Miner)", "6. Players & Compass Beacons", "PLAYER", ("#C85A38", "#E0A838", "#8E5E3A"), True, "draw_kin_dwarf_t1"),
+    SpriteSpec("kin_dwarf_t2", "Hearth Dwarf T2 (Forge Smith)", "6. Players & Compass Beacons", "PLAYER", ("#B84A2E", "#E8B040", "#9EA7AD"), True, "draw_kin_dwarf_t2"),
+    SpriteSpec("kin_dwarf_t3", "Hearth Dwarf T3 (Engineer)", "6. Players & Compass Beacons", "PLAYER", ("#9E462C", "#F0BE4A", "#5CE4FF"), True, "draw_kin_dwarf_t3"),
+    SpriteSpec("kin_dwarf_t4", "Hearth Dwarf T4 (Exo-Smith)", "6. Players & Compass Beacons", "PLAYER", ("#D85A34", "#FFD448", "#78ECFF"), True, "draw_kin_dwarf_t4"),
+
+    SpriteSpec("kin_halfling_t1", "Polder Halfling T1 (Forager)", "6. Players & Compass Beacons", "PLAYER", ("#E8A838", "#D84238", "#78B84A"), True, "draw_kin_halfling_t1"),
+    SpriteSpec("kin_halfling_t2", "Polder Halfling T2 (Miller)", "6. Players & Compass Beacons", "PLAYER", ("#F0B848", "#D84238", "#FFF0C8"), True, "draw_kin_halfling_t2"),
+    SpriteSpec("kin_halfling_t3", "Polder Halfling T3 (Merchant)", "6. Players & Compass Beacons", "PLAYER", ("#D89A34", "#C83834", "#4A3A2C"), True, "draw_kin_halfling_t3"),
+    SpriteSpec("kin_halfling_t4", "Polder Halfling T4 (Sky Keeper)", "6. Players & Compass Beacons", "PLAYER", ("#FFD048", "#E84840", "#FFF8D8"), True, "draw_kin_halfling_t4"),
+
+    SpriteSpec("kin_riverkin_t1", "Riverkin T1 (Reed Fisher)", "6. Players & Compass Beacons", "PLAYER", ("#2AA8C8", "#F06A52", "#9EE8E8"), True, "draw_kin_riverkin_t1"),
+    SpriteSpec("kin_riverkin_t2", "Riverkin T2 (Canal Sailor)", "6. Players & Compass Beacons", "PLAYER", ("#228AB2", "#F06A52", "#FFD878"), True, "draw_kin_riverkin_t2"),
+    SpriteSpec("kin_riverkin_t3", "Riverkin T3 (Harbor Captain)", "6. Players & Compass Beacons", "PLAYER", ("#1C6E98", "#F47E5E", "#F8F2DC"), True, "draw_kin_riverkin_t3"),
+    SpriteSpec("kin_riverkin_t4", "Riverkin T4 (Hydro Navigator)", "6. Players & Compass Beacons", "PLAYER", ("#30D4F0", "#FF8664", "#D8FCFF"), True, "draw_kin_riverkin_t4"),
+
+    SpriteSpec("kin_arcankin_t1", "Arcankin T1 (Rune Shaman)", "6. Players & Compass Beacons", "PLAYER", ("#4840A8", "#4CE0FF", "#E8D8B8"), True, "draw_kin_arcankin_t1"),
+    SpriteSpec("kin_arcankin_t2", "Arcankin T2 (Star Wizard)", "6. Players & Compass Beacons", "PLAYER", ("#3C369A", "#5CE4FF", "#FFD448"), True, "draw_kin_arcankin_t2"),
+    SpriteSpec("kin_arcankin_t3", "Arcankin T3 (Astronomer)", "6. Players & Compass Beacons", "PLAYER", ("#343084", "#68E8FF", "#E8B848"), True, "draw_kin_arcankin_t3"),
+    SpriteSpec("kin_arcankin_t4", "Arcankin T4 (Astral Sage)", "6. Players & Compass Beacons", "PLAYER", ("#5444D0", "#82F4FF", "#FFF6C8"), True, "draw_kin_arcankin_t4"),
+
+    SpriteSpec("kin_orc_t1", "Vanguard Orc T1 (Pioneer)", "6. Players & Compass Beacons", "PLAYER", ("#C83838", "#C48838", "#6EA454"), True, "draw_kin_orc_t1"),
+    SpriteSpec("kin_orc_t2", "Vanguard Orc T2 (Vanguard)", "6. Players & Compass Beacons", "PLAYER", ("#B82E2E", "#D89A38", "#D2C4B0"), True, "draw_kin_orc_t2"),
+    SpriteSpec("kin_orc_t3", "Vanguard Orc T3 (Rail Marshal)", "6. Players & Compass Beacons", "PLAYER", ("#9E2A32", "#E2AE48", "#464042"), True, "draw_kin_orc_t3"),
+    SpriteSpec("kin_orc_t4", "Vanguard Orc T4 (Horizon Guard)", "6. Players & Compass Beacons", "PLAYER", ("#E03E42", "#FFD448", "#88ECFF"), True, "draw_kin_orc_t4"),
 ]
 
 
@@ -2143,6 +2174,354 @@ def draw_player_ally() -> Image.Image:
         d.line(cap + [cap[0]], fill=OUTLINE, width=9)
 
     return _compose((124, 376, 388, 438), paint)
+
+
+def _draw_eyes_and_smile(d: ImageDraw.ImageDraw, cx: int, cy: int, eye_col=(46, 30, 20, 255), cheek_col=(244, 138, 128, 160), wide: bool = False) -> None:
+    dx = 34 if wide else 28
+    r = 10 if wide else 9
+    for sx in (-dx, dx):
+        d.ellipse([cx + sx - r, cy - r, cx + sx + r, cy + r], fill=eye_col)
+        d.ellipse([cx + sx - r + 2, cy - r + 1, cx + sx - r + 7, cy - r + 6], fill=(255, 255, 255, 255))
+    d.ellipse([cx - dx - 18, cy + 12, cx - dx + 4, cy + 28], fill=cheek_col)
+    d.ellipse([cx + dx - 4, cy + 12, cx + dx + 18, cy + 28], fill=cheek_col)
+    d.arc([cx - 16, cy + 6, cx + 16, cy + 28], start=15, end=165, fill=OUTLINE, width=5)
+
+
+def _draw_kin_avatar(kin: str, tier: int) -> Image.Image:
+    def paint(fg, d):
+        cx = 256
+        # Soft back aura for Tier 4 future/horizon evolution
+        if tier == 4:
+            aura_map = {
+                "elf": (110, 255, 168, 120),
+                "dwarf": (255, 212, 92, 130),
+                "halfling": (255, 232, 120, 135),
+                "riverkin": (92, 236, 255, 130),
+                "arcankin": (132, 218, 255, 145),
+                "orc": (255, 108, 96, 130),
+            }
+            acol = aura_map[kin]
+            d.ellipse([106, 98, 406, 398], fill=acol)
+            d.arc([94, 86, 418, 410], start=20, end=160, fill=(255, 248, 210, 230), width=8)
+            d.arc([94, 86, 418, 410], start=200, end=340, fill=(255, 248, 210, 230), width=8)
+
+        # Tier-specific tunic/body palettes per Kin
+        palettes = {
+            "elf": [
+                ((76, 148, 66, 255), (156, 108, 56, 255), (236, 204, 120, 255)),
+                ((42, 152, 78, 255), (118, 76, 40, 255), (255, 212, 72, 255)),
+                ((30, 118, 86, 255), (236, 224, 188, 255), (242, 190, 66, 255)),
+                ((38, 198, 122, 255), (255, 246, 204, 255), (255, 224, 88, 255)),
+            ],
+            "dwarf": [
+                ((158, 98, 60, 255), (124, 82, 52, 255), (196, 154, 72, 255)),
+                ((196, 86, 52, 255), (132, 140, 148, 255), (232, 176, 64, 255)),
+                ((158, 68, 44, 255), (104, 92, 84, 255), (242, 196, 78, 255)),
+                ((214, 92, 52, 255), (218, 224, 230, 255), (108, 232, 255, 255)),
+            ],
+            "halfling": [
+                ((174, 128, 68, 255), (122, 184, 74, 255), (216, 72, 62, 255)),
+                ((236, 174, 68, 255), (255, 240, 204, 255), (216, 66, 56, 255)),
+                ((196, 134, 48, 255), (86, 58, 42, 255), (204, 58, 52, 255)),
+                ((255, 206, 72, 255), (255, 248, 218, 255), (236, 76, 68, 255)),
+            ],
+            "riverkin": [
+                ((58, 168, 190, 255), (208, 174, 118, 255), (240, 108, 84, 255)),
+                ((36, 138, 178, 255), (246, 238, 214, 255), (242, 106, 82, 255)),
+                ((28, 106, 152, 255), (248, 242, 220, 255), (255, 212, 78, 255)),
+                ((44, 204, 234, 255), (230, 252, 255, 255), (255, 132, 98, 255)),
+            ],
+            "arcankin": [
+                ((98, 88, 164, 255), (226, 208, 170, 255), (86, 224, 255, 255)),
+                ((60, 54, 154, 255), (108, 92, 198, 255), (255, 214, 74, 255)),
+                ((48, 44, 132, 255), (236, 224, 192, 255), (96, 232, 255, 255)),
+                ((86, 68, 210, 255), (150, 244, 255, 255), (255, 244, 186, 255)),
+            ],
+            "orc": [
+                ((148, 92, 58, 255), (176, 56, 52, 255), (196, 148, 68, 255)),
+                ((186, 48, 48, 255), (212, 198, 176, 255), (220, 158, 56, 255)),
+                ((158, 42, 50, 255), (72, 64, 68, 255), (232, 178, 74, 255)),
+                ((224, 62, 66, 255), (255, 214, 72, 255), (124, 236, 255, 255)),
+            ],
+        }
+        primary, secondary, accent = palettes[kin][tier - 1]
+
+        # Back cloak / cape for higher tiers
+        if tier >= 2:
+            cloak_pts = [(134, 408), (378, 408), (344, 248), (168, 248)]
+            d.polygon(cloak_pts, fill=accent if kin == "halfling" and tier == 2 else secondary)
+            d.line(cloak_pts + [cloak_pts[0]], fill=OUTLINE, width=9)
+
+        # Body silhouette (stout for dwarf/halfling/orc, nimble for elf/riverkin/arcankin)
+        bw = 112 if kin in ("dwarf", "orc") else (104 if kin == "halfling" else 92)
+        body_top = 266 if kin in ("dwarf", "halfling") else 258
+        body_bot = 408
+        body_pts = [(cx - bw, body_bot), (cx + bw, body_bot), (cx + int(bw * 0.72), body_top), (cx - int(bw * 0.72), body_top)]
+        d.polygon(body_pts, fill=primary)
+        d.line(body_pts + [body_pts[0]], fill=OUTLINE, width=10)
+
+        # Top-left cel highlight on chest
+        d.polygon([(cx - int(bw * 0.62), body_top + 14), (cx - 10, body_top + 14), (cx - 26, body_bot - 22), (cx - int(bw * 0.80), body_bot - 22)], fill=(255, 255, 240, 58))
+
+        # Belt / sash / chest emblem
+        belt_y = 352
+        d.rectangle([cx - int(bw * 0.86), belt_y, cx + int(bw * 0.86), belt_y + 22], fill=secondary, outline=OUTLINE, width=6)
+        d.rounded_rectangle([cx - 20, belt_y - 4, cx + 20, belt_y + 26], radius=6, fill=accent, outline=OUTLINE, width=5)
+
+        # Boots
+        for sx in (-46, 46):
+            boot_col = (128, 78, 40, 255) if tier <= 2 else (62, 54, 52, 255)
+            d.rounded_rectangle([cx + sx - 28, 392, cx + sx + 28, 424], radius=12, fill=boot_col, outline=OUTLINE, width=7)
+
+        # Skin / head base colors per Kin
+        skin_map = {
+            "elf": (255, 228, 188, 255),
+            "dwarf": (244, 198, 158, 255),
+            "halfling": (255, 222, 178, 255),
+            "riverkin": (184, 134, 92, 255),
+            "arcankin": (242, 232, 210, 255),
+            "orc": (122, 174, 88, 255),
+        }
+        skin = skin_map[kin]
+        hy = 198 if kin in ("dwarf", "halfling") else 192
+        hrx = 84 if kin in ("dwarf", "orc", "halfling") else 78
+        hry = 76 if kin == "halfling" else 74
+
+        # Kin-specific ears/wings behind head
+        if kin == "elf":
+            for side in (-1, 1):
+                ear = [(cx + side * (hrx - 10), hy - 8), (cx + side * (hrx + 56), hy - 36), (cx + side * (hrx - 4), hy + 20)]
+                d.polygon(ear, fill=skin)
+                d.line(ear + [ear[0]], fill=OUTLINE, width=8)
+        elif kin == "riverkin":
+            for side in (-1, 1):
+                d.ellipse([cx + side * 66 - 26, hy - 74, cx + side * 66 + 26, hy - 22], fill=(158, 110, 74, 255), outline=OUTLINE, width=8)
+                d.ellipse([cx + side * 66 - 12, hy - 60, cx + side * 66 + 12, hy - 36], fill=(244, 168, 154, 255))
+        elif kin == "arcankin":
+            for side in (-1, 1):
+                tuft = [(cx + side * 42, hy - 54), (cx + side * 88, hy - 98), (cx + side * 74, hy - 34)]
+                d.polygon(tuft, fill=(104, 86, 178, 255))
+                d.line(tuft + [tuft[0]], fill=OUTLINE, width=8)
+        elif kin == "orc":
+            for side in (-1, 1):
+                ear = [(cx + side * (hrx - 8), hy - 4), (cx + side * (hrx + 34), hy - 24), (cx + side * (hrx - 2), hy + 18)]
+                d.polygon(ear, fill=skin)
+                d.line(ear + [ear[0]], fill=OUTLINE, width=8)
+
+        # Head oval
+        d.ellipse([cx - hrx, hy - hry, cx + hrx, hy + hry], fill=skin, outline=OUTLINE, width=9)
+        # Riverkin cream muzzle patch
+        if kin == "riverkin":
+            d.ellipse([cx - 46, hy + 2, cx + 46, hy + 56], fill=(248, 232, 206, 255))
+            d.polygon([(cx - 10, hy + 12), (cx + 10, hy + 12), (cx, hy + 24)], fill=(68, 46, 38, 255))
+            for side in (-1, 1):
+                d.line([(cx + side * 28, hy + 20), (cx + side * 72, hy + 14)], fill=OUTLINE, width=4)
+                d.line([(cx + side * 28, hy + 30), (cx + side * 70, hy + 36)], fill=OUTLINE, width=4)
+
+        # Face features
+        if kin == "arcankin":
+            # Cozy owl feathered brow mask
+            d.ellipse([cx - 60, hy - 28, cx + 4, hy + 22], fill=(255, 250, 236, 255), outline=OUTLINE, width=5)
+            d.ellipse([cx - 4, hy - 28, cx + 60, hy + 22], fill=(255, 250, 236, 255), outline=OUTLINE, width=5)
+            d.ellipse([cx - 40, hy - 14, cx - 18, hy + 10], fill=(76, 218, 255, 255), outline=OUTLINE, width=4)
+            d.ellipse([cx + 18, hy - 14, cx + 40, hy + 10], fill=(76, 218, 255, 255), outline=OUTLINE, width=4)
+            d.polygon([(cx - 10, hy + 8), (cx + 10, hy + 8), (cx, hy + 28)], fill=(238, 174, 52, 255), outline=OUTLINE, width=4)
+        elif kin == "riverkin":
+            _draw_eyes_and_smile(d, cx, hy - 6, eye_col=(36, 26, 20, 255))
+        else:
+            _draw_eyes_and_smile(d, cx, hy - 4, wide=(kin == "orc"))
+
+        # Dwarf braided beard
+        if kin == "dwarf":
+            beard_col = (196, 108, 48, 255) if tier <= 2 else (218, 156, 78, 255)
+            beard = [(cx - 70, hy + 12), (cx + 70, hy + 12), (cx + 58, hy + 92), (cx + 22, hy + 114), (cx - 22, hy + 114), (cx - 58, hy + 92)]
+            d.polygon(beard, fill=beard_col)
+            d.line(beard + [beard[0]], fill=OUTLINE, width=8)
+            d.rounded_rectangle([cx - 22, hy + 84, cx + 22, hy + 106], radius=8, fill=accent, outline=OUTLINE, width=5)
+
+        # Orc cute tusks
+        if kin == "orc":
+            for side in (-1, 1):
+                tusk = [(cx + side * 26, hy + 26), (cx + side * 42, hy + 22), (cx + side * 34, hy + 4)]
+                d.polygon(tusk, fill=(255, 252, 240, 255))
+                d.line(tusk + [tusk[0]], fill=OUTLINE, width=5)
+
+        # Headgear evolving from Tier 1 -> Tier 4
+        if kin == "elf":
+            if tier == 1:
+                # Leaf circlet
+                d.polygon([(cx - 82, hy - 34), (cx, hy - 74), (cx + 82, hy - 34), (cx + 54, hy - 58), (cx - 54, hy - 58)], fill=(66, 186, 78, 255), outline=OUTLINE, width=7)
+                d.polygon([(cx - 12, hy - 58), (cx + 28, hy - 118), (cx + 12, hy - 48)], fill=(122, 224, 92, 255), outline=OUTLINE, width=6)
+            elif tier == 2:
+                # Minish ranger pointed cap
+                cap = [(cx - 90, hy - 30), (cx + 82, hy - 44), (cx + 112, hy - 112), (cx - 18, hy - 118)]
+                d.polygon(cap, fill=primary)
+                d.line(cap + [cap[0]], fill=OUTLINE, width=9)
+                d.ellipse([cx - 8, hy - 84, cx + 22, hy - 54], fill=accent, outline=OUTLINE, width=5)
+            elif tier == 3:
+                # Botanist beret + brass lens
+                d.ellipse([cx - 94, hy - 102, cx + 88, hy - 26], fill=primary, outline=OUTLINE, width=9)
+                d.ellipse([cx + 12, hy - 26, cx + 52, hy + 14], fill=(168, 242, 255, 190), outline=accent, width=6)
+            else:
+                # Solar crystal crown
+                crown = [(cx - 72, hy - 48), (cx - 46, hy - 118), (cx - 14, hy - 74), (cx, hy - 134), (cx + 14, hy - 74), (cx + 46, hy - 118), (cx + 72, hy - 48)]
+                d.polygon(crown, fill=accent)
+                d.line(crown + [crown[0]], fill=OUTLINE, width=8)
+        elif kin == "dwarf":
+            if tier == 1:
+                # Leather miner cap + ember stone
+                d.pieslice([cx - 84, hy - 104, cx + 84, hy + 34], start=180, end=360, fill=secondary, outline=OUTLINE, width=9)
+                d.ellipse([cx - 18, hy - 82, cx + 18, hy - 46], fill=(255, 178, 56, 255), outline=OUTLINE, width=5)
+            elif tier == 2:
+                # Forged steel horned helm
+                d.pieslice([cx - 88, hy - 106, cx + 88, hy + 30], start=180, end=360, fill=secondary, outline=OUTLINE, width=9)
+                for side in (-1, 1):
+                    horn = [(cx + side * 72, hy - 44), (cx + side * 124, hy - 96), (cx + side * 66, hy - 74)]
+                    d.polygon(horn, fill=(246, 236, 210, 255))
+                    d.line(horn + [horn[0]], fill=OUTLINE, width=7)
+            elif tier == 3:
+                # Brass goggles + steam dome
+                d.pieslice([cx - 88, hy - 108, cx + 88, hy + 28], start=180, end=360, fill=primary, outline=OUTLINE, width=9)
+                for sx in (-30, 30):
+                    d.ellipse([cx + sx - 24, hy - 76, cx + sx + 24, hy - 28], fill=accent, outline=OUTLINE, width=6)
+                    d.ellipse([cx + sx - 12, hy - 64, cx + sx + 12, hy - 40], fill=(210, 250, 255, 255))
+            else:
+                # Horizon exo-visor helm
+                d.rounded_rectangle([cx - 88, hy - 108, cx + 88, hy - 26], radius=34, fill=secondary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 64, hy - 74, cx + 64, hy - 34], radius=16, fill=accent, outline=OUTLINE, width=6)
+        elif kin == "halfling":
+            if tier == 1:
+                # Cozy red mushroom/berry cap
+                d.pieslice([cx - 98, hy - 114, cx + 98, hy + 26], start=180, end=360, fill=accent, outline=OUTLINE, width=9)
+                for dx, dy in ((-40, -68), (12, -88), (52, -58)):
+                    d.ellipse([cx + dx - 12, hy + dy - 12, cx + dx + 12, hy + dy + 12], fill=(255, 248, 224, 255))
+            elif tier == 2:
+                # Red miller cap with brim
+                d.pieslice([cx - 96, hy - 110, cx + 96, hy + 28], start=180, end=360, fill=accent, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 106, hy - 38, cx + 106, hy - 16], radius=12, fill=secondary, outline=OUTLINE, width=7)
+            elif tier == 3:
+                # Merchant bowler hat
+                d.pieslice([cx - 78, hy - 118, cx + 78, hy + 20], start=180, end=360, fill=secondary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 108, hy - 42, cx + 108, hy - 18], radius=12, fill=secondary, outline=OUTLINE, width=7)
+                d.rectangle([cx - 70, hy - 54, cx + 70, hy - 38], fill=accent, outline=OUTLINE, width=5)
+            else:
+                # Golden sky-polder crown-hat
+                d.pieslice([cx - 98, hy - 118, cx + 98, hy + 24], start=180, end=360, fill=accent, outline=OUTLINE, width=9)
+                d.ellipse([cx - 22, hy - 104, cx + 22, hy - 60], fill=(255, 248, 178, 255), outline=OUTLINE, width=6)
+        elif kin == "riverkin":
+            if tier == 1:
+                # Reed headband + coral feather
+                d.rounded_rectangle([cx - 76, hy - 52, cx + 76, hy - 30], radius=10, fill=secondary, outline=OUTLINE, width=6)
+                d.polygon([(cx + 30, hy - 50), (cx + 96, hy - 114), (cx + 58, hy - 42)], fill=accent, outline=OUTLINE, width=6)
+            elif tier == 2:
+                # Coral & aqua tricorn sailor hat
+                hat = [(cx - 106, hy - 34), (cx, hy - 106), (cx + 106, hy - 34), (cx + 58, hy - 18), (cx - 58, hy - 18)]
+                d.polygon(hat, fill=primary)
+                d.line(hat + [hat[0]], fill=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 32, hy - 62, cx + 32, hy - 42], radius=8, fill=accent, outline=OUTLINE, width=5)
+            elif tier == 3:
+                # White harbor captain cap
+                d.rounded_rectangle([cx - 88, hy - 96, cx + 88, hy - 34], radius=22, fill=secondary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 82, hy - 44, cx + 82, hy - 22], radius=10, fill=primary, outline=OUTLINE, width=7)
+                d.ellipse([cx - 16, hy - 80, cx + 16, hy - 48], fill=accent, outline=OUTLINE, width=5)
+            else:
+                # Glowing hydro-halo visor
+                d.arc([cx - 94, hy - 118, cx + 94, hy - 14], start=180, end=360, fill=primary, width=14)
+                d.ellipse([cx - 20, hy - 122, cx + 20, hy - 82], fill=accent, outline=OUTLINE, width=6)
+        elif kin == "arcankin":
+            if tier == 1:
+                # Feather-rune circlet
+                d.rounded_rectangle([cx - 78, hy - 54, cx + 78, hy - 32], radius=10, fill=accent, outline=OUTLINE, width=6)
+                d.ellipse([cx - 16, hy - 66, cx + 16, hy - 34], fill=(255, 224, 96, 255), outline=OUTLINE, width=5)
+            elif tier == 2:
+                # Starry pointed wizard hat
+                brim = [cx - 114, hy - 56, cx + 114, hy - 12]
+                d.ellipse(brim, fill=primary, outline=OUTLINE, width=9)
+                cone = [(cx - 78, hy - 38), (cx + 78, hy - 38), (cx + 22, hy - 148)]
+                d.polygon(cone, fill=primary)
+                d.line(cone + [cone[0]], fill=OUTLINE, width=9)
+                _draw_sparkle(d, cx + 4, hy - 88, 22, accent)
+            elif tier == 3:
+                # Astronomer brass astrolabe hat
+                d.ellipse([cx - 108, hy - 58, cx + 108, hy - 14], fill=primary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 64, hy - 118, cx + 64, hy - 38], radius=18, fill=primary, outline=OUTLINE, width=9)
+                d.ellipse([cx - 24, hy - 106, cx + 24, hy - 58], fill=accent, outline=OUTLINE, width=6)
+            else:
+                # Astral holo-ring crown
+                d.ellipse([cx - 98, hy - 134, cx + 98, hy - 78], outline=secondary, width=10)
+                _draw_sparkle(d, cx, hy - 106, 28, accent)
+        elif kin == "orc":
+            if tier == 1:
+                # Bone & hide pioneer band
+                d.rounded_rectangle([cx - 86, hy - 58, cx + 86, hy - 32], radius=10, fill=primary, outline=OUTLINE, width=7)
+                d.ellipse([cx - 20, hy - 66, cx + 20, hy - 28], fill=(244, 232, 206, 255), outline=OUTLINE, width=5)
+            elif tier == 2:
+                # Crimson crested bronze helm
+                d.pieslice([cx - 88, hy - 108, cx + 88, hy + 28], start=180, end=360, fill=accent, outline=OUTLINE, width=9)
+                d.polygon([(cx - 14, hy - 104), (cx + 14, hy - 148), (cx + 28, hy - 96)], fill=primary, outline=OUTLINE, width=7)
+            elif tier == 3:
+                # Rail marshal peaked cap
+                d.rounded_rectangle([cx - 92, hy - 104, cx + 92, hy - 34], radius=20, fill=secondary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 82, hy - 44, cx + 82, hy - 22], radius=8, fill=primary, outline=OUTLINE, width=7)
+                d.ellipse([cx - 16, hy - 82, cx + 16, hy - 50], fill=accent, outline=OUTLINE, width=5)
+            else:
+                # Horizon guardian halo helm
+                d.pieslice([cx - 90, hy - 110, cx + 90, hy + 24], start=180, end=360, fill=primary, outline=OUTLINE, width=9)
+                d.rounded_rectangle([cx - 60, hy - 74, cx + 60, hy - 38], radius=16, fill=accent, outline=OUTLINE, width=6)
+
+        # Signature right-hand prop per Kin
+        px, py = cx + 114, 304
+        if kin == "elf":
+            # Wooden bow / solar leaf staff
+            d.arc([px - 42, py - 96, px + 36, py + 76], start=-70, end=70, fill=(138, 86, 40, 255) if tier < 4 else accent, width=12)
+            d.line([(px + 4, py - 88), (px + 4, py + 68)], fill=(255, 248, 224, 255), width=5)
+        elif kin == "dwarf":
+            # Forged hammer
+            d.line([(px - 10, py + 86), (px + 18, py - 46)], fill=(128, 78, 42, 255), width=12)
+            d.rounded_rectangle([px - 22, py - 82, px + 56, py - 24], radius=10, fill=(158, 166, 174, 255) if tier < 4 else accent, outline=OUTLINE, width=7)
+        elif kin == "halfling":
+            # Golden wheat bundle / sky-lantern
+            if tier == 4:
+                d.ellipse([px - 22, py - 58, px + 36, py], fill=(255, 232, 92, 255), outline=OUTLINE, width=7)
+            else:
+                d.line([(px - 8, py + 66), (px + 22, py - 54)], fill=(216, 164, 44, 255), width=10)
+                d.ellipse([px + 2, py - 74, px + 38, py - 18], fill=(252, 212, 72, 255), outline=OUTLINE, width=6)
+        elif kin == "riverkin":
+            # Fishing rod / hydro orb
+            if tier == 4:
+                d.ellipse([px - 22, py - 54, px + 34, py + 2], fill=(92, 236, 255, 255), outline=OUTLINE, width=7)
+            else:
+                d.line([(px - 22, py + 76), (px + 38, py - 78)], fill=(142, 92, 46, 255), width=9)
+                d.line([(px + 38, py - 78), (px + 38, py - 6)], fill=(238, 248, 255, 255), width=4)
+                d.ellipse([px + 28, py - 8, px + 48, py + 12], fill=accent, outline=OUTLINE, width=4)
+        elif kin == "arcankin":
+            # Glowing rune staff
+            d.line([(px - 10, py + 84), (px + 18, py - 56)], fill=(122, 82, 48, 255), width=10)
+            d.ellipse([px - 12, py - 98, cx + 162, py - 42], fill=accent, outline=OUTLINE, width=7)
+            _draw_sparkle(d, px + 18, py - 70, 16, (255, 252, 224, 255))
+        elif kin == "orc":
+            # Vanguard banner / beacon shield
+            d.line([(px - 8, py + 86), (px + 8, py - 88)], fill=(104, 66, 38, 255), width=11)
+            pennant = [(px + 8, py - 88), (px + 74, py - 60), (px + 8, py - 24)]
+            d.polygon(pennant, fill=primary)
+            d.line(pennant + [pennant[0]], fill=OUTLINE, width=6)
+
+        # Tier stars/pips accent top-left
+        if tier >= 3:
+            _draw_sparkle(d, 134, 128, 18 if tier == 3 else 24, (255, 232, 96, 255))
+        if tier == 4:
+            _draw_sparkle(d, 380, 124, 20, (255, 252, 224, 255))
+
+    return _compose((124, 382, 388, 444), paint)
+
+
+def _register_kin_drawers() -> None:
+    for _kin in ("elf", "dwarf", "halfling", "riverkin", "arcankin", "orc"):
+        for _tier in (1, 2, 3, 4):
+            globals()[f"draw_kin_{_kin}_t{_tier}"] = (lambda k=_kin, t=_tier: _draw_kin_avatar(k, t))
+
+
+_register_kin_drawers()
 
 
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:

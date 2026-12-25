@@ -132,7 +132,8 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		}
 	}
 
-	costRaw, err := json.Marshal(blueprint.Cost)
+	effectiveBlueprintCost := ApplyKinBlueprintCost(blueprint.Cost, player.Kin)
+	costRaw, err := json.Marshal(effectiveBlueprintCost)
 	if err != nil {
 		return domain.StructureDTO{}, err
 	}
@@ -273,7 +274,7 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		if err != nil {
 			return domain.StructureDTO{}, err
 		}
-		charterCost := domain.Resources{Wood: econCfg.MarketCharterWood, Stone: econCfg.MarketCharterStone}
+		charterCost := ApplyKinBlueprintCost(domain.Resources{Wood: econCfg.MarketCharterWood, Stone: econCfg.MarketCharterStone}, player.Kin)
 		charterCoins := econCfg.MarketCharterCoins
 		charterCostRaw, err := json.Marshal(charterCost)
 		if err != nil {
@@ -585,17 +586,31 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 
 	completed := newProgress.Meets(st.Cost)
 	eraGain := 0
+	var vanguardCoins int
 	if completed {
 		beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
 		eraGain = ApplyBeaconEraBonus(25, beaconActive)
+		if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
+			if st.Kind == "outpost" {
+				eraGain, vanguardCoins = ApplyKinVanguardRewards(eraGain, 0, playerKin)
+			} else {
+				eraGain, _ = ApplyKinVanguardRewards(eraGain, 0, playerKin)
+			}
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET resources = $1, era_score = era_score + $2
+		SET resources = $1, era_score = era_score + $2, coins = coins + $4
 		WHERE id = $3
-	`, newPlayerResRaw, eraGain, playerID); err != nil {
+	`, newPlayerResRaw, eraGain, playerID, vanguardCoins); err != nil {
 		return ContributeResponse{}, fmt.Errorf("deduct player resources: %w", err)
+	}
+	if vanguardCoins > 0 {
+		ref := structureID
+		if err := recordCoinLedger(ctx, tx, playerID, vanguardCoins, "kin_vanguard", &ref); err != nil {
+			return ContributeResponse{}, fmt.Errorf("record vanguard coin ledger: %w", err)
+		}
 	}
 	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
 		return ContributeResponse{}, err
@@ -753,6 +768,20 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 		if fErr != nil {
 			return ContributeResponse{}, fErr
 		}
+		if frontierEv != nil {
+			if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
+				_, bonusCoins := ApplyKinVanguardRewards(0, 0, playerKin)
+				if bonusCoins > 0 {
+					if _, uErr := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, bonusCoins, playerID); uErr != nil {
+						return ContributeResponse{}, fmt.Errorf("award vanguard frontier coins: %w", uErr)
+					}
+					ref := st.ID
+					if lErr := recordCoinLedger(ctx, tx, playerID, bonusCoins, "kin_vanguard", &ref); lErr != nil {
+						return ContributeResponse{}, fmt.Errorf("record vanguard frontier coin ledger: %w", lErr)
+					}
+				}
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -909,6 +938,9 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if buffs.HarvestBonus > 0 {
 		harvested += buffs.HarvestBonus
 		relicBonus = true
+	}
+	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
+		harvested = ApplyKinFarmFoodBonus(harvested, playerKin)
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -1115,6 +1147,10 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 
 	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
 	eraGain := ApplyBeaconEraBonus(GranaryDepositEraReward(deposited), beaconActive)
+	depositKin, _ := loadPlayerKin(ctx, tx, playerID)
+	if depositKin == "orc" {
+		eraGain, _ = ApplyKinVanguardRewards(eraGain, 0, depositKin)
+	}
 	alreadyMinted, err := getDailyCoinMint(ctx, tx, playerID, "granary_deposit")
 	if err != nil {
 		return DepositFoodResponse{}, err
@@ -1123,11 +1159,12 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 		return DepositFoodResponse{}, fmt.Errorf("invalid granary daily mint balance")
 	}
 	granaryCoins, _, coinTaperExhausted := ComputeGranaryCoinTaper(deposited, alreadyMinted)
+	halflingBonusCoins := KinGranaryOrNPCBonusCoins(depositKin)
 	newEraScore, ok := checkedAddNonNegative(eraScore, eraGain)
 	if !ok || !fitsDatabaseInt(newEraScore) {
 		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow Era Score")
 	}
-	newCoins, ok := checkedCoinBalance(coins, granaryCoins)
+	newCoins, ok := checkedCoinBalance(coins, granaryCoins+halflingBonusCoins)
 	if !ok {
 		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow coin balance")
 	}
@@ -1165,6 +1202,12 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 		ref := target.ID
 		if err := recordCoinLedger(ctx, tx, playerID, granaryCoins, "granary_deposit", &ref); err != nil {
 			return DepositFoodResponse{}, fmt.Errorf("record granary coin ledger: %w", err)
+		}
+	}
+	if halflingBonusCoins > 0 {
+		ref := target.ID
+		if err := recordCoinLedger(ctx, tx, playerID, halflingBonusCoins, "kin_halfling_trade", &ref); err != nil {
+			return DepositFoodResponse{}, fmt.Errorf("record halfling deposit coin ledger: %w", err)
 		}
 	}
 	if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {

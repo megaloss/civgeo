@@ -10,6 +10,11 @@ import (
 type authRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Kin      string `json:"kin,omitempty"`
+}
+
+type chooseKinRequest struct {
+	Kin string `json:"kin"`
 }
 
 type changePasswordRequest struct {
@@ -24,7 +29,7 @@ func handleRegister(svc *service.AuthService, logger *slog.Logger) http.HandlerF
 			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
 			return
 		}
-		res, err := svc.Register(r.Context(), req.Username, req.Password)
+		res, err := svc.RegisterWithKin(r.Context(), req.Username, req.Password, req.Kin)
 		if err != nil {
 			writeServiceError(w, logger, err)
 			return
@@ -46,6 +51,26 @@ func handleLogin(svc *service.AuthService, logger *slog.Logger) http.HandlerFunc
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleChooseKin(svc *service.AuthService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req chooseKinRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		profile, err := svc.ChooseKin(r.Context(), playerID, req.Kin)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, profile)
 	}
 }
 

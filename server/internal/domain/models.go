@@ -173,6 +173,11 @@ type PlayerProfile struct {
 	Coins               int         `json:"coins"`
 	EraScore            int         `json:"era_score"`
 	EraProgress         EraProgress `json:"era_progress"`
+	Kin                 string      `json:"kin,omitempty"`
+	KinName             string      `json:"kin_name,omitempty"`
+	KinPerkSummary      string      `json:"kin_perk_summary,omitempty"`
+	AvatarTier          int         `json:"avatar_tier"`
+	AvatarSpriteKey     string      `json:"avatar_sprite_key,omitempty"`
 	WalkedMeters        float64     `json:"walked_meters"`
 	StreakDays          int         `json:"streak_days,omitempty"`
 	StreakBonusPct      int         `json:"streak_bonus_pct,omitempty"`
@@ -483,12 +488,25 @@ type TerritoryDTO struct {
 
 // NearbyPlayerDTO exposes another player's coarse hex-snapped presence (never raw GPS).
 type NearbyPlayerDTO struct {
-	PlayerID  string    `json:"player_id"`
-	Username  string    `json:"username"`
-	FactionID string    `json:"faction_id"`
-	H3Index   string    `json:"h3_index"`
-	Center    LatLng    `json:"center"`
-	UpdatedAt time.Time `json:"updated_at"`
+	PlayerID        string    `json:"player_id"`
+	Username        string    `json:"username"`
+	FactionID       string    `json:"faction_id"`
+	Kin             string    `json:"kin,omitempty"`
+	AvatarTier      int       `json:"avatar_tier"`
+	AvatarSpriteKey string    `json:"avatar_sprite_key,omitempty"`
+	H3Index         string    `json:"h3_index"`
+	Center          LatLng    `json:"center"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// KinOptionDTO describes one selectable Kin for registration and the one-time picker.
+type KinOptionDTO struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+	Palette          string `json:"palette"`
+	PerkSummary      string `json:"perk_summary"`
+	PreviewSpriteKey string `json:"preview_sprite_key"`
 }
 
 // RegionEventDTO is a spatial event returned in delta sync responses.

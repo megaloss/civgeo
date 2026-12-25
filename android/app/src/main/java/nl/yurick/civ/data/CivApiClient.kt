@@ -33,8 +33,11 @@ class CivApiClient(
     suspend fun fetchAppVersion(baseUrl: String): AppVersionDto =
         get(baseUrl, "/api/v1/app/version")
 
-    suspend fun register(baseUrl: String, username: String, password: String): AuthResponse =
-        post(baseUrl, "/api/v1/auth/register", AuthRequest(username, password))
+    suspend fun register(baseUrl: String, username: String, password: String, kin: String? = null): AuthResponse =
+        post(baseUrl, "/api/v1/auth/register", AuthRequest(username, password, kin))
+
+    suspend fun chooseKin(baseUrl: String, token: String, kin: String): PlayerProfile =
+        post(baseUrl, "/api/v1/account/kin", ChooseKinRequest(kin), token)
 
     suspend fun login(baseUrl: String, username: String, password: String): AuthResponse =
         post(baseUrl, "/api/v1/auth/login", AuthRequest(username, password))

@@ -1162,7 +1162,9 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	if coinsEarned <= 0 {
 		return NPCTradeResponse{}, fmt.Errorf("invalid non-positive NPC payout")
 	}
-	newCoins, ok := checkedCoinBalance(coins, coinsEarned)
+	sellerKin, _ := loadPlayerKin(ctx, tx, playerID)
+	halflingSellBonus := KinGranaryOrNPCBonusCoins(sellerKin)
+	newCoins, ok := checkedCoinBalance(coins, coinsEarned+halflingSellBonus)
 	if !ok {
 		return NPCTradeResponse{}, fmt.Errorf("NPC sell overflows coin balance")
 	}
@@ -1187,6 +1189,11 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	ref := fmt.Sprintf("market:%s", structureID)
 	if err := recordCoinLedger(ctx, tx, playerID, coinsEarned, "npc_sell", &ref); err != nil {
 		return NPCTradeResponse{}, err
+	}
+	if halflingSellBonus > 0 {
+		if err := recordCoinLedger(ctx, tx, playerID, halflingSellBonus, "kin_halfling_trade", &ref); err != nil {
+			return NPCTradeResponse{}, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -1278,7 +1285,9 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	if !ok {
 		return NPCTradeResponse{}, invalidTradeSize("trade would overflow resource balance")
 	}
-	newCoins, ok := checkedCoinBalance(coins, -costCoins)
+	buyerKin, _ := loadPlayerKin(ctx, tx, playerID)
+	halflingBuyBonus := KinGranaryOrNPCBonusCoins(buyerKin)
+	newCoins, ok := checkedCoinBalance(coins, -costCoins+halflingBuyBonus)
 	if !ok {
 		return NPCTradeResponse{}, invalidTradeSize("trade would create an invalid coin balance")
 	}
@@ -1292,6 +1301,11 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	ref := fmt.Sprintf("market:%s", structureID)
 	if err := recordCoinLedger(ctx, tx, playerID, -costCoins, "npc_buy", &ref); err != nil {
 		return NPCTradeResponse{}, err
+	}
+	if halflingBuyBonus > 0 {
+		if err := recordCoinLedger(ctx, tx, playerID, halflingBuyBonus, "kin_halfling_trade", &ref); err != nil {
+			return NPCTradeResponse{}, err
+		}
 	}
 	mintedToday, err := getDailyCoinMint(ctx, tx, playerID, "npc_sell")
 	if err != nil {
