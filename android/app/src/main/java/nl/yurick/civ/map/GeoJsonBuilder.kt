@@ -378,7 +378,13 @@ object GeoJsonBuilder {
 
     fun buildTrailRouteGeoJson(trail: ExpeditionTrailDto?): String {
         val features = buildJsonArray {
-            if (trail != null && trail.waypoints.size >= 2) {
+            val coordsList = when {
+                trail == null -> emptyList()
+                trail.routePoints.size >= 2 -> trail.routePoints.map { it.lon to it.lat }
+                trail.waypoints.size >= 2 -> trail.waypoints.map { it.lon to it.lat }
+                else -> emptyList()
+            }
+            if (trail != null && coordsList.size >= 2) {
                 add(
                     feature(
                         geometry = buildJsonObject {
@@ -386,11 +392,11 @@ object GeoJsonBuilder {
                             put(
                                 "coordinates",
                                 buildJsonArray {
-                                    for (wp in trail.waypoints) {
+                                    for ((lon, lat) in coordsList) {
                                         add(
                                             buildJsonArray {
-                                                add(JsonPrimitive(wp.lon))
-                                                add(JsonPrimitive(wp.lat))
+                                                add(JsonPrimitive(lon))
+                                                add(JsonPrimitive(lat))
                                             },
                                         )
                                     }

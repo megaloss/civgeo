@@ -1,10 +1,16 @@
 import unittest
 
 import h3
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 
 from importer.config import REGIONS
-from importer.hexgen import classify_terrain, generate_world, generate_world_from_features, is_commercial_tags
+from importer.hexgen import (
+    classify_terrain,
+    generate_world,
+    generate_world_from_features,
+    is_commercial_tags,
+    is_public_path_tags,
+)
 from importer.osm import generate_offline_demo_osm
 
 
@@ -90,6 +96,40 @@ class TestHexGen(unittest.TestCase):
         comm_by_h3 = {h.h3_index: h.is_commercial for h in hexes}
         self.assertTrue(comm_by_h3.get(supermarket_h3, False))
         self.assertGreaterEqual(sum(1 for h in hexes if h.is_commercial), 1)
+
+    def test_public_path_tag_classification_and_generation(self) -> None:
+        self.assertTrue(is_public_path_tags({"highway": "footway"}))
+        self.assertTrue(is_public_path_tags({"highway": "cycleway"}))
+        self.assertTrue(is_public_path_tags({"highway": "residential"}))
+        self.assertTrue(is_public_path_tags({"highway": "path", "access": "permissive"}))
+        self.assertTrue(is_public_path_tags({"highway": "service"}))
+        self.assertFalse(is_public_path_tags({"highway": "motorway"}))
+        self.assertFalse(is_public_path_tags({"highway": "trunk"}))
+        self.assertFalse(is_public_path_tags({"highway": "primary"}))
+        self.assertFalse(is_public_path_tags({"highway": "footway", "access": "private"}))
+        self.assertFalse(is_public_path_tags({"highway": "path", "access": "no"}))
+        self.assertFalse(is_public_path_tags({"highway": "cycleway", "foot": "no"}))
+        self.assertFalse(is_public_path_tags({"highway": "service", "service": "driveway"}))
+        self.assertFalse(is_public_path_tags({"highway": "service", "service": "parking_aisle"}))
+        self.assertFalse(is_public_path_tags({"highway": "pedestrian", "indoor": "yes"}))
+        self.assertFalse(is_public_path_tags({"building": "residential"}))
+
+        region = REGIONS["pijnacker-delft"]
+        path_line = LineString([(4.382, 52.015), (4.386, 52.017)])
+        pois = [
+            {
+                "type": "public_path",
+                "id": 999,
+                "tags": {"highway": "footway"},
+                "geom": path_line,
+            },
+        ]
+        hexes, findings = generate_world_from_features(region, [], pois)
+        marked = [h for h in hexes if h.has_public_path]
+        self.assertGreaterEqual(len(marked), 2)
+        self.assertTrue(any(not h.has_public_path for h in hexes))
+        # public_path entries must never become findings
+        self.assertFalse(any(f.osm_id == "public_path/999" for f in findings))
 
     def test_commercial_tag_classification(self) -> None:
         self.assertTrue(is_commercial_tags({"shop": "supermarket"}))

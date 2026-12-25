@@ -44,7 +44,14 @@ docker compose up -d --build expansion-worker
 
 # Re-sync hexes.is_commercial (curated OSM shop tags only) from cached .osm.pbf
 docker exec civ-expansion-worker-1 python3 -m importer.backfill_commercial --pbf-file /app/cache/zuid-holland-latest.osm.pbf
+
+# Re-sync hexes.has_public_path (public walkable/cyclable OSM ways) from cached .osm.pbf
+docker exec civ-expansion-worker-1 python3 -m importer.backfill_public_paths --pbf-file /app/cache/zuid-holland-latest.osm.pbf
 ```
+
+## Public-Path Flagging (`hexes.has_public_path`)
+
+`is_public_path_tags()` in `importer/hexgen.py` flags hexes intersecting publicly accessible walkable/cyclable OSM ways (`PUBLIC_PATH_HIGHWAYS`: `footway`, `pedestrian`, `path`, `cycleway`, `living_street`, `residential`, `unclassified`, `tertiary`, `secondary`, `service`), excluding restricted `access` (`private`, `no`, `customers`, `military`, `restricted`), restricted `foot` (`no`, `private`), private `service` (`driveway`, `parking_aisle`, `emergency_access`), and `indoor=yes`. Both `load_pbf_features()` (used by CLI & `expansion-worker`) and `backfill_public_paths.py` keep `hexes.has_public_path` populated so Expedition Trails and Wandering Spawns stay on safe public routes.
 
 ## Commercial / Shop Hex Flagging (`hexes.is_commercial`)
 

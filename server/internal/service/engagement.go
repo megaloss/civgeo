@@ -242,11 +242,17 @@ func EnsureWanderingSpawns(ctx context.Context, pool *pgxpool.Pool, now time.Tim
 		return tx.Commit(ctx)
 	}
 
+	var hasPublicPaths bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE has_public_path = TRUE)`).Scan(&hasPublicPaths); err != nil {
+		return fmt.Errorf("check public paths for wandering spawns: %w", err)
+	}
+
 	// Pick non-water, unoccupied hexes without existing spawns, preferring recently discovered or frontier hexes.
 	rows, err := tx.Query(ctx, `
 		SELECT h.h3_index
 		FROM hexes h
 		WHERE h.terrain_type <> 'water'
+		  AND (NOT $2 OR h.has_public_path = TRUE)
 		  AND NOT EXISTS (SELECT 1 FROM structures s WHERE s.h3_index = h.h3_index)
 		  AND NOT EXISTS (SELECT 1 FROM wandering_spawns w WHERE w.h3_index = h.h3_index)
 		ORDER BY
@@ -257,7 +263,7 @@ func EnsureWanderingSpawns(ctx context.Context, pool *pgxpool.Pool, now time.Tim
 		  END,
 		  random()
 		LIMIT $1
-	`, needed)
+	`, needed, hasPublicPaths)
 	if err != nil {
 		return fmt.Errorf("pick wandering spawn hexes: %w", err)
 	}

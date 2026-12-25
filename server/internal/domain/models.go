@@ -753,6 +753,7 @@ type ExpeditionTrailDTO struct {
 	ID            string             `json:"id"`
 	Status        string             `json:"status"`
 	Waypoints     []TrailWaypointDTO `json:"waypoints"`
+	RoutePoints   []LatLng           `json:"route_points,omitempty"`
 	CurrentStep   int                `json:"current_step"`
 	StartedAt     time.Time          `json:"started_at"`
 	ExpiresAt     time.Time          `json:"expires_at"`

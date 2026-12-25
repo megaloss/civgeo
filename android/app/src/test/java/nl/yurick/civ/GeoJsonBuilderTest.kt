@@ -467,6 +467,18 @@ class GeoJsonBuilderTest {
         )
         val line = Json.parseToJsonElement(GeoJsonBuilder.buildTrailRouteGeoJson(trail)).jsonObject["features"]!!.jsonArray
         assertEquals(1, line.size)
+        val routedTrail = trail.copy(
+            routePoints = listOf(
+                LatLngDto(52.016, 4.383),
+                LatLngDto(52.017, 4.384),
+                LatLngDto(52.018, 4.386),
+                LatLngDto(52.019, 4.388),
+            ),
+        )
+        val routedLine = Json.parseToJsonElement(GeoJsonBuilder.buildTrailRouteGeoJson(routedTrail)).jsonObject["features"]!!.jsonArray
+        assertEquals(1, routedLine.size)
+        val routedCoords = routedLine[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        assertEquals(4, routedCoords.size)
         val pts = Json.parseToJsonElement(GeoJsonBuilder.buildTrailWaypointsGeoJson(trail)).jsonObject["features"]!!.jsonArray
         assertEquals(2, pts.size)
         assertEquals("#FFB300", pts[0].jsonObject["properties"]!!.jsonObject["color"]!!.jsonPrimitive.content)

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.18.0",
+    "build": 27,
+    "date": "2026-12-25",
+    "title": "Public-Path Curved Expedition Loops & Safe Wandering Spawns",
+    "highlights": [
+      "Expedition Trails now follow connected public walkable and cyclable streets/paths (excluding private lots, driveways, parking aisles, and motor-only highways) and curve into a round-trip loop anchored near your verified location.",
+      "The map now draws the connected street/path polyline (`route_points`) between trail beacons instead of cutting straight lines across buildings or yards.",
+      "Timed Wandering Spawns now appear only on public-path hexes so you can reach them safely."
+    ]
+  },
+  {
     "version": "0.17.3",
     "build": 26,
     "date": "2026-12-25",

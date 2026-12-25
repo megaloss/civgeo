@@ -58,6 +58,38 @@ WATERWAY_TYPES = {"river", "canal", "stream", "drain"}
 EXCLUDED_ACCESS = {"private", "no"}
 EXCLUDED_HIGHWAYS = {"motorway", "motorway_link", "trunk", "trunk_link"}
 
+PUBLIC_PATH_HIGHWAYS = {
+    "footway",
+    "pedestrian",
+    "path",
+    "cycleway",
+    "living_street",
+    "residential",
+    "unclassified",
+    "tertiary",
+    "secondary",
+    "service",
+}
+RESTRICTED_ACCESS_VALUES = {"private", "no", "customers", "military", "restricted"}
+RESTRICTED_FOOT_VALUES = {"no", "private"}
+EXCLUDED_SERVICE_TYPES = {"driveway", "parking_aisle", "emergency_access"}
+
+
+def is_public_path_tags(tags: dict[str, str]) -> bool:
+    """Return True if OSM tags indicate a publicly accessible walkable or cyclable way."""
+    highway = tags.get("highway", "")
+    if highway not in PUBLIC_PATH_HIGHWAYS:
+        return False
+    if tags.get("access", "") in RESTRICTED_ACCESS_VALUES:
+        return False
+    if tags.get("foot", "") in RESTRICTED_FOOT_VALUES:
+        return False
+    if highway == "service" and tags.get("service", "") in EXCLUDED_SERVICE_TYPES:
+        return False
+    if tags.get("indoor", "") == "yes":
+        return False
+    return True
+
 FINDING_PRIORITY: dict[str, int] = {
     "rare_relic": 3,
     "ancient_ruin": 2,
@@ -98,6 +130,7 @@ class HexRecord:
     wkt_polygon: str
     resource_node: str | None = None
     is_commercial: bool = False
+    has_public_path: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,11 +240,16 @@ def generate_world(
     elements = osm_data.get("elements", [])
     terrain_features = _extract_terrain_features(elements)
     commercial_geoms: list[Any] = []
+    public_path_geoms: list[Any] = []
     for el in elements:
         tags = el.get("tags") or {}
+        el_type = el.get("type")
+        if is_public_path_tags(tags) and el_type == "way" and "geometry" in el:
+            pts = [(c["lon"], c["lat"]) for c in el["geometry"] if "lat" in c and "lon" in c]
+            if len(pts) >= 2:
+                public_path_geoms.append(LineString(pts))
         if not is_commercial_tags(tags):
             continue
-        el_type = el.get("type")
         if el_type == "way" and "geometry" in el:
             geom = _geometry_from_coords(el["geometry"], closed_hint=True)
             if geom is not None:
@@ -223,7 +261,13 @@ def generate_world(
                 geom = _geometry_from_coords(member["geometry"], closed_hint=True)
                 if geom is not None:
                     commercial_geoms.append(geom)
-    return generate_world_from_features(region, terrain_features, elements, commercial_geoms=commercial_geoms)
+    return generate_world_from_features(
+        region,
+        terrain_features,
+        elements,
+        commercial_geoms=commercial_geoms,
+        public_path_geoms=public_path_geoms,
+    )
 
 
 def generate_world_from_features(
@@ -231,6 +275,7 @@ def generate_world_from_features(
     terrain_features: list[tuple[Any, str]],
     poi_elements: list[dict[str, Any]],
     commercial_geoms: list[Any] | None = None,
+    public_path_geoms: list[Any] | None = None,
 ) -> tuple[list[HexRecord], list[FindingRecord]]:
     """Generate H3 hex records and safe public findings from parsed terrain and POI features."""
     geoms = [f[0] for f in terrain_features]
@@ -239,8 +284,12 @@ def generate_world_from_features(
 
     comm_geoms: list[Any] = list(commercial_geoms) if commercial_geoms else []
     comm_cells: set[str] = set()
+    path_geoms: list[Any] = list(public_path_geoms) if public_path_geoms else []
     for el in poi_elements:
         tags = el.get("tags") or {}
+        if el.get("type") == "public_path" and el.get("geom") is not None:
+            path_geoms.append(el["geom"])
+            continue
         if not is_commercial_tags(tags):
             continue
         el_geom = el.get("geom")
@@ -250,6 +299,7 @@ def generate_world_from_features(
         if coords is not None:
             comm_cells.add(h3.latlng_to_cell(coords[0], coords[1], region.h3_resolution))
     comm_tree = STRtree(comm_geoms) if comm_geoms else None
+    path_tree = STRtree(path_geoms) if path_geoms else None
 
     bbox_poly = h3.LatLngPoly([
         (region.min_lat, region.min_lon),
@@ -297,6 +347,13 @@ def generate_world_from_features(
                     is_comm = True
                     break
 
+        has_pub_path = False
+        if path_tree is not None:
+            for p_idx in path_tree.query(cell_poly):
+                if cell_poly.intersects(path_geoms[int(p_idx)]):
+                    has_pub_path = True
+                    break
+
         hex_terrain_map[cell] = terrain_type
         hex_records.append(
             HexRecord(
@@ -309,6 +366,7 @@ def generate_world_from_features(
                 center_lon=center_lon,
                 wkt_polygon=wkt_poly,
                 is_commercial=is_comm,
+                has_public_path=has_pub_path,
             )
         )
 
@@ -345,7 +403,7 @@ def _generate_findings(
     landmark_counter = 0
 
     for el in elements:
-        if el.get("type") == "commercial_area":
+        if el.get("type") in {"commercial_area", "public_path"}:
             continue
         tags = el.get("tags") or {}
         if tags.get("access") in EXCLUDED_ACCESS:

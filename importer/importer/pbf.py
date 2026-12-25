@@ -13,6 +13,7 @@ from importer.hexgen import (
     WATERWAY_TYPES,
     classify_terrain,
     is_commercial_tags,
+    is_public_path_tags,
 )
 
 LANDMARK_TOURISM = {"attraction", "viewpoint", "museum", "artwork", "monument"}
@@ -122,8 +123,23 @@ def load_pbf_features(
                 )
             continue
 
-        if obj.is_way() and not obj.is_closed():
-            if tags.get("waterway") in WATERWAY_TYPES:
+        if obj.is_way():
+            if is_public_path_tags(tags):
+                try:
+                    wkb_hex = wkbfab.create_linestring(obj.nodes)
+                    line = shapely.wkb.loads(wkb_hex, hex=True)
+                    if not line.is_empty:
+                        poi_elements.append(
+                            {
+                                "type": "public_path",
+                                "id": obj.id,
+                                "tags": tags,
+                                "geom": line,
+                            }
+                        )
+                except Exception:
+                    pass
+            if not obj.is_closed() and tags.get("waterway") in WATERWAY_TYPES:
                 try:
                     wkb_hex = wkbfab.create_linestring(obj.nodes)
                     line = shapely.wkb.loads(wkb_hex, hex=True)
@@ -131,7 +147,8 @@ def load_pbf_features(
                         terrain_features.append((line.buffer(0.0002), "water"))
                 except Exception:
                     continue
-            continue
+            if not obj.is_closed():
+                continue
 
         if obj.is_area():
             terrain = classify_terrain(tags)

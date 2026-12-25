@@ -938,6 +938,7 @@ data class ExpeditionTrailDto(
     val id: String,
     val status: String,
     val waypoints: List<TrailWaypointDto> = emptyList(),
+    @SerialName("route_points") val routePoints: List<LatLngDto> = emptyList(),
     @SerialName("current_step") val currentStep: Int = 0,
     @SerialName("started_at") val startedAt: String = "",
     @SerialName("expires_at") val expiresAt: String = "",

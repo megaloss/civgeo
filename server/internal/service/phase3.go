@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -45,88 +46,299 @@ type ResolveStormResponse struct {
 	Player           domain.PlayerProfile `json:"player"`
 }
 
-// SelectTrailWaypoints picks 3 distinct non-water beacons forming a spread-out walking loop around startH3.
-func SelectTrailWaypoints(startH3 string, candidates []trailCandidate) []domain.TrailWaypointDTO {
-	if len(candidates) == 0 {
+func trailTerrainScore(t string) int {
+	switch t {
+	case "park":
+		return 3
+	case "forest":
+		return 2
+	case "farmland":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func bearingDeg(lat1, lon1, lat2, lon2 float64) float64 {
+	rad := math.Pi / 180.0
+	p1 := lat1 * rad
+	p2 := lat2 * rad
+	dl := (lon2 - lon1) * rad
+	y := math.Sin(dl) * math.Cos(p2)
+	x := math.Cos(p1)*math.Sin(p2) - math.Sin(p1)*math.Cos(p2)*math.Cos(dl)
+	deg := math.Atan2(y, x) * (180.0 / math.Pi)
+	if deg < 0 {
+		deg += 360.0
+	}
+	return deg
+}
+
+func signedAngleDiffDeg(base, target float64) float64 {
+	d := math.Mod(target-base+540.0, 360.0) - 180.0
+	return d
+}
+
+func bfsPaths(start string, allowed map[string]trailCandidate) (map[string]int, map[string]string) {
+	dist := map[string]int{start: 0}
+	parent := map[string]string{}
+	queue := []string{start}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		d := dist[cur]
+		nbs, err := geo.GridDisk(cur, 1)
+		if err != nil {
+			continue
+		}
+		sort.Strings(nbs)
+		for _, nb := range nbs {
+			if nb == cur {
+				continue
+			}
+			if _, ok := allowed[nb]; !ok {
+				continue
+			}
+			if _, seen := dist[nb]; seen {
+				continue
+			}
+			dist[nb] = d + 1
+			parent[nb] = cur
+			queue = append(queue, nb)
+		}
+	}
+	return dist, parent
+}
+
+func reconstructBFSChain(from, to string, parent map[string]string) []string {
+	if from == to {
+		return []string{from}
+	}
+	if _, ok := parent[to]; !ok {
 		return nil
 	}
-	scoreTerrain := func(t string) int {
-		switch t {
-		case "park":
-			return 3
-		case "forest":
-			return 2
-		case "farmland":
-			return 1
-		default:
-			return 0
-		}
-	}
-
-	pickPool := func(minK, maxK int) []trailCandidate {
-		var out []trailCandidate
-		for _, c := range candidates {
-			d, err := geo.GridDistance(startH3, c.H3Index)
-			if err != nil || d < minK || d > maxK {
-				continue
-			}
-			out = append(out, c)
-		}
-		sort.Slice(out, func(i, j int) bool {
-			si, sj := scoreTerrain(out[i].TerrainType), scoreTerrain(out[j].TerrainType)
-			if si != sj {
-				return si > sj
-			}
-			return out[i].H3Index < out[j].H3Index
-		})
-		return out
-	}
-
-	pool := pickPool(4, 8)
-	if len(pool) < 3 {
-		pool = pickPool(2, 10)
-	}
-	if len(pool) < 3 {
-		pool = candidates
-	}
-
-	chosen := make([]trailCandidate, 0, 3)
-	for len(chosen) < 3 {
-		var best *trailCandidate
-		bestScore := -1.0
-		for i := range pool {
-			cand := pool[i]
-			dup := false
-			minDist := 1e9
-			for _, prev := range chosen {
-				if prev.H3Index == cand.H3Index {
-					dup = true
-					break
-				}
-				d := geo.HaversineMeters(prev.Lat, prev.Lon, cand.Lat, cand.Lon)
-				if d < minDist {
-					minDist = d
-				}
-			}
-			if dup {
-				continue
-			}
-			sc := float64(scoreTerrain(cand.TerrainType)) * 120.0
-			if len(chosen) == 0 {
-				sc += 1.0
-			} else {
-				sc += minDist
-			}
-			if sc > bestScore {
-				bestScore = sc
-				c := cand
-				best = &c
-			}
-		}
-		if best == nil {
+	var rev []string
+	cur := to
+	for {
+		rev = append(rev, cur)
+		if cur == from {
 			break
 		}
-		chosen = append(chosen, *best)
+		p, ok := parent[cur]
+		if !ok {
+			return nil
+		}
+		cur = p
+	}
+	out := make([]string, len(rev))
+	for i := range rev {
+		out[i] = rev[len(rev)-1-i]
+	}
+	return out
+}
+
+func findTrailAnchor(startH3 string, candMap map[string]trailCandidate) (trailCandidate, bool) {
+	if c, ok := candMap[startH3]; ok {
+		return c, true
+	}
+	keys := make([]string, 0, len(candMap))
+	for k := range candMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		d, err := geo.GridDistance(startH3, k)
+		if err == nil && d <= 1 {
+			return candMap[k], true
+		}
+	}
+	return trailCandidate{}, false
+}
+
+// SelectTrailLoop picks 3 distinct beacons forming a curved clockwise or counter-clockwise loop
+// over the BFS-connected public-path component anchored within k <= 1 of startH3, and returns
+// the waypoints alongside the connected polyline route_points (anchor -> B1 -> B2 -> B3).
+func SelectTrailLoop(startH3 string, candidates []trailCandidate) ([]domain.TrailWaypointDTO, []domain.LatLng) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	candMap := make(map[string]trailCandidate, len(candidates))
+	for _, c := range candidates {
+		candMap[c.H3Index] = c
+	}
+	anchor, ok := findTrailAnchor(startH3, candMap)
+	if !ok {
+		return nil, nil
+	}
+
+	anchorDist, anchorParent := bfsPaths(anchor.H3Index, candMap)
+	comp := make(map[string]trailCandidate, len(anchorDist))
+	compList := make([]trailCandidate, 0, len(anchorDist))
+	for h := range anchorDist {
+		c := candMap[h]
+		comp[h] = c
+		if h != anchor.H3Index {
+			compList = append(compList, c)
+		}
+	}
+	if len(compList) < 3 {
+		return nil, nil
+	}
+	sort.Slice(compList, func(i, j int) bool {
+		return compList[i].H3Index < compList[j].H3Index
+	})
+
+	type loopChoice struct {
+		b1, b2, b3 trailCandidate
+		score      float64
+	}
+
+	searchLoop := func(
+		b1Min, b1Max int,
+		b2Min, b2Max int,
+		b2AngMin, b2AngMax float64,
+		b3Min, b3Max int,
+		b3AngMin, b3AngMax float64,
+	) *loopChoice {
+		var b1Pool []trailCandidate
+		for _, c := range compList {
+			d := anchorDist[c.H3Index]
+			if d >= b1Min && d <= b1Max {
+				b1Pool = append(b1Pool, c)
+			}
+		}
+		if len(b1Pool) == 0 {
+			return nil
+		}
+		sort.Slice(b1Pool, func(i, j int) bool {
+			ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
+			if ti != tj {
+				return ti > tj
+			}
+			di := math.Abs(float64(anchorDist[b1Pool[i].H3Index]) - 5.0)
+			dj := math.Abs(float64(anchorDist[b1Pool[j].H3Index]) - 5.0)
+			if di != dj {
+				return di < dj
+			}
+			return b1Pool[i].H3Index < b1Pool[j].H3Index
+		})
+		if len(b1Pool) > 10 {
+			b1Pool = b1Pool[:10]
+		}
+
+		var best *loopChoice
+		for _, b1 := range b1Pool {
+			baseAng := bearingDeg(anchor.Lat, anchor.Lon, b1.Lat, b1.Lon)
+			b1Dist, _ := bfsPaths(b1.H3Index, comp)
+			for _, side := range []float64{1.0, -1.0} {
+				var b2Best *trailCandidate
+				b2BestScore := -1e9
+				for i := range compList {
+					c := compList[i]
+					if c.H3Index == b1.H3Index {
+						continue
+					}
+					d := b1Dist[c.H3Index]
+					if d < b2Min || d > b2Max {
+						continue
+					}
+					ang := side * signedAngleDiffDeg(baseAng, bearingDeg(anchor.Lat, anchor.Lon, c.Lat, c.Lon))
+					if ang < b2AngMin || ang > b2AngMax {
+						continue
+					}
+					sc := float64(trailTerrainScore(c.TerrainType))*80.0 -
+						math.Abs(ang-65.0)*1.5 -
+						math.Abs(float64(d)-7.0)*12.0 +
+						float64(anchorDist[c.H3Index])*6.0
+					if sc > b2BestScore {
+						b2BestScore = sc
+						cc := c
+						b2Best = &cc
+					}
+				}
+				if b2Best == nil {
+					continue
+				}
+				b2Dist, _ := bfsPaths(b2Best.H3Index, comp)
+				for i := range compList {
+					b3 := compList[i]
+					if b3.H3Index == b1.H3Index || b3.H3Index == b2Best.H3Index {
+						continue
+					}
+					d := b2Dist[b3.H3Index]
+					if d < b3Min || d > b3Max {
+						continue
+					}
+					ang := side * signedAngleDiffDeg(baseAng, bearingDeg(anchor.Lat, anchor.Lon, b3.Lat, b3.Lon))
+					if ang < b3AngMin || ang > b3AngMax {
+						continue
+					}
+					endMeters := geo.HaversineMeters(anchor.Lat, anchor.Lon, b3.Lat, b3.Lon)
+					sc := float64(trailTerrainScore(b1.TerrainType)+trailTerrainScore(b2Best.TerrainType)+trailTerrainScore(b3.TerrainType))*70.0 +
+						b2BestScore*0.4 -
+						math.Abs(ang-125.0)*1.2 -
+						math.Abs(endMeters-300.0)*0.8 -
+						math.Abs(float64(d)-4.5)*10.0
+					if best == nil || sc > best.score {
+						best = &loopChoice{b1: b1, b2: *b2Best, b3: b3, score: sc}
+					}
+				}
+			}
+		}
+		return best
+	}
+
+	picked := searchLoop(4, 6, 5, 9, 40, 90, 3, 6, 95, 155)
+	if picked == nil {
+		picked = searchLoop(2, 8, 3, 10, 25, 115, 2, 8, 75, 175)
+	}
+
+	var chosen []trailCandidate
+	if picked != nil {
+		chosen = []trailCandidate{picked.b1, picked.b2, picked.b3}
+	} else {
+		// Last-resort spread selection inside the connected component.
+		chosen = make([]trailCandidate, 0, 3)
+		for len(chosen) < 3 {
+			var best *trailCandidate
+			bestScore := -1.0
+			for i := range compList {
+				cand := compList[i]
+				dup := false
+				minDist := 1e9
+				for _, prev := range chosen {
+					if prev.H3Index == cand.H3Index {
+						dup = true
+						break
+					}
+					d := geo.HaversineMeters(prev.Lat, prev.Lon, cand.Lat, cand.Lon)
+					if d < minDist {
+						minDist = d
+					}
+				}
+				if dup {
+					continue
+				}
+				sc := float64(trailTerrainScore(cand.TerrainType)) * 120.0
+				if len(chosen) == 0 {
+					sc += float64(anchorDist[cand.H3Index]) * 20.0
+				} else {
+					sc += minDist
+				}
+				if sc > bestScore {
+					bestScore = sc
+					c := cand
+					best = &c
+				}
+			}
+			if best == nil {
+				break
+			}
+			chosen = append(chosen, *best)
+		}
+	}
+
+	if len(chosen) < 3 {
+		return nil, nil
 	}
 
 	labels := []string{"Northlight Beacon", "Polder Cairn", "Wayfarer's Post"}
@@ -140,21 +352,45 @@ func SelectTrailWaypoints(startH3 string, candidates []trailCandidate) []domain.
 			Lon:     c.Lon,
 		}
 	}
-	return out
+
+	// Build shortest connected BFS polyline: anchor -> B1 -> B2 -> B3.
+	chain := reconstructBFSChain(anchor.H3Index, chosen[0].H3Index, anchorParent)
+	_, b1Parent := bfsPaths(chosen[0].H3Index, comp)
+	if seg := reconstructBFSChain(chosen[0].H3Index, chosen[1].H3Index, b1Parent); len(seg) > 1 {
+		chain = append(chain, seg[1:]...)
+	}
+	_, b2Parent := bfsPaths(chosen[1].H3Index, comp)
+	if seg := reconstructBFSChain(chosen[1].H3Index, chosen[2].H3Index, b2Parent); len(seg) > 1 {
+		chain = append(chain, seg[1:]...)
+	}
+
+	routePoints := make([]domain.LatLng, 0, len(chain))
+	for _, h := range chain {
+		if c, exists := comp[h]; exists {
+			routePoints = append(routePoints, domain.LatLng{Lat: c.Lat, Lon: c.Lon})
+		}
+	}
+	return out, routePoints
+}
+
+// SelectTrailWaypoints preserves compatibility by returning only waypoints from SelectTrailLoop.
+func SelectTrailWaypoints(startH3 string, candidates []trailCandidate) []domain.TrailWaypointDTO {
+	wps, _ := SelectTrailLoop(startH3, candidates)
+	return wps
 }
 
 func loadActiveTrail(ctx context.Context, q querier, playerID string, now time.Time) (*domain.ExpeditionTrailDTO, error) {
 	var t domain.ExpeditionTrailDTO
-	var rawWP []byte
+	var rawWP, rawRoute []byte
 	err := q.QueryRow(ctx, `
-		SELECT id::text, status, waypoints, current_step, started_at, expires_at, completed_at,
+		SELECT id::text, status, waypoints, COALESCE(route_points, '[]'::jsonb), current_step, started_at, expires_at, completed_at,
 		       reward_coins, reward_science, reward_era
 		FROM expedition_trails
 		WHERE player_id = $1 AND status = 'active' AND expires_at > $2
 		ORDER BY started_at DESC
 		LIMIT 1
 	`, playerID, now).Scan(
-		&t.ID, &t.Status, &rawWP, &t.CurrentStep, &t.StartedAt, &t.ExpiresAt, &t.CompletedAt,
+		&t.ID, &t.Status, &rawWP, &rawRoute, &t.CurrentStep, &t.StartedAt, &t.ExpiresAt, &t.CompletedAt,
 		&t.RewardCoins, &t.RewardScience, &t.RewardEra,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -165,6 +401,11 @@ func loadActiveTrail(ctx context.Context, q querier, playerID string, now time.T
 	}
 	if err := json.Unmarshal(rawWP, &t.Waypoints); err != nil {
 		return nil, err
+	}
+	if len(rawRoute) > 0 {
+		if err := json.Unmarshal(rawRoute, &t.RoutePoints); err != nil {
+			return nil, err
+		}
 	}
 	return &t, nil
 }
@@ -200,6 +441,11 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "trail_already_active", "you already have an active expedition trail")
 	}
 
+	var hasPublicPaths bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE has_public_path = TRUE)`).Scan(&hasPublicPaths); err != nil {
+		return domain.ExpeditionTrailDTO{}, err
+	}
+
 	disk, err := geo.GridDisk(*lastH3, 10)
 	if err != nil {
 		return domain.ExpeditionTrailDTO{}, err
@@ -209,7 +455,8 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 		FROM hexes
 		WHERE h3_index = ANY($1)
 		  AND terrain_type <> 'water'
-	`, disk)
+		  AND (NOT $2 OR has_public_path = TRUE)
+	`, disk, hasPublicPaths)
 	if err != nil {
 		return domain.ExpeditionTrailDTO{}, err
 	}
@@ -231,11 +478,15 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 		return domain.ExpeditionTrailDTO{}, err
 	}
 
-	waypoints := SelectTrailWaypoints(*lastH3, cands)
+	waypoints, routePoints := SelectTrailLoop(*lastH3, cands)
 	if len(waypoints) < 3 {
-		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough nearby land hexes to generate a trail")
+		return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public paths nearby to generate a safe trail loop")
 	}
 	rawWP, err := json.Marshal(waypoints)
+	if err != nil {
+		return domain.ExpeditionTrailDTO{}, err
+	}
+	rawRoute, err := json.Marshal(routePoints)
 	if err != nil {
 		return domain.ExpeditionTrailDTO{}, err
 	}
@@ -243,16 +494,17 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 	expiresAt := now.Add(TrailDuration)
 	var trail domain.ExpeditionTrailDTO
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO expedition_trails (player_id, status, waypoints, current_step, started_at, expires_at, reward_coins, reward_science, reward_era)
-		VALUES ($1, 'active', $2, 0, $3, $4, $5, $6, $7)
+		INSERT INTO expedition_trails (player_id, status, waypoints, route_points, current_step, started_at, expires_at, reward_coins, reward_science, reward_era)
+		VALUES ($1, 'active', $2, $3, 0, $4, $5, $6, $7, $8)
 		RETURNING id::text, status, current_step, started_at, expires_at, reward_coins, reward_science, reward_era
-	`, playerID, rawWP, now, expiresAt, TrailRewardCoins, TrailRewardScience, TrailRewardEra).Scan(
+	`, playerID, rawWP, rawRoute, now, expiresAt, TrailRewardCoins, TrailRewardScience, TrailRewardEra).Scan(
 		&trail.ID, &trail.Status, &trail.CurrentStep, &trail.StartedAt, &trail.ExpiresAt,
 		&trail.RewardCoins, &trail.RewardScience, &trail.RewardEra,
 	); err != nil {
 		return domain.ExpeditionTrailDTO{}, err
 	}
 	trail.Waypoints = waypoints
+	trail.RoutePoints = routePoints
 
 	if err := tx.Commit(ctx); err != nil {
 		return domain.ExpeditionTrailDTO{}, err
