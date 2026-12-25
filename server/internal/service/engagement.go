@@ -205,7 +205,7 @@ func BuildDailyContractSpecs(playerID string, day time.Time) []dailyContractSpec
 	}
 
 	return []dailyContractSpec{
-		{Slot: 1, Kind: "walk_meters", Title: "Walk 1,000m Outdoors", Target: 1000, Resources: domain.Resources{Wood: 5}, Coins: 10, Era: 5},
+		{Slot: 1, Kind: "walk_meters", Title: "Walk 3,000m Outdoors", Target: 3000, Resources: domain.Resources{Wood: 8}, Coins: 15, Era: 10},
 		{Slot: 2, Kind: "harvest_nodes", Title: "Harvest 2 Resource Nodes", Target: 2, Resources: domain.Resources{Food: 6}, Coins: 10, Era: 5},
 		rotating[idx],
 	}

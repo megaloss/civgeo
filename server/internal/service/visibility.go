@@ -22,7 +22,7 @@ var regionEventPublicFields = map[string][]string{
 	"FindingClaimed":              {"kind", "claim_mode", "title", "sprite_key"},
 	"WanderingClaimed":            {"kind", "title"},
 	"WeeklyProjectCompleted":      {"title", "era_gained"},
-	"TrailCompleted":              {"era_gained"},
+	"TrailCompleted":              {"coins_gained", "science_gained", "resources_each", "era_gained"},
 	"PolderStormStarted":          {"title"},
 	"PolderStormResolved":         {"title"},
 	"TechResearched":              {"tech_id", "title", "era"},

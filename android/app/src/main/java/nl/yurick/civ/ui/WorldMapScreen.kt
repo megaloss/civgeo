@@ -20,6 +20,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -552,6 +556,11 @@ fun WorldMapScreen(
         ) {
             HudCard(
                 state = state,
+                techHasBadge = state.techTree?.techs?.any { it.canResearch } == true,
+                onOpenTechTree = {
+                    showTechTree = true
+                    viewModel.loadTechTree()
+                },
                 onRefresh = viewModel::refreshBootstrap,
                 onOpenSettings = viewModel::openSettings,
                 onOpenRelicVault = { showRelicVault = true },
@@ -579,33 +588,6 @@ fun WorldMapScreen(
         ) {
             val hubHasBadge = (state.socialHub?.contracts?.any { it.progress >= it.target && !it.claimed } == true) ||
                 state.activeStormsById.isNotEmpty()
-            val techHasBadge = state.techTree?.techs?.any { it.canResearch } == true
-
-            Box {
-                SmallFloatingActionButton(
-                    onClick = {
-                        showTechTree = true
-                        viewModel.loadTechTree()
-                    },
-                    containerColor = Color(0xFFFFF8E6),
-                    contentColor = Color(0xFF3E2A1A),
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.hud_tech),
-                        contentDescription = "Tech Tree & Eras",
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                if (techHasBadge) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 2.dp)
-                            .size(11.dp)
-                            .background(Color(0xFF2E7D32), androidx.compose.foundation.shape.CircleShape),
-                    )
-                }
-            }
 
             Box {
                 SmallFloatingActionButton(
@@ -799,6 +781,7 @@ fun WorldMapScreen(
             inRangeH3 = state.inRangeH3,
             homePlaceH3 = state.homePlaceH3,
             structuresOnHex = state.structuresById,
+            hexesById = state.hexesById,
             territory = state.territory,
             factionEconomy = state.factionEconomy,
             availableRelics = state.availableRelics,
@@ -889,33 +872,81 @@ fun WorldMapScreen(
         }
 
         state.activeTrail?.let { trail ->
+            val currentWp = trail.waypoints.getOrNull(trail.currentStep)
             Surface(
-                color = Color(0xFF00695C),
-                shape = MaterialTheme.shapes.extraLarge,
-                shadowElevation = 4.dp,
+                color = Color(0xFF0B3D38),
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.5.dp, Color(0xFF00E5FF)),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 14.dp, bottom = 104.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = "Trail ${trail.currentStep}/${trail.waypoints.size} • ${trail.remainingMinutes()}m",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            for (i in 0 until trail.waypoints.size) {
+                                val dotColor = when {
+                                    i < trail.currentStep -> Color(0xFF66BB6A)
+                                    i == trail.currentStep -> Color(0xFFFFD54F)
+                                    else -> Color(0xFF00E5FF)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .background(dotColor, androidx.compose.foundation.shape.CircleShape),
+                                )
+                            }
+                            Text(
+                                text = "Beacon ${minOf(trail.currentStep + 1, trail.waypoints.size)}/${trail.waypoints.size}" +
+                                    (currentWp?.let { " • ${it.label}" } ?: "") +
+                                    " • ${trail.remainingMinutes()}m",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = "Step onto hex • Reward: +${trail.rewardCoins}c +${trail.rewardScience} Sci +10 F/W/S +${trail.rewardEra} Era",
+                            color = Color(0xFFB2EBF2),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                     TextButton(
                         onClick = viewModel::cancelTrail,
                         enabled = !state.isSyncing,
                     ) {
-                        Text("Stop", color = Color(0xFFFFE082))
+                        Text("Stop", color = Color(0xFFFFE082), fontWeight = FontWeight.Bold)
                     }
                 }
             }
+        }
+
+        if (state.floatingRewards.isNotEmpty()) {
+            FloatingRewardsOverlay(
+                rewards = state.floatingRewards,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 80.dp),
+            )
+        }
+
+        state.pendingTrailCompletion?.let { reward ->
+            TrailCompleteDialog(
+                reward = reward,
+                onDismiss = viewModel::dismissTrailCompletion,
+            )
+        }
+
+        if (state.showSafetyDisclaimer && state.player != null) {
+            FairyTaleDisclaimerDialog(onAccept = viewModel::dismissSafetyDisclaimer)
         }
 
         state.pendingClaimCelebration?.let { celebration ->
@@ -937,6 +968,150 @@ fun WorldMapScreen(
             ChristmasSnowOverlay(modifier = Modifier.fillMaxSize())
         }
     }
+}
+
+@Composable
+private fun FloatingRewardsOverlay(
+    rewards: List<FloatingRewardVfx>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (item in rewards) {
+            key(item.id) {
+                val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(item.id) {
+                    anim.animateTo(1f, animationSpec = tween(durationMillis = 850))
+                }
+                val offsetY = (-90f * anim.value)
+                val alpha = (1f - anim.value * 0.9f).coerceIn(0f, 1f)
+                Surface(
+                    color = Color(0xFFFFF8E8).copy(alpha = alpha * 0.95f),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    border = BorderStroke(1.dp, Color(0xFFD4A359).copy(alpha = alpha)),
+                    modifier = Modifier.graphicsLayer {
+                        translationY = offsetY
+                        this.alpha = alpha
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(item.iconRes),
+                            contentDescription = item.label,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF3E2A1A),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrailCompleteDialog(
+    reward: TrailCompletionReward,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFFFF8E8),
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.relic_treasure_chest),
+                    contentDescription = "Trail Chest",
+                    modifier = Modifier.size(72.dp),
+                )
+                Text(
+                    text = "Trail Complete!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF00695C),
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "You conquered all 3 Beacons and unlocked the Wayfarer's Chest:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF3E2A1A),
+                )
+                Text("• +${reward.coins} Coins", fontWeight = FontWeight.Bold)
+                Text("• +${reward.science} Science", fontWeight = FontWeight.Bold)
+                Text("• +${reward.resourcesEach} Food, +${reward.resourcesEach} Wood, +${reward.resourcesEach} Stone", fontWeight = FontWeight.Bold)
+                Text("• +${reward.era} Era Score", fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Huzzah!")
+            }
+        },
+    )
+}
+
+@Composable
+private fun FairyTaleDisclaimerDialog(
+    onAccept: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onAccept,
+        containerColor = Color(0xFFFFF8E8),
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.hud_hub),
+                    contentDescription = "Traveler's Scroll",
+                    modifier = Modifier.size(56.dp),
+                )
+                Text(
+                    text = "A Quick Herald's Warning!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF3E2A1A),
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Privacy Promise: Our kingdom's scribes are terribly boring—we do not collect, sell, or store personal data or raw GPS breadcrumb trails. Only your username, game progress, and coarse hex position stay in the castle ledger.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF3E2A1A),
+                )
+                Text(
+                    text = "Dragon Safety: Real-world iron carriages (cars), speedy Dutch cyclists, and sneaky canals hurt far more than Polder Storms! Keep your eyes off the parchment when crossing streets, stick to public paths, and never play while riding or driving.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF3E2A1A),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onAccept) {
+                Text("I Shall Watch for Dragons!")
+            }
+        },
+    )
 }
 
 @Composable
@@ -1059,6 +1234,8 @@ private fun resolveQuickFieldAction(state: GameUiState): QuickFieldAction? {
 @Composable
 private fun HudCard(
     state: GameUiState,
+    techHasBadge: Boolean = false,
+    onOpenTechTree: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRelicVault: () -> Unit,
@@ -1130,23 +1307,46 @@ private fun HudCard(
                                 onClick = { showGpsDetail = false },
                             )
                         }
-                        Image(
-                            painter = painterResource(R.drawable.hud_era),
-                            contentDescription = "Era Score",
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = eraProgress?.name ?: "Settler",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "${player?.eraScore ?: 0}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Box {
+                            Surface(
+                                color = Color(0xFFFFF8E6),
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(1.dp, Color(0xFFD4A359)),
+                                modifier = Modifier.clickable { onOpenTechTree() },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.hud_era),
+                                        contentDescription = "Tech Tree & Eras",
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = eraProgress?.name ?: "Settler",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = "${player?.eraScore ?: 0}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            if (techHasBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .background(Color(0xFF2E7D32), androidx.compose.foundation.shape.CircleShape),
+                                )
+                            }
+                        }
                         if (state.isBackgroundRunning) {
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -2073,20 +2273,27 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
     style.addLayer(
-        LineLayer("trail-route-line", SRC_TRAIL_LINE).withProperties(
-            lineColor("#00BFA5"),
-            lineWidth(3.2f),
-            lineDasharray(arrayOf(2.5f, 1.5f)),
+        LineLayer("trail-route-casing", SRC_TRAIL_LINE).withProperties(
+            lineColor("#1A2B2A"),
+            lineWidth(7.5f),
             lineOpacity(0.92f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("trail-route-line", SRC_TRAIL_LINE).withProperties(
+            lineColor("#00E5FF"),
+            lineWidth(4.5f),
+            lineDasharray(arrayOf(2.0f, 1.2f)),
+            lineOpacity(1.0f),
         ),
     )
     style.addLayer(
         CircleLayer("trail-beacon-circle", SRC_TRAIL_POINTS).withProperties(
             circleColor(Expression.get("color")),
-            circleRadius(10.0f),
+            circleRadius(13.0f),
             circleStrokeColor("#FFFFFF"),
-            circleStrokeWidth(2.6f),
-            circleOpacity(0.95f),
+            circleStrokeWidth(3.0f),
+            circleOpacity(0.98f),
         ),
     )
     style.addLayer(

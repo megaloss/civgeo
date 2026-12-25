@@ -515,6 +515,9 @@ func (s *StructureService) DemolishStructure(ctx context.Context, playerID, stru
 	if st.FactionID != factionID {
 		return DemolishStructureResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only demolish your faction's structures")
 	}
+	if st.Kind == "hut" {
+		return DemolishStructureResponse{}, newAppError(http.StatusBadRequest, "cannot_demolish_home", "personal Home Huts cannot be demolished — relocate your Home instead")
+	}
 	if st.Status != "active" {
 		return DemolishStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "use Cancel Blueprint for unfinished structures")
 	}
@@ -1068,6 +1071,22 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 		}
 		if occupied {
 			return RelocateStructureResponse{}, newAppError(http.StatusConflict, "hex_occupied", "destination hex is already occupied")
+		}
+		if homeDisk, hdErr := geo.GridDisk(newH3Index, 1); hdErr == nil {
+			var nearHome bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM structures
+					WHERE h3_index = ANY($1)
+					  AND kind = 'hut'
+					  AND status IN ('under_construction', 'active')
+				)
+			`, homeDisk).Scan(&nearHome); err != nil {
+				return RelocateStructureResponse{}, err
+			}
+			if nearHome {
+				return RelocateStructureResponse{}, newAppError(http.StatusBadRequest, "too_close_to_home", "structures cannot be placed next to a Home Hut (k <= 1)")
+			}
 		}
 		terr, _, _, err := loadPlayerTerritory(ctx, tx, playerID, factionID, homeID, false)
 		if err != nil {

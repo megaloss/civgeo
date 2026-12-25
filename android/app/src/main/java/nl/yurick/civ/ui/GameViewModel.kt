@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import nl.yurick.civ.BuildConfig
+import nl.yurick.civ.R
 import nl.yurick.civ.audio.CivSound
 import nl.yurick.civ.audio.SoundEffects
 import nl.yurick.civ.data.ApiException
@@ -41,6 +42,19 @@ import nl.yurick.civ.location.ExplorationBus
 import nl.yurick.civ.location.ExplorationForegroundService
 
 enum class GpsStatus { VERIFIED, REANCHORING, LOST }
+
+data class FloatingRewardVfx(
+    val id: Long,
+    val iconRes: Int,
+    val label: String,
+)
+
+data class TrailCompletionReward(
+    val coins: Int,
+    val science: Int,
+    val resourcesEach: Int,
+    val era: Int,
+)
 
 sealed interface SelectedSheet {
     data class Finding(val finding: FindingDto) : SelectedSheet
@@ -86,6 +100,9 @@ data class GameUiState(
     val isMarketLoading: Boolean = false,
     val marketError: String? = null,
     val pendingClaimCelebration: ClaimFindingResponse? = null,
+    val pendingTrailCompletion: TrailCompletionReward? = null,
+    val floatingRewards: List<FloatingRewardVfx> = emptyList(),
+    val showSafetyDisclaimer: Boolean = false,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
     val currentH3: String? = null,
     val gpsLat: Double? = null,
@@ -122,6 +139,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val api = CivApiClient()
     private val alertedFindingIds = mutableSetOf<String>()
     private val notifiedReachableKeys = mutableSetOf<String>()
+    private var nextFloatingRewardId = 1L
     private var authAttempt = 0L
 
     private val _state = MutableStateFlow(loadInitialState())
@@ -193,11 +211,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialState(): GameUiState {
         val stored = sessionStore.load()
+        val settings = sessionStore.loadSettings()
         MapLibreAuth.setCredentials(stored.serverUrl, stored.token)
         return GameUiState(
             serverUrl = stored.serverUrl,
             token = stored.token,
-            settings = sessionStore.loadSettings(),
+            settings = settings,
+            showSafetyDisclaimer = !stored.token.isNullOrBlank() && settings.lastSeenDisclaimerVersion < BuildConfig.VERSION_CODE,
         )
     }
 
@@ -518,6 +538,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val nextBanner = resolveLocationBanner(res, banner, prev.bannerMessage)
         val (gpsStatus, gpsDetail) = resolveGpsStatus(res, accuracyM ?: prev.lastAccuracyM)
+        val trailDoneEv = res.events.lastOrNull { it.eventType == "TrailCompleted" }
+        val newTrailCompletion = if (trailDoneEv != null) {
+            TrailCompletionReward(
+                coins = trailDoneEv.payload?.get("coins_gained")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 20,
+                science = trailDoneEv.payload?.get("science_gained")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 12,
+                resourcesEach = trailDoneEv.payload?.get("resources_each")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 10,
+                era = trailDoneEv.payload?.get("era_gained")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 20,
+            )
+        } else {
+            prev.pendingTrailCompletion
+        }
         return prev.copy(
             player = res.player,
             currentH3 = res.currentH3?.takeIf { it.isNotBlank() },
@@ -526,6 +557,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lastAccuracyM = accuracyM ?: prev.lastAccuracyM,
             gpsStatus = gpsStatus,
             gpsStatusDetail = gpsDetail,
+            pendingTrailCompletion = newTrailCompletion,
             inRangeH3 = res.inRangeH3.toSet(),
             homePlaceH3 = res.homePlaceH3.toSet(),
             hexesById = mergedHexes,
@@ -558,8 +590,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val res = api.harvestHex(url, token, h3Index)
                 val nodeKind = _state.value.hexesById[h3Index]?.resourceNode
                 SoundEffects.soundForResourceNode(nodeKind)?.let {
-                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled)
+                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
                 }
+                emitFloatingResources(res.yields, 0, res.eraScoreGained)
                 notifiedReachableKeys.remove("hex:$h3Index")
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
@@ -591,7 +624,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.claimFinding(url, token, findingId)
-                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled)
+                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
+                emitFloatingResources(res.reward, 0, res.eraScoreGained)
                 notifiedReachableKeys.remove("finding:$findingId")
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
@@ -729,7 +763,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSyncing = true) }
             try {
                 val res = api.harvestFarm(url, token, structureId)
-                SoundEffects.play(getApplication(), CivSound.FOOD_HARVEST, _state.value.settings.soundEffectsEnabled)
+                SoundEffects.play(getApplication(), CivSound.FOOD_HARVEST, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
+                emitFloatingResources(nl.yurick.civ.data.Resources(food = res.foodHarvested), 0, 0)
                 notifiedReachableKeys.remove("struct:$structureId")
                 val bonusTag = buildString {
                     if (res.stewardBonusApplied) append(" (+20% Steward Bonus!)")
@@ -1568,7 +1603,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.claimWanderingSpawn(url, token, spawnId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
-                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled)
+                SoundEffects.play(getApplication(), CivSound.TREASURE_SPARKLE, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
+                emitFloatingResources(res.resourcesGained, res.coinsGained, res.eraScoreGained)
                 notifiedReachableKeys.remove("wandering:$spawnId")
                 _state.update { prev ->
                     prev.copy(
@@ -1742,8 +1778,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val res = api.collectStructure(url, token, structureId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 SoundEffects.soundForStructureKind(res.structure.kind)?.let {
-                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled)
+                    SoundEffects.play(getApplication(), it, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
                 }
+                emitFloatingResources(res.collected, res.coinsGained, res.eraScoreGained)
                 notifiedReachableKeys.remove("struct:$structureId")
                 val c = res.collected
                 val parts = buildList {
@@ -1771,6 +1808,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissClaimCelebration() {
         _state.update { it.copy(pendingClaimCelebration = null) }
+    }
+
+    fun dismissTrailCompletion() {
+        _state.update { it.copy(pendingTrailCompletion = null) }
+    }
+
+    fun dismissSafetyDisclaimer() {
+        val updated = _state.value.settings.copy(lastSeenDisclaimerVersion = BuildConfig.VERSION_CODE)
+        sessionStore.saveSettings(updated)
+        _state.update { it.copy(settings = updated, showSafetyDisclaimer = false) }
+    }
+
+    private fun emitFloatingResources(
+        res: nl.yurick.civ.data.Resources,
+        coins: Int,
+        era: Int,
+    ) {
+        val items = buildList {
+            if (res.food > 0) add(R.drawable.hud_food to "+${res.food}")
+            if (res.wood > 0) add(R.drawable.hud_wood to "+${res.wood}")
+            if (res.stone > 0) add(R.drawable.hud_stone to "+${res.stone}")
+            if (res.science > 0) add(R.drawable.hud_science to "+${res.science}")
+            if (coins > 0) add(R.drawable.hud_coin to "+${coins}c")
+            if (era > 0) add(R.drawable.hud_era to "+${era}")
+        }.take(4).map { (icon, lbl) -> FloatingRewardVfx(id = nextFloatingRewardId++, iconRes = icon, label = lbl) }
+        if (items.isEmpty()) return
+        val ids = items.map { it.id }.toSet()
+        _state.update { prev -> prev.copy(floatingRewards = prev.floatingRewards + items) }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(950L)
+            _state.update { prev -> prev.copy(floatingRewards = prev.floatingRewards.filterNot { it.id in ids }) }
+        }
     }
 
     fun clearBanner() {
@@ -1838,7 +1907,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         notifiedReachableKeys.retainAll(currentKeys)
         notifiedReachableKeys.addAll(currentKeys)
-        chosenSound?.let { SoundEffects.play(getApplication(), it, true) }
+        chosenSound?.let { SoundEffects.play(getApplication(), it, true, state.settings.sfxVolume) }
     }
 
     private fun formatError(err: Exception): String = when (err) {

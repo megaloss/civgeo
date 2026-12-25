@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.20.0",
+    "build": 31,
+    "date": "2026-12-25",
+    "title": "Field Guide, Flying Loot VFX, 3 km Trails & Home Buffer Rules",
+    "highlights": [
+      "Added a one-time fairy-tale Privacy & Street Safety scroll on new installs/updates.",
+      "Added a Sound Effects Volume slider in Settings and floating resource sprites that rise toward the top HUD on harvest, collect, and claim.",
+      "Added an in-game Field Guide (i icon) with large sprites, lore, and stats, plus clear perk previews before building or upgrading any structure.",
+      "Decluttered the map by moving the Tech Tree shortcut from the floating FAB into the clickable Era pill on the top status bar.",
+      "Upgraded 3-Beacon Expedition Trails to >= 3 km (90m TTL), exact-hex beacon claiming (k == 0), high-contrast cyan routes, a step-dot progress pill with reward preview, and a Trail Complete celebration modal.",
+      "Increased the Daily Contract walk goal from 1 km to 3 km (+15 Coins, +8 Wood, +10 Era).",
+      "Home Huts can now only be relocated (never demolished or sold), and non-Home structures cannot be built or relocated within k <= 1 of any Home Hut."
+    ]
+  },
+  {
     "version": "0.19.0",
     "build": 30,
     "date": "2026-12-25",

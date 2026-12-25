@@ -212,7 +212,24 @@ func TestKinPostgresRegistrationChoicePerksAndNearby(t *testing.T) {
 	if _, err := structSvc.PlaceHome(ctx, dwarfReg.Player.ID, disk[1]); err != nil {
 		t.Fatalf("dwarf place home: %v", err)
 	}
-	wt, err := structSvc.Create(ctx, dwarfReg.Player.ID, disk[2], "watchtower")
+	wtCell := ""
+	for _, cell := range disk {
+		if d, dErr := geo.GridDistance(disk[1], cell); dErr == nil && d >= 2 {
+			wtCell = cell
+			break
+		}
+	}
+	if wtCell == "" {
+		t.Fatal("could not find cell >= 2 hexes from dwarf home")
+	}
+	wtCtr, _ := geo.CellCenter(wtCell)
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET last_h3 = $1, last_lat = $3, last_lon = $4, verified_location_at = now(), last_location_at = now()
+		WHERE id = $2
+	`, wtCell, dwarfReg.Player.ID, wtCtr.Lat, wtCtr.Lon); err != nil {
+		t.Fatalf("move dwarf to watchtower hex: %v", err)
+	}
+	wt, err := structSvc.Create(ctx, dwarfReg.Player.ID, wtCell, "watchtower")
 	if err != nil {
 		t.Fatalf("dwarf create watchtower: %v", err)
 	}

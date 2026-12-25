@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	TrailDuration          = 60 * time.Minute
+	TrailDuration          = 90 * time.Minute
 	TrailRewardCoins       = 20
 	TrailRewardScience     = 12
 	TrailRewardEra         = 20
@@ -609,7 +609,7 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 	}
 	wp := trail.Waypoints[trail.CurrentStep]
 	dist, dErr := geo.GridDistance(currentH3, wp.H3Index)
-	if dErr != nil || dist > 1 {
+	if dErr != nil || dist > 0 {
 		return false, nil
 	}
 	visit := now
@@ -676,9 +676,12 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 		return false, err
 	}
 	_, _ = insertRegionEvent(ctx, tx, "", "TrailCompleted", map[string]any{
-		"player_id":  playerID,
-		"username":   username,
-		"era_gained": trailEra,
+		"player_id":      playerID,
+		"username":       username,
+		"coins_gained":   trailCoins,
+		"science_gained": trail.RewardScience,
+		"resources_each": TrailRewardEachRes,
+		"era_gained":     trailEra,
 	})
 	return true, nil
 }

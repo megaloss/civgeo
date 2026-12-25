@@ -19,6 +19,8 @@ data class GameSettings(
     val alertMilestones: Boolean = true,
     val alertVibrate: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
+    val sfxVolume: Float = 0.85f,
+    val lastSeenDisclaimerVersion: Int = 0,
 )
 
 class SessionStore(context: Context) {
@@ -63,6 +65,8 @@ class SessionStore(context: Context) {
         alertMilestones = prefs.getBoolean(KEY_ALERT_MILESTONES, true),
         alertVibrate = prefs.getBoolean(KEY_ALERT_VIBRATE, true),
         soundEffectsEnabled = prefs.getBoolean(KEY_SFX_ENABLED, true),
+        sfxVolume = prefs.getFloat(KEY_SFX_VOLUME, 0.85f).coerceIn(0f, 1f),
+        lastSeenDisclaimerVersion = prefs.getInt(KEY_DISCLAIMER_VER, 0),
     )
 
     fun saveSettings(settings: GameSettings) {
@@ -76,6 +80,8 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_ALERT_MILESTONES, settings.alertMilestones)
             .putBoolean(KEY_ALERT_VIBRATE, settings.alertVibrate)
             .putBoolean(KEY_SFX_ENABLED, settings.soundEffectsEnabled)
+            .putFloat(KEY_SFX_VOLUME, settings.sfxVolume.coerceIn(0f, 1f))
+            .putInt(KEY_DISCLAIMER_VER, settings.lastSeenDisclaimerVersion)
             .apply()
     }
 
@@ -92,5 +98,7 @@ class SessionStore(context: Context) {
         private const val KEY_ALERT_MILESTONES = "alert_milestones"
         private const val KEY_ALERT_VIBRATE = "alert_vibrate"
         private const val KEY_SFX_ENABLED = "sound_effects_enabled"
+        private const val KEY_SFX_VOLUME = "sound_effects_volume"
+        private const val KEY_DISCLAIMER_VER = "last_seen_disclaimer_version"
     }
 }

@@ -53,7 +53,7 @@ func TestApplyPercentBonusAndContractsAndChronicle(t *testing.T) {
 	}
 
 	specs := BuildDailyContractSpecs("p-1", time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC))
-	if len(specs) != 3 || specs[0].Kind != "walk_meters" || specs[1].Kind != "harvest_nodes" {
+	if len(specs) != 3 || specs[0].Kind != "walk_meters" || specs[0].Target != 3000 || specs[1].Kind != "harvest_nodes" {
 		t.Fatalf("unexpected daily contract specs: %+v", specs)
 	}
 

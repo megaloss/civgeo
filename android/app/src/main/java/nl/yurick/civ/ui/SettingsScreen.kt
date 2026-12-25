@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -332,10 +333,34 @@ fun SettingsScreen(
                                 context,
                                 nl.yurick.civ.audio.CivSound.TREASURE_SPARKLE,
                                 true,
+                                settings.sfxVolume,
                             )
                         }
                     },
                 )
+                if (settings.soundEffectsEnabled) {
+                    Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Text(
+                            text = "Sound Volume: ${(settings.sfxVolume * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Slider(
+                            value = settings.sfxVolume,
+                            onValueChange = { vol ->
+                                viewModel.updateSettings(settings.copy(sfxVolume = vol))
+                            },
+                            onValueChangeFinished = {
+                                nl.yurick.civ.audio.SoundEffects.play(
+                                    context,
+                                    nl.yurick.civ.audio.CivSound.SCIENCE_CHIME,
+                                    true,
+                                    settings.sfxVolume,
+                                )
+                            },
+                            valueRange = 0f..1f,
+                        )
+                    }
+                }
             }
 
             // 3. Account, Server & Password Change

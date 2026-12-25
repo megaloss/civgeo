@@ -309,6 +309,111 @@ func TestStartExpeditionTrailPostgresUsesPathGraph(t *testing.T) {
 	}
 }
 
+func TestSelectGraphTrailLoopTargets3kmOnLargeGrid(t *testing.T) {
+	// 7x7 road grid (~400m spacing -> ~2.4km wide) so primary >= 3km loop triggers.
+	nodes := map[int64]pathNode{}
+	var edges []pathEdge
+	idOf := func(r, c int) int64 { return int64(r*100 + c + 1) }
+	for r := 0; r < 7; r++ {
+		for c := 0; c < 7; c++ {
+			id := idOf(r, c)
+			lat := 52.005 + float64(r)*0.0036
+			lon := 4.420 + float64(c)*0.0058
+			cell, _ := geo.LatLngToCell(lat, lon)
+			terrain := "urban"
+			if r >= 4 {
+				terrain = "park"
+			}
+			nodes[id] = pathNode{ID: id, Lat: lat, Lon: lon, H3Index: cell, TerrainType: terrain}
+		}
+	}
+	for r := 0; r < 7; r++ {
+		for c := 0; c < 7; c++ {
+			if c+1 < 7 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r, c+1)]
+				d := geo.HaversineMeters(u.Lat, u.Lon, v.Lat, v.Lon)
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: d, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+			if r+1 < 7 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r+1, c)]
+				d := geo.HaversineMeters(u.Lat, u.Lon, v.Lat, v.Lon)
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: d, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+		}
+	}
+	// Start near the center (3,3) of the 7x7 road grid so 360-degree loop angles are available.
+	startNode := nodes[idOf(3, 3)]
+	wps, route := SelectGraphTrailLoop(startNode.Lat, startNode.Lon, nodes, edges)
+	if len(wps) != 3 {
+		t.Fatalf("expected 3 waypoints, got %d", len(wps))
+	}
+	var totalM float64
+	for i := 1; i < len(route); i++ {
+		totalM += geo.HaversineMeters(route[i-1].Lat, route[i-1].Lon, route[i].Lat, route[i].Lon)
+	}
+	if totalM < 3000.0 {
+		t.Fatalf("expected >= 3000m loop on large grid, got %.0fm", totalM)
+	}
+}
+
+func TestHomeDemolishAndTooCloseToHomeRulesPostgres(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "home-rules-pg", 500)
+	const lat = 52.2015
+	const lon = 4.6125
+	homeCell := insertEraLocationHex(t, ctx, pool, "home-rules-region", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	disk, _ := geo.GridDisk(homeCell, 1)
+	adjCell := ""
+	for _, c := range disk {
+		if c != homeCell {
+			adjCell = c
+			break
+		}
+	}
+	adjCtr, _ := geo.CellCenter(adjCell)
+	insertEraLocationHex(t, ctx, pool, "home-rules-region", adjCtr.Lat, adjCtr.Lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET resources = '{"food":200,"wood":200,"stone":200,"science":200}'::jsonb, coins = 200,
+		       last_h3 = $2, last_lat = $3, last_lon = $4,
+		       verified_location_at = now(), last_location_at = now(), location_revalidation_required = FALSE
+		WHERE id = $1
+	`, playerID, homeCell, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		SELECT $1, faction_id, $2, 'hut', 'active', '{"food":0,"wood":15,"stone":5,"science":0}', '{"food":0,"wood":15,"stone":5,"science":0}', 5, 8, 1, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, homeCell, playerID).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE players SET home_structure_id = $2 WHERE id = $1`, playerID, homeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO structure_shares (structure_id, player_id, wood, stone) VALUES ($1, $2, 15, 5)`, homeID, playerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at) VALUES ($1, $2, now()), ($1, $3, now())`, playerID, homeCell, adjCell); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewStructureService(pool, config.Config{VisionRadius: 1, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	if _, err := svc.DemolishStructure(ctx, playerID, homeID); err == nil {
+		t.Fatal("expected Home Hut demolish to be rejected")
+	} else {
+		requireSecurityErrorCode(t, err, "cannot_demolish_home")
+	}
+	if _, err := svc.Create(ctx, playerID, adjCell, "watchtower"); err == nil {
+		t.Fatal("expected non-hut structure adjacent to Home Hut to be rejected")
+	} else {
+		requireSecurityErrorCode(t, err, "too_close_to_home")
+	}
+}
+
 func TestPhase3ChronicleSummaries(t *testing.T) {
 	if s := FormatChronicleEntry("TrailCompleted", map[string]any{"username": "bob"}); s != "bob completed a 3-Beacon Expedition Trail!" {
 		t.Fatalf("unexpected trail summary: %q", s)

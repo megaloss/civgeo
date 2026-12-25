@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	graphAnchorMaxSnapM  = 200.0
-	graphRetracePenalty  = 2.5
-	graphBBoxLatDelta    = 0.012
-	graphBBoxLonDelta    = 0.019
+	graphAnchorMaxSnapM = 200.0
+	graphRetracePenalty = 2.5
+	graphBBoxLatDelta   = 0.022
+	graphBBoxLonDelta   = 0.034
 )
 
 type pathNode struct {
@@ -263,6 +263,8 @@ func SelectGraphTrailLoop(
 		b2AngMin, b2AngMax float64,
 		b3MinM, b3MaxM float64,
 		b3AngMin, b3AngMax float64,
+		minTotalM float64,
+		idealEndM float64,
 	) *loopResult {
 		var b1Pool []pathNode
 		for _, n := range compList {
@@ -274,13 +276,16 @@ func SelectGraphTrailLoop(
 		if len(b1Pool) == 0 {
 			return nil
 		}
+		idealB1 := (b1MinM + b1MaxM) * 0.5
+		idealB2 := (b2MinM + b2MaxM) * 0.5
+		idealB3 := (b3MinM + b3MaxM) * 0.5
 		sort.Slice(b1Pool, func(i, j int) bool {
 			ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
 			if ti != tj {
 				return ti > tj
 			}
-			di := math.Abs(anchorDist[b1Pool[i].ID] - 550.0)
-			dj := math.Abs(anchorDist[b1Pool[j].ID] - 550.0)
+			di := math.Abs(anchorDist[b1Pool[i].ID] - idealB1)
+			dj := math.Abs(anchorDist[b1Pool[j].ID] - idealB1)
 			if di != dj {
 				return di < dj
 			}
@@ -292,6 +297,7 @@ func SelectGraphTrailLoop(
 
 		var best *loopResult
 		for _, b1 := range b1Pool {
+			d1 := anchorDist[b1.ID]
 			baseAng := bearingDeg(anchor.Lat, anchor.Lon, b1.Lat, b1.Lon)
 			leg1Keys, leg1Pts := reconstructEdgePath(anchor.ID, b1.ID, anchorParent, anchorEdge)
 			if len(leg1Pts) < 2 {
@@ -321,7 +327,7 @@ func SelectGraphTrailLoop(
 					}
 					sc := float64(trailTerrainScore(c.TerrainType))*80.0 -
 						math.Abs(ang-65.0)*1.5 -
-						math.Abs(d-650.0)*0.15 +
+						math.Abs(d-idealB2)*0.15 +
 						anchorDist[c.ID]*0.05
 					if sc > b2BestScore {
 						b2BestScore = sc
@@ -332,6 +338,7 @@ func SelectGraphTrailLoop(
 				if b2Best == nil {
 					continue
 				}
+				d2 := b1Dist[b2Best.ID]
 				leg2Keys, leg2Pts := reconstructEdgePath(b1.ID, b2Best.ID, b1Parent, b1Edge)
 				if len(leg2Pts) < 2 {
 					continue
@@ -356,6 +363,9 @@ func SelectGraphTrailLoop(
 					if !reachable || d < b3MinM || d > b3MaxM {
 						continue
 					}
+					if minTotalM > 0 && d1+d2+d < minTotalM {
+						continue
+					}
 					ang := side * signedAngleDiffDeg(baseAng, bearingDeg(anchor.Lat, anchor.Lon, b3.Lat, b3.Lon))
 					if ang < b3AngMin || ang > b3AngMax {
 						continue
@@ -364,8 +374,8 @@ func SelectGraphTrailLoop(
 					sc := float64(trailTerrainScore(b1.TerrainType)+trailTerrainScore(b2Best.TerrainType)+trailTerrainScore(b3.TerrainType))*70.0 +
 						b2BestScore*0.4 -
 						math.Abs(ang-125.0)*1.2 -
-						math.Abs(endMeters-320.0)*0.8 -
-						math.Abs(d-550.0)*0.12
+						math.Abs(endMeters-idealEndM)*0.7 -
+						math.Abs(d-idealB3)*0.12
 					if sc > b3BestScore {
 						b3BestScore = sc
 						cc := b3
@@ -398,9 +408,9 @@ func SelectGraphTrailLoop(
 		return best
 	}
 
-	picked := searchLoop(400, 700, 450, 900, 40, 95, 350, 800, 95, 160)
+	picked := searchLoop(900, 1400, 1000, 1500, 40, 95, 900, 1400, 95, 160, 3000.0, 550.0)
 	if picked == nil {
-		picked = searchLoop(200, 950, 250, 1100, 25, 115, 200, 1000, 75, 175)
+		picked = searchLoop(200, 1600, 250, 1600, 25, 115, 200, 1600, 75, 175, 0.0, 450.0)
 	}
 	if picked == nil {
 		// Last-resort connected spread fallback strictly over the real OSM graph.

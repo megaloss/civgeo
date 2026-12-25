@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -67,6 +71,7 @@ fun ActionSheetHost(
     inRangeH3: Set<String>,
     homePlaceH3: Set<String>,
     structuresOnHex: Map<String, StructureDto>,
+    hexesById: Map<String, HexDto> = emptyMap(),
     territory: TerritoryDto,
     factionEconomy: FactionEconomyDto?,
     availableRelics: List<RelicItemDto>,
@@ -231,6 +236,16 @@ fun ActionSheetHost(
                     isInRange = sheet.hex.h3Index in inRangeH3,
                     hasVerifiedLocation = inRangeH3.isNotEmpty(),
                     isInHomePlaceRange = sheet.hex.h3Index in homePlaceH3 || sheet.hex.h3Index in inRangeH3,
+                    isNearAnyHome = sheet.hex.center?.let { ctr ->
+                        structuresOnHex.values.any { st ->
+                            st.kind == "hut" && (
+                                st.h3Index == sheet.hex.h3Index ||
+                                    (hexesById[st.h3Index]?.center?.let { hc ->
+                                        approxMeters(ctr.lat, ctr.lon, hc.lat, hc.lon) <= 160.0
+                                    } == true)
+                                )
+                        }
+                    } == true,
                     structuresOnThisHex = structuresOnHex.values.filter { it.h3Index == sheet.hex.h3Index },
                     isBusy = isBusy,
                     onHarvest = { onHarvestHex(sheet.hex.h3Index) },
@@ -254,6 +269,7 @@ private fun FindingSheetContent(
     onClaim: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    var showGuide by remember(finding.id) { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -276,6 +292,15 @@ private fun FindingSheetContent(
                 color = MaterialTheme.colorScheme.secondary,
             )
         }
+        IconButton(onClick = { showGuide = true }) {
+            Icon(Icons.Outlined.Info, contentDescription = "Field guide", tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (showGuide) {
+        FieldGuideDialog(
+            entry = fieldGuideForFinding(finding.kind, finding.title, finding.spriteKey),
+            onDismiss = { showGuide = false },
+        )
     }
     ResourceIconRow(label = "Reward:", resources = finding.reward)
     Button(
@@ -377,6 +402,7 @@ private fun StructureSheetContent(
         }
         else -> structure.kind.replaceFirstChar { it.uppercase() }
     }
+    var showGuide by remember(structure.id) { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -417,6 +443,15 @@ private fun StructureSheetContent(
                 )
             }
         }
+        IconButton(onClick = { showGuide = true }) {
+            Icon(Icons.Outlined.Info, contentDescription = "Field guide", tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (showGuide) {
+        FieldGuideDialog(
+            entry = fieldGuideForStructure(structure.kind, structure.level),
+            onDismiss = { showGuide = false },
+        )
     }
 
     ResourceIconRow(label = "Cost:", resources = structure.cost)
@@ -588,6 +623,12 @@ private fun StructureSheetContent(
                             Text(
                                 text = formatResources(upgradeSpec.cost) + (if (upgradeSpec.coinCost > 0) " • ${upgradeSpec.coinCost}c" else ""),
                                 style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                text = structureUpgradePerksSummary(structure.kind, structure.level + 1),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
@@ -1135,13 +1176,21 @@ private fun StructureSheetContent(
                     }
                 }
             }
-            OutlinedButton(
-                onClick = { confirmDemolish = true },
-                enabled = !isBusy && isInRange && !marketBlocked && !structure.isForSale,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (isInRange) "Demolish (25% Refund)" else "Walk closer (k <= 1) to demolish")
+            if (structure.kind != "hut") {
+                OutlinedButton(
+                    onClick = { confirmDemolish = true },
+                    enabled = !isBusy && isInRange && !marketBlocked && !structure.isForSale,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (isInRange) "Demolish (25% Refund)" else "Walk closer (k <= 1) to demolish")
+                }
+            } else {
+                Text(
+                    text = "Home Huts cannot be demolished or sold — use Relocate to move nearby.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                )
             }
             if (confirmDemolish) {
                 AlertDialog(
@@ -1185,6 +1234,7 @@ private fun HexSheetContent(
     isInRange: Boolean,
     hasVerifiedLocation: Boolean = isInRange,
     isInHomePlaceRange: Boolean,
+    isNearAnyHome: Boolean = false,
     structuresOnThisHex: List<StructureDto>,
     isBusy: Boolean,
     onHarvest: () -> Unit,
@@ -1201,11 +1251,27 @@ private fun HexSheetContent(
         return
     }
     if (hex.center == null) return
-    Text(
-        text = "${hex.terrainType.replaceFirstChar { it.uppercase() }} Hex",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-    )
+    var showGuide by remember(hex.h3Index) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "${hex.terrainType.replaceFirstChar { it.uppercase() }} Hex",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        hex.resourceNode?.let { node ->
+            IconButton(onClick = { showGuide = true }) {
+                Icon(Icons.Outlined.Info, contentDescription = "Field guide", tint = MaterialTheme.colorScheme.primary)
+            }
+            if (showGuide) {
+                FieldGuideDialog(entry = fieldGuideForResourceNode(node), onDismiss = { showGuide = false })
+            }
+        }
+    }
     Text(
         text = "H3: ${hex.h3Index} • ${hex.visibility}" +
             (if (territory.hasHome && hex.inTerritory) " • In territory" else "") +
@@ -1390,6 +1456,7 @@ private fun HexSheetContent(
         val selectedSpec = StructureBlueprints.specs.getValue(selectedKind)
         val isMarketSelected = selectedKind == "market"
         val selectedTerrainBlockedReason = when {
+            isNearAnyHome -> "Cannot build next to a Home Hut (k <= 1) — place at least 2 hexes away."
             selectedKind == "farm" && !isFarmland -> "Farms can only be built on farmland hexes."
             selectedKind == "workshop" && !isWorkshopTerrain -> "Workshops can only be built on forest or urban hexes."
             selectedKind == "academy" && !isAcademyTerrain -> "Academies can only be built on urban or park hexes."
@@ -1513,6 +1580,33 @@ private fun HexSheetContent(
                             )
                         }
                     }
+                }
+            }
+        }
+        Surface(
+            color = Color(0xFFFFF8E8),
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(1.dp, Color(0xFFD4A359)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "${selectedSpec.label} perks: ${blueprintPerksSummary(selectedKind)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF3E2A1A),
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                var showBpGuide by remember(selectedKind) { mutableStateOf(false) }
+                IconButton(onClick = { showBpGuide = true }, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Outlined.Info, contentDescription = "Blueprint info", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+                if (showBpGuide) {
+                    FieldGuideDialog(entry = fieldGuideForStructure(selectedKind, 1), onDismiss = { showBpGuide = false })
                 }
             }
         }
@@ -1730,4 +1824,39 @@ private fun formatResources(r: Resources): String {
         if (r.science > 0) add("Science ${r.science}")
     }
     return if (parts.isEmpty()) "None" else parts.joinToString(" • ")
+}
+
+internal fun blueprintPerksSummary(kind: String): String = when (kind) {
+    "watchtower" -> "Vision k=2 • Reach k=8 • Frontier +50 Era"
+    "outpost" -> "Vision k=3 • Reach k=12 • +150 Granary Cap"
+    "farm" -> "Farmland • +2.0 Food/hr (60h cap) • Steward +20%"
+    "workshop" -> "Forest/Urban • +1.5W +1.0S / hr (72h cap)"
+    "academy" -> "Urban/Park • +0.8 Science/hr (72h cap)"
+    "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
+    "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
+    "monument" -> "Reach k=25 • +250 Granary Cap • Festivals"
+    else -> "Expands faction territory & vision"
+}
+
+internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String {
+    val mult = if (nextLevel >= 3) "2.3×" else "1.6×"
+    return when (kind) {
+        "farm" -> if (nextLevel == 2) "Vision k=2, Reach k=5, $mult output" else "Reach k=6, $mult output"
+        "workshop", "academy", "harbor" -> "$mult hourly output & wider reach"
+        "watchtower" -> if (nextLevel == 2) "Vision k=3, Reach k=10" else "Vision k=5, Reach k=12"
+        "outpost" -> if (nextLevel == 2) "Vision k=4, Reach k=15" else "Vision k=5, Reach k=18"
+        "market" -> if (nextLevel == 2) "Vision k=3, Reach k=6" else "Vision k=3, Reach k=8"
+        "monument" -> if (nextLevel == 2) "Vision k=3, Reach k=28" else "Vision k=5, Reach k=32"
+        else -> "Improved perks & wider reach"
+    }
+}
+
+private fun approxMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val rad = kotlin.math.PI / 180.0
+    val dLat = (lat2 - lat1) * rad
+    val dLon = (lon2 - lon1) * rad
+    val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+        kotlin.math.cos(lat1 * rad) * kotlin.math.cos(lat2 * rad) *
+        kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+    return 6_371_000.0 * 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
 }

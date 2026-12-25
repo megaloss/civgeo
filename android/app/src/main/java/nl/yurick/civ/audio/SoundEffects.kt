@@ -50,15 +50,17 @@ object SoundEffects {
         }
     }
 
-    fun play(context: Context, sound: CivSound, enabled: Boolean) {
+    fun play(context: Context, sound: CivSound, enabled: Boolean, volume: Float = 0.85f) {
         if (!enabled) return
+        val v = volume.coerceIn(0f, 1f)
+        if (v <= 0.01f) return
         runCatching {
             ensureInitialized(context)
             val sp = pool ?: return
             val id = soundIds[sound] ?: return
             val ready = synchronized(loadedIds) { id in loadedIds }
             if (ready) {
-                sp.play(id, 0.85f, 0.85f, 1, 0, 1.0f)
+                sp.play(id, v, v, 1, 0, 1.0f)
             }
         }
     }

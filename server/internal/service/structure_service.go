@@ -269,6 +269,22 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		if nearbyMarket {
 			return domain.StructureDTO{}, newAppError(http.StatusConflict, "market_too_close", "another Market already exists within 3 hexes")
 		}
+		if homeDisk, hdErr := geo.GridDisk(h3Index, 1); hdErr == nil {
+			var nearHome bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM structures
+					WHERE h3_index = ANY($1)
+					  AND kind = 'hut'
+					  AND status IN ('under_construction', 'active')
+				)
+			`, homeDisk).Scan(&nearHome); err != nil {
+				return domain.StructureDTO{}, err
+			}
+			if nearHome {
+				return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "too_close_to_home", "structures cannot be built next to a Home Hut (k <= 1) — place at least 2 hexes away")
+			}
+		}
 
 		econCfg, err := LoadEconomyConfig(ctx, tx)
 		if err != nil {
@@ -382,6 +398,22 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		}
 		if !terr.ContainsHex(h3Index) {
 			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "outside_territory", "this hex is outside your connected territory")
+		}
+		if homeDisk, hdErr := geo.GridDisk(h3Index, 1); hdErr == nil {
+			var nearHome bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM structures
+					WHERE h3_index = ANY($1)
+					  AND kind = 'hut'
+					  AND status IN ('under_construction', 'active')
+				)
+			`, homeDisk).Scan(&nearHome); err != nil {
+				return domain.StructureDTO{}, err
+			}
+			if nearHome {
+				return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "too_close_to_home", "structures cannot be built next to a Home Hut (k <= 1) — place at least 2 hexes away")
+			}
 		}
 
 		// No existing structure rows are locked here. Take the player lock only
