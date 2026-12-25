@@ -405,8 +405,11 @@ fun WorldMapScreen(
         state.displayLon,
         state.headingDeg,
         state.player?.avatarSpriteKey,
+        state.currentH3,
+        state.nearbyPlayers,
     ) {
         val style = mapStyleReady ?: return@LaunchedEffect
+        val hasCoLocatedAlly = state.currentH3 != null && state.nearbyPlayers.any { it.h3Index == state.currentH3 }
         style.getSourceAs<GeoJsonSource>(SRC_SELF)
             ?.setGeoJson(
                 GeoJsonBuilder.buildSelfMarkerGeoJson(
@@ -414,6 +417,7 @@ fun WorldMapScreen(
                     state.displayLon,
                     state.headingDeg,
                     state.player?.avatarSpriteKey.orEmpty(),
+                    hasCoLocatedAlly = hasCoLocatedAlly,
                 ),
             )
     }
@@ -1565,7 +1569,8 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_TRAIL_LINE, GeoJsonBuilder.buildTrailRouteGeoJson(state.activeTrail)))
     style.addSource(GeoJsonSource(SRC_TRAIL_POINTS, GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail)))
     style.addSource(GeoJsonSource(SRC_STORMS, GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById)))
-    style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById, selfH3 = state.currentH3)))
+    val initHasCoLocatedAlly = state.currentH3 != null && state.nearbyPlayers.any { it.h3Index == state.currentH3 }
     style.addSource(
         GeoJsonSource(
             SRC_SELF,
@@ -1574,6 +1579,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
                 state.displayLon,
                 state.headingDeg,
                 state.player?.avatarSpriteKey.orEmpty(),
+                hasCoLocatedAlly = initHasCoLocatedAlly,
             ),
         ),
     )
@@ -2061,6 +2067,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addLayer(
         SymbolLayer("players-symbol", SRC_PLAYERS).withProperties(
             iconImage(Expression.get("icon")),
+            iconOpacity(Expression.get("opacity")),
             iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             iconSize(
                 Expression.interpolate(
@@ -2099,6 +2106,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
             .withFilter(Expression.neq(Expression.get("icon"), Expression.literal("")))
             .withProperties(
                 iconImage(Expression.get("icon")),
+                iconOpacity(Expression.get("opacity")),
                 iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 iconOffset(arrayOf(0f, -6f)),
                 iconSize(
@@ -2186,7 +2194,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_STORMS)
         ?.setGeoJson(GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
-        ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById))
+        ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById, selfH3 = state.currentH3))
 }
 
 private fun handleMapFeatureTap(

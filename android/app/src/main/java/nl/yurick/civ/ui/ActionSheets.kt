@@ -211,6 +211,7 @@ fun ActionSheetHost(
                     territory = territory,
                     previewBuildKind = previewBuildKind,
                     isInRange = sheet.hex.h3Index in inRangeH3,
+                    hasVerifiedLocation = inRangeH3.isNotEmpty(),
                     isInHomePlaceRange = sheet.hex.h3Index in homePlaceH3 || sheet.hex.h3Index in inRangeH3,
                     structuresOnThisHex = structuresOnHex.values.filter { it.h3Index == sheet.hex.h3Index },
                     isBusy = isBusy,
@@ -1156,6 +1157,7 @@ private fun HexSheetContent(
     territory: TerritoryDto,
     previewBuildKind: String?,
     isInRange: Boolean,
+    hasVerifiedLocation: Boolean = isInRange,
     isInHomePlaceRange: Boolean,
     structuresOnThisHex: List<StructureDto>,
     isBusy: Boolean,
@@ -1231,6 +1233,7 @@ private fun HexSheetContent(
                 val mins = cooldownMins % 60
                 if (hrs > 0) "Harvested • Ready in ${hrs}h ${mins}m" else "Harvested • Ready in ${mins}m"
             }
+            !hasVerifiedLocation -> "Verify GPS to $verb"
             !isInRange -> "Move closer to $verb"
             node == "food_fish" -> verb
             else -> "$verb (${formatResources(yields)})"
@@ -1370,7 +1373,11 @@ private fun HexSheetContent(
                 (player.coins >= selectedSpec.coinCost)
             )
         Text(
-            text = if (isInRange) "Start Co-op Structure" else "Start Co-op Structure (Move closer to build)",
+            text = when {
+                isInRange -> "Start Co-op Structure"
+                !hasVerifiedLocation -> "Start Co-op Structure (GPS verification needed)"
+                else -> "Start Co-op Structure (Move closer to build)"
+            },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
@@ -1502,6 +1509,7 @@ private fun HexSheetContent(
             ) {
                 Text(
                     when {
+                        !hasVerifiedLocation -> "Verify GPS to build (walk 15m or Settings → Recover Location)"
                         !isInRange -> "Move closer to build"
                         isMarketSelected && marketBlockedReason != null -> "Cannot charter Market here"
                         isMarketSelected && !canAffordMarket -> "Need ${selectedSpec.cost.wood}W • ${selectedSpec.cost.stone}S • ${selectedSpec.coinCost} Coins"

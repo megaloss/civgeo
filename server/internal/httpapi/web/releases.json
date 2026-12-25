@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.16.1",
+    "build": 22,
+    "date": "2026-12-25",
+    "title": "Home Indoor GPS Revalidation & Co-Located Player Visibility",
+    "highlights": [
+      "Fixed a Home indoor GPS drift lockout where reopening the app inside k <= 1 of your own active Home Hut could leave location verification paused and block adjacent hex builds.",
+      "Updated build and harvest prompts to clearly show when GPS verification is needed instead of 'Move closer to build'.",
+      "Co-located players sharing the same H3 hex now fan out slightly inside the hex with translucent (0.85 opacity) self and ally avatars so everyone stays visible."
+    ]
+  },
+  {
     "version": "0.16.0",
     "build": 21,
     "date": "2026-12-25",

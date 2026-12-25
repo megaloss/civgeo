@@ -412,3 +412,61 @@ func TestLocationPostgresStaleHomeBaselineVerifiesOnSingleReopenFix(t *testing.T
 		t.Fatalf("stale home reopen DB state wrong: h3=%v verified_at=%v", dbH3, dbVerifiedAt)
 	}
 }
+
+func TestLocationPostgresHomeIndoorDriftRevalidatesWithoutMovingAnchor(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	playerID := createEraIntegrationPlayer(t, ctx, pool, "security-home-indoor-drift", 100)
+	const lat = 52.1045
+	const lon = 4.5255
+	homeCell := insertEraLocationHex(t, ctx, pool, "security-home-indoor-drift-test", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	driftLat := lat + 0.00022 // ~24.5m north, still inside k <= 1 of own active Home Hut
+	insertEraLocationHex(t, ctx, pool, "security-home-indoor-drift-test", driftLat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	var homeID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, cost, progress, vision_radius, build_radius, level, completed_at)
+		SELECT $1, faction_id, $2, 'hut', 'active', '{"food":0,"wood":15,"stone":5,"science":0}', '{"food":0,"wood":15,"stone":5,"science":0}', 5, 8, 1, now()
+		FROM players WHERE id = $2
+		RETURNING id::text
+	`, homeCell, playerID).Scan(&homeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE players SET home_structure_id = $3,
+		       last_reported_h3 = $2, last_reported_lat = $4,
+		       last_reported_lon = $5, last_reported_at = now() - interval '3 hours',
+		       last_h3 = $2, last_lat = $4, last_lon = $5,
+		       verified_location_at = now() - interval '3 hours', last_location_at = now() - interval '3 hours',
+		       location_revalidation_required = TRUE
+		WHERE id = $1
+	`, playerID, homeCell, homeID, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+
+	world := NewWorldService(pool, config.Config{VisionRadius: 0, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}, eventbus.NewInMemoryBus(nil))
+	resp, err := world.UpdateLocation(ctx, playerID, LocationRequest{Lat: driftLat, Lon: lon, AccuracyM: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MovementAccepted || resp.DistanceGainedM != 0 || len(resp.NewlyDiscoveredH3) != 0 || resp.Player.EraScore != 100 {
+		t.Fatalf("home indoor drift granted movement rewards: %+v", resp)
+	}
+	if resp.CurrentH3 != homeCell || len(resp.InRangeH3) == 0 {
+		t.Fatalf("home indoor drift did not restore in_range_h3: %+v", resp)
+	}
+
+	var dbLat, dbLon float64
+	var dbRequired bool
+	if err := pool.QueryRow(ctx, `
+		SELECT last_lat, last_lon, location_revalidation_required FROM players WHERE id = $1
+	`, playerID).Scan(&dbLat, &dbLon, &dbRequired); err != nil {
+		t.Fatal(err)
+	}
+	if dbRequired {
+		t.Fatal("expected location_revalidation_required to clear on indoor Home drift fix")
+	}
+	if dbLat != lat || dbLon != lon {
+		t.Fatalf("home indoor drift moved verified anchor: got (%v, %v), want (%v, %v)", dbLat, dbLon, lat, lon)
+	}
+}

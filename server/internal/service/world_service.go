@@ -847,6 +847,12 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 				// fixed until credible movement; gameplay location is still unverified.
 				onboardingRevalidated = true
 			}
+		} else if hasVerifiedAnchor && req.AccuracyM <= 50 && isWithinOwnActiveHome(ctx, tx, playerID, *verifiedH3) && isWithinOwnActiveHome(ctx, tx, playerID, currentH3) {
+			// Normal indoor GPS drift (16–45m) while both the trusted anchor and
+			// current accurate fix remain inside k <= 1 of the player's own active
+			// Home Hut refreshes trust without moving the anchor or granting rewards.
+			revalidationRequired = false
+			revalidated = true
 		} else {
 			revalidationRequired = true
 		}

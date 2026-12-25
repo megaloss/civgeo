@@ -538,22 +538,48 @@ object GeoJsonBuilder {
     fun buildNearbyPlayersGeoJson(
         players: Collection<NearbyPlayerDto>,
         hexesById: Map<String, HexDto>,
+        selfH3: String? = null,
     ): String {
+        val grouped = players
+            .filter { hexesById[it.h3Index]?.isActive == true }
+            .sortedBy { it.playerId }
+            .groupBy { it.h3Index }
         val features = buildJsonArray {
-            for (p in players) {
-                if (hexesById[p.h3Index]?.isActive != true) continue
-                add(
-                    pointFeature(
-                        lon = p.center.lon,
-                        lat = p.center.lat,
-                        properties = buildJsonObject {
-                            put("player_id", p.playerId)
-                            put("username", p.username)
-                            put("h3_index", p.h3Index)
-                            put("icon", p.avatarSpriteKey?.takeIf { it.isNotBlank() } ?: "player_ally")
-                        },
-                    ),
-                )
+            for ((h3, group) in grouped) {
+                val sharesWithSelf = selfH3 != null && h3 == selfH3
+                val useRing = group.size >= 2
+                val useOffset = sharesWithSelf || useRing
+                val opacity = if (useOffset) 0.85 else 1.0
+                for ((i, p) in group.withIndex()) {
+                    val (lat, lon) = when {
+                        useRing -> {
+                            val angleShift = if (sharesWithSelf) PI / group.size else 0.0
+                            val angle = (2.0 * PI * i) / group.size + angleShift
+                            Pair(
+                                p.center.lat + cos(angle) * 0.00010,
+                                p.center.lon + sin(angle) * 0.00015,
+                            )
+                        }
+                        sharesWithSelf -> Pair(
+                            p.center.lat + 0.00010,
+                            p.center.lon + 0.00015,
+                        )
+                        else -> Pair(p.center.lat, p.center.lon)
+                    }
+                    add(
+                        pointFeature(
+                            lon = lon,
+                            lat = lat,
+                            properties = buildJsonObject {
+                                put("player_id", p.playerId)
+                                put("username", p.username)
+                                put("h3_index", p.h3Index)
+                                put("icon", p.avatarSpriteKey?.takeIf { it.isNotBlank() } ?: "player_ally")
+                                put("opacity", opacity)
+                            },
+                        ),
+                    )
+                }
             }
         }
         return featureCollection(features)
@@ -564,6 +590,7 @@ object GeoJsonBuilder {
         lon: Double?,
         bearingDeg: Float = 0f,
         avatarSpriteKey: String = "",
+        hasCoLocatedAlly: Boolean = false,
     ): String {
         val features = buildJsonArray {
             if (lat != null && lon != null) {
@@ -575,6 +602,7 @@ object GeoJsonBuilder {
                             put("self", true)
                             put("bearing", bearingDeg.toDouble())
                             put("icon", avatarSpriteKey)
+                            put("opacity", if (hasCoLocatedAlly) 0.85 else 1.0)
                         },
                     ),
                 )

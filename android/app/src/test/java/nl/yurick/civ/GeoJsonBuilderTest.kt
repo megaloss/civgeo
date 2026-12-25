@@ -232,6 +232,27 @@ class GeoJsonBuilderTest {
         val selfJson = GeoJsonBuilder.buildSelfMarkerGeoJson(52.016, 4.383, bearingDeg = 135f)
         val selfFeat = Json.parseToJsonElement(selfJson).jsonObject["features"]!!.jsonArray[0].jsonObject
         assertEquals(135.0, selfFeat["properties"]!!.jsonObject["bearing"]!!.jsonPrimitive.double, 0.01)
+
+        val allyA = NearbyPlayerDto("p-a", "alice", "fac-1", sampleHex.h3Index, sampleHex.center!!, "2026-01-01T00:00:00Z")
+        val allyB = NearbyPlayerDto("p-b", "bob", "fac-1", sampleHex.h3Index, sampleHex.center!!, "2026-01-01T00:00:00Z")
+        val stackedJson = GeoJsonBuilder.buildNearbyPlayersGeoJson(listOf(allyA, allyB), structureHexes, selfH3 = sampleHex.h3Index)
+        val stackedFeatures = Json.parseToJsonElement(stackedJson).jsonObject["features"]!!.jsonArray
+        assertEquals(2, stackedFeatures.size)
+        val c0 = stackedFeatures[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        val c1 = stackedFeatures[1].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        assertTrue(c0[0].jsonPrimitive.double != c1[0].jsonPrimitive.double || c0[1].jsonPrimitive.double != c1[1].jsonPrimitive.double)
+        assertEquals(0.85, stackedFeatures[0].jsonObject["properties"]!!.jsonObject["opacity"]!!.jsonPrimitive.double, 0.001)
+        assertEquals(0.85, stackedFeatures[1].jsonObject["properties"]!!.jsonObject["opacity"]!!.jsonPrimitive.double, 0.001)
+
+        val soloCoLocatedJson = GeoJsonBuilder.buildNearbyPlayersGeoJson(listOf(allyA), structureHexes, selfH3 = sampleHex.h3Index)
+        val soloFeat = Json.parseToJsonElement(soloCoLocatedJson).jsonObject["features"]!!.jsonArray[0].jsonObject
+        val soloCoords = soloFeat["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
+        assertTrue(soloCoords[0].jsonPrimitive.double != sampleHex.center!!.lon)
+        assertEquals(0.85, soloFeat["properties"]!!.jsonObject["opacity"]!!.jsonPrimitive.double, 0.001)
+
+        val selfSharedJson = GeoJsonBuilder.buildSelfMarkerGeoJson(52.016, 4.383, bearingDeg = 0f, hasCoLocatedAlly = true)
+        val selfSharedFeat = Json.parseToJsonElement(selfSharedJson).jsonObject["features"]!!.jsonArray[0].jsonObject
+        assertEquals(0.85, selfSharedFeat["properties"]!!.jsonObject["opacity"]!!.jsonPrimitive.double, 0.001)
     }
 
     @Test
