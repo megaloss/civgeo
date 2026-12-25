@@ -748,6 +748,9 @@ object StructureBlueprints {
     val specs: Map<String, Spec> = linkedMapOf(
         "hut" to Spec("hut", "Home Hut", Resources(wood = 15, stone = 5), visionRadius = 5, buildRadius = 8),
         "farm" to Spec("farm", "Polder Farm", Resources(wood = 45, stone = 25), visionRadius = 1, buildRadius = 4),
+        "workshop" to Spec("workshop", "Lumber Mill", Resources(wood = 40, stone = 20), visionRadius = 1, buildRadius = 4),
+        "academy" to Spec("academy", "School & Chapel", Resources(wood = 35, stone = 35), visionRadius = 2, buildRadius = 6),
+        "harbor" to Spec("harbor", "Canal Pier", Resources(wood = 45, stone = 25), visionRadius = 2, buildRadius = 5),
         "market" to Spec("market", "Market", Resources(wood = 50, stone = 40), visionRadius = 2, buildRadius = 4, coinCost = 50),
         "watchtower" to Spec("watchtower", "Watchtower", Resources(wood = 30, stone = 15), visionRadius = 2, buildRadius = 8),
         "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
@@ -1003,5 +1006,22 @@ data class ResearchTechResponse(
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     val tree: TechTreeDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class UpgradeStructureResponse(
+    val structure: StructureDto,
+    val title: String,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class CollectStructureResponse(
+    val structure: StructureDto,
+    val collected: Resources = Resources(),
+    @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     val player: PlayerProfile,
 )

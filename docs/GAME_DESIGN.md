@@ -182,7 +182,14 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 | **Watchtower** (`watchtower`) | `Wood 30, Stone 15` | `k = 2` (19 hexes) | **`8`** | Extends vision & connected build territory when active |
 | **Outpost** (`outpost`) | `Food 30, Wood 50, Stone 40` | `k = 3` (37 hexes) | **`12`** | Extends vision & territory, claims `k = 1` hexes, and adds **`+150` Faction Granary Cap** |
 | **Monument** (`monument`) | `Food 40, Wood 60, Stone 80` | `k = 2` (19 hexes) | **`25`** | Extends vision & territory and adds **`+250` Faction Granary Cap** (**no Science perk**) |
-| **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to a **`120 Food` silo cap** (~60h); walk to `k <= 1` to harvest |
+| **Polder Farm** (`farm`) | `Wood 45, Stone 25` (`farmland` only, req: `Agriculture`) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+2.0 Food/hr`** up to **`120 Food`** (~60h); walk to `k <= 1` to harvest |
+| **Workshop** (`workshop`) | `Wood 40, Stone 20` (`forest`/`urban`, req: `Masonry`) | `k = 1` (7 hexes) | **`4`** | Passively stockpiles **`+1.5 Wood & +1.0 Stone/hr`** (72h cap; `Lv.2 ×1.6`, `Lv.3 ×2.3`); walk to `k <= 1` to collect |
+| **Academy** (`academy`) | `Wood 35, Stone 35` (`urban`/`park`, req: `Scouting`) | `k = 2` (19 hexes) | **`6`** | Passively stockpiles **`+0.8 Science/hr`** (72h cap; `Lv.2 ×1.6`, `Lv.3 ×2.3`); walk to `k <= 1` to collect |
+| **Harbor** (`harbor`) | `Wood 45, Stone 25` (adjacent `k = 1` to `water`, req: `Currency & Guilds`) | `k = 2` (19 hexes) | **`5`** | Passively stockpiles **`+1.2 Food & +0.4 Coins/hr`** (72h cap; `Lv.2 ×1.6`, `Lv.3 ×2.3`); walk to `k <= 1` to collect |
+
+* **Generic Multi-Level Structure Upgrades (`POST /api/v1/structures/{id}/upgrade`)** *(Iteration 11)*: Active non-`hut` structures (`farm`, `workshop`, `academy`, `harbor`, `watchtower`, `outpost`, `monument`, `market`) upgrade up to **Lv.3** while standing at `k <= 1` on an active-visible cell once the player holds the tier's required Tech and pays the resource/Coin cost (`+25 Era Score`, `StructureUpgraded` event, Steward share credit, and widened `vision_radius`/`build_radius` on Watchtower & Outpost upgrades).
+* **Unified Passive Collection (`POST /api/v1/structures/{id}/collect`)** *(Iteration 11)*: Collects accrued output from active `workshop`, `academy`, and `harbor` structures (`k <= 1`, active-visible cell, 72h cap, Steward `+20%/25%` bonus, Golden Age `+30%` bonus, `+2 Era Score`, `StructureCollected` event).
+* **Home Hut Lv.1 (`struct_hut.png`)**: Redrawn as a distinct primitive caveman-style shelter (stone & stitched hide lean-to with warm campfire) so upgrading to Lv.2 (*Homestead*) feels like a real visual leap.
 
 * **Co-Op Contributions & Completion**:
   * Any faction teammate inside their own connected territory around an `under_construction` site can contribute resources. Contributing requires `k <= 1` proximity unless the player owns a **Level 2+ Home Hut (`Homestead`+)** whose `build_radius` covers the site (**Remote Logistics**). The target must also be active for the requester through recent discovery or connected faction vision. Hidden physical actions are rejected. Covered hidden Remote Logistics still commits, but its response is empty `{}` so site progress, actor IDs, contributors, rewards, and profile state do not leak; a later visible sync reveals committed state.
@@ -398,4 +405,13 @@ See [docs/TODO.md](TODO.md) for upcoming tasks.
 ### Next Iterations
 * **Iteration 11**: Generic multi-level structure upgrades (`POST /api/v1/structures/{id}/upgrade`) + `Workshop`, `Academy`, and `Harbor` structures with distinct Minish Cap sprites.
 * **Iteration 12**: P2P `ancient_ruin` Relic trading, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
-* **Multi-Faction Territory Control**: Rival factions contesting `Outpost` borders.
+* **Iteration 13 — Evolving Kin Avatars & Subtle Perks**:
+  * Players choose one of **6 cozy fairy-tale Kin** on registration (plus a one-time free picker for existing accounts), staying inside the shared co-op faction for now while optionally supporting future rival/allied Multi-Faction splits:
+    1. **Woodland Elves** *(Emerald & Gold)*: `+10%` walk distance credit & `+1` Wood on tree chops.
+    2. **Hearth Dwarves** *(Terracotta & Brass)*: `+1` Stone on boulder/quarry & `-10%` Stone/Wood on own blueprints.
+    3. **Polder Halflings** *(Honey & Red Cap)*: `+10%` Food (nodes & Farms) & `+1` Coin on Granary/NPC trade.
+    4. **Riverkin (Otter/Foxfolk)** *(Aqua & Coral)*: Higher Fishing luck (better Golden Koi odds) & `+10%` Trail/Wandering Coins.
+    5. **Arcankin (Owl/Sages)** *(Indigo & Cyan)*: `+15%` Science (`civic_study` & first-hex) & `-5%` Tech Science cost.
+    6. **Vanguard Orcs** *(Crimson & Bronze)*: `+15%` Era & `+5 Coins` on Polder Storms, Frontier Expansions, and Outposts.
+  * **4 Visual Evolution Tiers** per Kin (`24` distinct warm Minish Cap sprites, used for both `player_self` inside the compass ring and `player_ally` markers): **Tier 1** (Era I–II, primitive/caveman), **Tier 2** (Era III–IV, medieval/renaissance), **Tier 3** (Era V–VI, industrial/modern), **Tier 4** (Era VII, future/horizon).
+* **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

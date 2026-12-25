@@ -98,6 +98,24 @@ var StructureBlueprints = map[string]StructureBlueprint{
 		VisionRadius: 1,
 		BuildRadius:  4,
 	},
+	"workshop": {
+		Kind:         "workshop",
+		Cost:         Resources{Wood: 40, Stone: 20},
+		VisionRadius: 1,
+		BuildRadius:  4,
+	},
+	"academy": {
+		Kind:         "academy",
+		Cost:         Resources{Wood: 35, Stone: 35},
+		VisionRadius: 2,
+		BuildRadius:  6,
+	},
+	"harbor": {
+		Kind:         "harbor",
+		Cost:         Resources{Wood: 45, Stone: 25},
+		VisionRadius: 2,
+		BuildRadius:  5,
+	},
 	"market": {
 		Kind:         "market",
 		Cost:         Resources{Wood: 50, Stone: 40},

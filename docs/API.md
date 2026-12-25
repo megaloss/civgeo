@@ -421,7 +421,16 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+### Structure Upgrades & Passive Collection *(Auth)*
+
+* **`POST /api/v1/structures/{id}/upgrade`**: Upgrades an active non-`hut` structure (`farm`, `workshop`, `academy`, `harbor`, `watchtower`, `outpost`, `market`, `monument`) up to Lv.3 while standing at `k <= 1` on an active-visible cell. Enforces required Tech (`403 tech_required`) and resource/Coin balance (`400 insufficient_resources`). Logs coin spends as `'structure_upgrade'`, credits `structure_shares`, awards `+25 Era Score`, and emits `StructureUpgraded`.
+* **`POST /api/v1/structures/{id}/collect`**: Collects accrued passive output from active `workshop` (`Wood + Stone`), `academy` (`Science`), or `harbor` (`Food + Coins`) structures within `k <= 1` on an active-visible cell (72h cap, Steward & Golden Age bonuses, `+2 Era Score`, `'harbor_income'` coin ledger, `StructureCollected` event).
+
+---
+
 ## Domain Events (`region_events`)
+* `StructureUpgraded`
+* `StructureCollected`
 * `TechResearched`
 * `TrailCompleted`
 * `PolderStormStarted`

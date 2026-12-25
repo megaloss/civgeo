@@ -103,6 +103,8 @@ fun ActionSheetHost(
     onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
     onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
     onOpenTechTree: () -> Unit = {},
+    onUpgradeStructure: (String) -> Unit = {},
+    onCollectStructure: (String) -> Unit = {},
 ) {
     if (sheet == null) return
 
@@ -199,6 +201,9 @@ fun ActionSheetHost(
                     onCollectMarketTax = onCollectMarketTax,
                     onNpcSell = onNpcSell,
                     onNpcBuy = onNpcBuy,
+                    onOpenTechTree = onOpenTechTree,
+                    onUpgradeStructure = { onUpgradeStructure(sheet.structure.id) },
+                    onCollectStructure = { onCollectStructure(sheet.structure.id) },
                 )
                 is SelectedSheet.Hex -> HexSheetContent(
                     hex = sheet.hex,
@@ -299,6 +304,8 @@ private fun StructureSheetContent(
     onNpcSell: (structureId: String, resource: String, batches: Int) -> Unit,
     onNpcBuy: (structureId: String, resource: String, batches: Int) -> Unit,
     onOpenTechTree: () -> Unit = {},
+    onUpgradeStructure: () -> Unit = {},
+    onCollectStructure: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
@@ -309,8 +316,46 @@ private fun StructureSheetContent(
             structure.level == 2 -> "Homestead (Lv.2)"
             else -> "Home Hut (Lv.1)"
         }
-        "farm" -> "Polder Farm"
-        "market" -> "Market"
+        "farm" -> when {
+            structure.level >= 3 -> "Greenhouse Complex (Lv.3)"
+            structure.level == 2 -> "Windmill Estate (Lv.2)"
+            else -> "Polder Farm (Lv.1)"
+        }
+        "workshop" -> when {
+            structure.level >= 3 -> "Solar Fab (Lv.3)"
+            structure.level == 2 -> "Steam Factory (Lv.2)"
+            else -> "Timber Lumber Mill (Lv.1)"
+        }
+        "academy" -> when {
+            structure.level >= 3 -> "Research Institute (Lv.3)"
+            structure.level == 2 -> "Grand University (Lv.2)"
+            else -> "Village School & Chapel (Lv.1)"
+        }
+        "harbor" -> when {
+            structure.level >= 3 -> "Hydro Grid (Lv.3)"
+            structure.level == 2 -> "Canal Lock & Tollhouse (Lv.2)"
+            else -> "Canal Pier & Dock (Lv.1)"
+        }
+        "market" -> when {
+            structure.level >= 3 -> "World Exchange (Lv.3)"
+            structure.level == 2 -> "Guild Exchange (Lv.2)"
+            else -> "Market (Lv.1)"
+        }
+        "watchtower" -> when {
+            structure.level >= 3 -> "Radar Tower (Lv.3)"
+            structure.level == 2 -> "Stone Keep (Lv.2)"
+            else -> "Watchtower (Lv.1)"
+        }
+        "outpost" -> when {
+            structure.level >= 3 -> "Rail Station (Lv.3)"
+            structure.level == 2 -> "Walled Burgh (Lv.2)"
+            else -> "Outpost (Lv.1)"
+        }
+        "monument" -> when {
+            structure.level >= 3 -> "Horizon Spire (Lv.3)"
+            structure.level == 2 -> "Civic Cathedral (Lv.2)"
+            else -> "Monument (Lv.1)"
+        }
         else -> structure.kind.replaceFirstChar { it.uppercase() }
     }
     Row(
@@ -459,6 +504,96 @@ private fun StructureSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(harvestLabel)
+        }
+    }
+
+    if (structure.status == "active" && structure.kind in setOf("workshop", "academy", "harbor")) {
+        val outputSummary = when (structure.kind) {
+            "workshop" -> "Produces +1.5W / +1.0S per hr (72h cap)"
+            "academy" -> "Produces +0.8 Science per hr (72h cap)"
+            else -> "Produces +1.2 Food / +0.4 Coins per hr (72h cap)"
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        Text(
+            text = outputSummary,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+        )
+        Button(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onCollectStructure()
+            },
+            enabled = !isBusy && isInRange,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (isInRange) "Collect Output" else "Move closer (k <= 1) to collect")
+        }
+    }
+
+    if (structure.status == "active" && structure.kind != "hut" && player != null) {
+        val upgradeSpec = nextStructureUpgradeSpec(structure.kind, structure.level)
+        if (upgradeSpec != null) {
+            val hasTech = upgradeSpec.requiredTech in player.unlockedTechs
+            val canAfford = player.resources.canAfford(upgradeSpec.cost) && player.coins >= upgradeSpec.coinCost
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+                border = BorderStroke(1.dp, Color(0xFFD4A359)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(structureDrawableRes(structure.kind, "active", structure.level + 1)),
+                            contentDescription = upgradeSpec.title,
+                            modifier = Modifier.size(36.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Upgrade → Lv.${structure.level + 1} ${upgradeSpec.title}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = formatResources(upgradeSpec.cost) + (if (upgradeSpec.coinCost > 0) " • ${upgradeSpec.coinCost}c" else ""),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                    if (!hasTech) {
+                        Text(
+                            text = "Requires Tech: ${upgradeSpec.requiredTechTitle}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Button(onClick = onOpenTechTree, modifier = Modifier.fillMaxWidth()) {
+                            Text("Open Tech Tree")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onUpgradeStructure()
+                            },
+                            enabled = !isBusy && isInRange && canAfford,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                when {
+                                    !isInRange -> "Walk closer (k <= 1) to upgrade"
+                                    !canAfford -> "Need more resources / Coins"
+                                    else -> "Upgrade to ${upgradeSpec.title} (+25 Era)"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1215,8 +1350,10 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     } else {
-        val allowedKinds = listOf("watchtower", "outpost", "monument", "farm", "market")
+        val allowedKinds = listOf("watchtower", "outpost", "monument", "farm", "workshop", "academy", "harbor", "market")
         val isFarmland = hex.terrainType == "farmland"
+        val isWorkshopTerrain = hex.terrainType == "forest" || hex.terrainType == "urban"
+        val isAcademyTerrain = hex.terrainType == "urban" || hex.terrainType == "park"
         val selectedKind = previewBuildKind
             ?.takeIf { it in allowedKinds && (it != "farm" || isFarmland) }
             ?: if (isFarmland) "farm" else "watchtower"
@@ -1245,6 +1382,9 @@ private fun HexSheetContent(
         val requiredTechForKind: (String) -> Pair<String, String>? = { kind ->
             when (kind) {
                 "farm" -> "agriculture" to "Agriculture"
+                "workshop" -> "masonry" to "Masonry"
+                "academy" -> "scouting" to "Scouting"
+                "harbor" -> "currency_guilds" to "Currency & Guilds"
                 "outpost" -> "masonry" to "Masonry"
                 "market" -> "currency_guilds" to "Currency & Guilds"
                 "monument" -> "grand_architecture" to "Grand Architecture"
@@ -1256,8 +1396,9 @@ private fun HexSheetContent(
         val selectedTechLocked = selectedTechReq != null && selectedTechReq.first !in unlockedTechs
         val rows = listOf(
             listOf("watchtower", "outpost"),
-            listOf("monument", "farm"),
-            listOf("market"),
+            listOf("farm", "workshop"),
+            listOf("academy", "harbor"),
+            listOf("monument", "market"),
         )
         for (rowKinds in rows) {
             Row(
@@ -1268,7 +1409,12 @@ private fun HexSheetContent(
                     val spec = StructureBlueprints.specs.getValue(kind)
                     val techReq = requiredTechForKind(kind)
                     val techLocked = techReq != null && techReq.first !in unlockedTechs
-                    val cardEnabled = kind != "farm" || isFarmland
+                    val cardEnabled = when (kind) {
+                        "farm" -> isFarmland
+                        "workshop" -> isWorkshopTerrain
+                        "academy" -> isAcademyTerrain
+                        else -> true
+                    }
                     val selected = spec.kind == selectedKind && cardEnabled
                     val marketOk = kind != "market" || (hex.marketCommercialOk && !hex.marketSpacingBlocked)
                     Card(
@@ -1309,8 +1455,11 @@ private fun HexSheetContent(
                             )
                             Text(
                                 text = when {
-                                    !cardEnabled -> "Farmland only"
+                                    !cardEnabled && kind == "farm" -> "Farmland only"
+                                    !cardEnabled && kind == "workshop" -> "Forest / Urban"
+                                    !cardEnabled && kind == "academy" -> "Urban / Park"
                                     techLocked -> "Tech: ${techReq!!.second}"
+                                    kind == "harbor" -> "Next to water"
                                     kind == "market" && hex.marketSpacingBlocked -> "Too close (<4 hexes)"
                                     kind == "market" && !hex.marketCommercialOk -> "Near shop (k<=2)"
                                     kind == "market" -> "Charter (instant)"
@@ -1422,12 +1571,43 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
             level == 2 -> R.drawable.struct_hut_lv2
             else -> R.drawable.struct_hut
         }
-        "farm" -> R.drawable.struct_farm
+        "farm" -> if (level >= 2) R.drawable.struct_farm_lv2 else R.drawable.struct_farm
+        "workshop" -> if (level >= 2) R.drawable.struct_workshop_lv2 else R.drawable.struct_workshop_lv1
+        "academy" -> if (level >= 2) R.drawable.struct_academy_lv2 else R.drawable.struct_academy_lv1
+        "harbor" -> if (level >= 2) R.drawable.struct_harbor_lv2 else R.drawable.struct_harbor_lv1
         "market" -> R.drawable.struct_market
-        "outpost" -> R.drawable.struct_outpost
-        "monument" -> R.drawable.struct_monument
-        else -> R.drawable.struct_watchtower
+        "outpost" -> if (level >= 2) R.drawable.struct_outpost_lv2 else R.drawable.struct_outpost
+        "monument" -> if (level >= 2) R.drawable.struct_monument_lv2 else R.drawable.struct_monument
+        else -> if (level >= 2) R.drawable.struct_watchtower_lv2 else R.drawable.struct_watchtower
     }
+}
+
+private data class StructureUpgradeUiSpec(
+    val title: String,
+    val requiredTech: String,
+    val requiredTechTitle: String,
+    val cost: Resources,
+    val coinCost: Int = 0,
+)
+
+private fun nextStructureUpgradeSpec(kind: String, currentLevel: Int): StructureUpgradeUiSpec? = when (kind to currentLevel + 1) {
+    "farm" to 2 -> StructureUpgradeUiSpec("Windmill Estate", "irrigation", "Irrigation", Resources(wood = 55, stone = 35))
+    "farm" to 3 -> StructureUpgradeUiSpec("Greenhouse Complex", "steam_workshops", "Steam & Workshops", Resources(wood = 85, stone = 65), 25)
+    "workshop" to 2 -> StructureUpgradeUiSpec("Steam Factory", "steam_workshops", "Steam & Workshops", Resources(wood = 60, stone = 50), 20)
+    "workshop" to 3 -> StructureUpgradeUiSpec("Solar Fab", "electric_mobility", "Electric Mobility", Resources(wood = 90, stone = 80), 40)
+    "academy" to 2 -> StructureUpgradeUiSpec("Grand University", "antiquities", "Antiquities", Resources(wood = 65, stone = 65), 25)
+    "academy" to 3 -> StructureUpgradeUiSpec("Research Institute", "research_university", "Research University", Resources(wood = 100, stone = 100), 50)
+    "market" to 2 -> StructureUpgradeUiSpec("Guild Exchange", "banking", "Banking", Resources(wood = 60, stone = 50), 30)
+    "market" to 3 -> StructureUpgradeUiSpec("World Exchange", "telegraph_exchange", "Telegraph & Exchange", Resources(wood = 95, stone = 85), 60)
+    "harbor" to 2 -> StructureUpgradeUiSpec("Canal Lock & Tollhouse", "banking", "Banking", Resources(wood = 60, stone = 45), 20)
+    "harbor" to 3 -> StructureUpgradeUiSpec("Hydro Grid", "arcology_grid", "Arcology & Smart Grid", Resources(wood = 95, stone = 80), 45)
+    "watchtower" to 2 -> StructureUpgradeUiSpec("Stone Keep", "grand_architecture", "Grand Architecture", Resources(wood = 45, stone = 45))
+    "watchtower" to 3 -> StructureUpgradeUiSpec("Radar Tower", "regional_radar", "Regional Radar", Resources(wood = 70, stone = 75), 30)
+    "outpost" to 2 -> StructureUpgradeUiSpec("Walled Burgh", "urban_planning", "Urban Planning", Resources(food = 40, wood = 75, stone = 65), 25)
+    "outpost" to 3 -> StructureUpgradeUiSpec("Rail Station", "railways", "Railways", Resources(food = 60, wood = 110, stone = 95), 50)
+    "monument" to 2 -> StructureUpgradeUiSpec("Civic Cathedral", "urban_planning", "Urban Planning", Resources(food = 50, wood = 85, stone = 110), 40)
+    "monument" to 3 -> StructureUpgradeUiSpec("Horizon Spire", "horizon_spire", "Horizon Spire", Resources(food = 100, wood = 160, stone = 180), 120)
+    else -> null
 }
 
 internal fun findingDrawableRes(kind: String): Int = when (kind) {

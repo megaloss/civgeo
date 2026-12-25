@@ -112,6 +112,25 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 	if kind == "farm" && terrainType != "farmland" {
 		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "Farms can only be built on farmland hexes")
 	}
+	if kind == "workshop" && terrainType != "forest" && terrainType != "urban" {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "Workshops can only be built on forest or urban hexes")
+	}
+	if kind == "academy" && terrainType != "urban" && terrainType != "park" {
+		return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "Academies can only be built on urban or park hexes")
+	}
+	if kind == "harbor" {
+		disk, dErr := geo.GridDisk(h3Index, 1)
+		if dErr != nil {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_h3", "invalid h3_index")
+		}
+		var hasWater bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hexes WHERE h3_index = ANY($1) AND terrain_type = 'water')`, disk).Scan(&hasWater); err != nil {
+			return domain.StructureDTO{}, fmt.Errorf("check harbor water neighbor: %w", err)
+		}
+		if !hasWater {
+			return domain.StructureDTO{}, newAppError(http.StatusBadRequest, "invalid_terrain", "Harbors must be built adjacent to water")
+		}
+	}
 
 	costRaw, err := json.Marshal(blueprint.Cost)
 	if err != nil {
@@ -604,7 +623,7 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	var ev eventbus.Event
 	callerCaravanCoins := 0
 	if completed {
-		if st.Kind == "farm" {
+		if st.Kind == "farm" || st.Kind == "workshop" || st.Kind == "academy" || st.Kind == "harbor" {
 			err = tx.QueryRow(ctx, `
 				UPDATE structures
 				SET progress = $1, status = 'active', completed_at = now(), stored_food = 0, last_produced_at = now()

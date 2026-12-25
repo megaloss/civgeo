@@ -26,7 +26,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 
 ---
 
-## Complete Sprite Inventory (49 Sprites)
+## Complete Sprite Inventory (54 Sprites)
 
 | Sprite ID | Display Name | Category | Mode | Primary Hex Palette | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -54,18 +54,23 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `find_rare_relic` | Rare Relic (Exclusive) | Rare Finding | Interactive overlay | `#E01E68`, `#FF629C`, `#FFD84A` | Approved & Integrated |
 | `find_ancient_ruin` | Ancient Ruin (Co-op) | Rare Finding | Interactive overlay | `#7C38C8`, `#B878F8`, `#D6CEDC` | Approved & Integrated |
 | `find_resource_cache` | Treasure Chest (Co-op) | Rare Finding | Interactive overlay | `#D88A1E`, `#FFD448`, `#2AD8E8` | Approved & Integrated |
-| `struct_hut` | Home Hut (Lv.1) | Structure | Interactive overlay | `#E6A832`, `#C47E1E`, `#52BE54` | Approved & Integrated |
+| `struct_hut` | Home Hut (Lv.1, Caveman Shelter) | Structure | Interactive overlay | `#D0985C`, `#9A8A76`, `#FF8622` | Approved & Integrated |
 | `struct_hut_lv2` | Home Homestead (Lv.2) | Structure | Interactive overlay | `#D45B3E`, `#F07C56`, `#E8B848` | Approved & Integrated |
 | `struct_hut_lv3` | Home Lodge (Lv.3) | Structure | Interactive overlay | `#2A7A5E`, `#46A882`, `#5CE4FF` | Approved & Integrated |
 | `struct_hut_lv4` | Home Citadel (Lv.4) | Structure | Interactive overlay | `#F4EEE0`, `#286EE0`, `#FFD448` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
 | `struct_farm_lv2` | Windmill Estate (Lv.2) | Structure | Tech / Upgrade art | `#D89A3E`, `#C84E3C`, `#FFE074` | Approved & Integrated |
-| `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Tech / Upgrade art | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |
-| `struct_academy_lv1` | Village School & Chapel | Structure | Tech / Upgrade art | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
-| `struct_harbor_lv1` | Canal Pier & Dock | Structure | Tech / Upgrade art | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |
+| `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Interactive overlay | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |
+| `struct_workshop_lv2` | Steam Factory (Lv.2) | Structure | Interactive overlay | `#B84438`, `#D89A32`, `#88847C` | Approved & Integrated |
+| `struct_academy_lv1` | Village School & Chapel | Structure | Interactive overlay | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
+| `struct_academy_lv2` | Grand University (Lv.2) | Structure | Interactive overlay | `#F2E4C2`, `#3A6CA8`, `#FFD448` | Approved & Integrated |
+| `struct_harbor_lv1` | Canal Pier & Dock | Structure | Interactive overlay | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |
+| `struct_harbor_lv2` | Canal Lock & Tollhouse | Structure | Interactive overlay | `#B85A3A`, `#3CA4E0`, `#FFD448` | Approved & Integrated |
 | `struct_market` | Market / Trading Stall | Structure | Interactive overlay | `#D84438`, `#FAF0D2`, `#FFD448` | Approved & Integrated |
 | `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
+| `struct_watchtower_lv2` | Stone Keep (Lv.2) | Structure | Interactive overlay | `#C8C2B4`, `#246CE0`, `#FFB830` | Approved & Integrated |
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
+| `struct_outpost_lv2` | Walled Burgh (Lv.2) | Structure | Interactive overlay | `#DFD4BE`, `#C83E38`, `#FFD448` | Approved & Integrated |
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
 | `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Tech / Upgrade art | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
 | `struct_building` | Under Construction | Structure | Interactive overlay | `#F08020`, `#FFA840`, `#C48A48` | Approved & Integrated |

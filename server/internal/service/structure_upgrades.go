@@ -1,0 +1,428 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"time"
+
+	"civ-server/internal/domain"
+	"civ-server/internal/geo"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	PassiveCollectCapHours = 72.0
+	UpgradeEraReward       = 25
+	CollectEraReward       = 2
+)
+
+// StructureUpgradeSpec defines the requirements and stat changes for upgrading an active non-hut structure.
+type StructureUpgradeSpec struct {
+	Kind            string
+	NextLevel       int
+	Title           string
+	RequiredTech    string
+	Cost            domain.Resources
+	CoinCost        int
+	NewVisionRadius int
+	NewBuildRadius  int
+}
+
+var structureUpgradeSpecs = []StructureUpgradeSpec{
+	// Agriculture
+	{Kind: "farm", NextLevel: 2, Title: "Windmill Estate", RequiredTech: "irrigation", Cost: domain.Resources{Wood: 55, Stone: 35}, NewVisionRadius: 2, NewBuildRadius: 5},
+	{Kind: "farm", NextLevel: 3, Title: "Greenhouse Complex", RequiredTech: "steam_workshops", Cost: domain.Resources{Wood: 85, Stone: 65}, CoinCost: 25, NewVisionRadius: 2, NewBuildRadius: 6},
+	// Industry
+	{Kind: "workshop", NextLevel: 2, Title: "Steam Factory", RequiredTech: "steam_workshops", Cost: domain.Resources{Wood: 60, Stone: 50}, CoinCost: 20, NewVisionRadius: 2, NewBuildRadius: 5},
+	{Kind: "workshop", NextLevel: 3, Title: "Solar Fab", RequiredTech: "electric_mobility", Cost: domain.Resources{Wood: 90, Stone: 80}, CoinCost: 40, NewVisionRadius: 2, NewBuildRadius: 6},
+	// Knowledge
+	{Kind: "academy", NextLevel: 2, Title: "Grand University", RequiredTech: "antiquities", Cost: domain.Resources{Wood: 65, Stone: 65}, CoinCost: 25, NewVisionRadius: 3, NewBuildRadius: 8},
+	{Kind: "academy", NextLevel: 3, Title: "Research Institute", RequiredTech: "research_university", Cost: domain.Resources{Wood: 100, Stone: 100}, CoinCost: 50, NewVisionRadius: 4, NewBuildRadius: 10},
+	// Commerce
+	{Kind: "market", NextLevel: 2, Title: "Guild Exchange", RequiredTech: "banking", Cost: domain.Resources{Wood: 60, Stone: 50}, CoinCost: 30, NewVisionRadius: 3, NewBuildRadius: 6},
+	{Kind: "market", NextLevel: 3, Title: "World Exchange", RequiredTech: "telegraph_exchange", Cost: domain.Resources{Wood: 95, Stone: 85}, CoinCost: 60, NewVisionRadius: 3, NewBuildRadius: 8},
+	// Harbor
+	{Kind: "harbor", NextLevel: 2, Title: "Canal Lock & Tollhouse", RequiredTech: "banking", Cost: domain.Resources{Wood: 60, Stone: 45}, CoinCost: 20, NewVisionRadius: 3, NewBuildRadius: 6},
+	{Kind: "harbor", NextLevel: 3, Title: "Hydro Grid", RequiredTech: "arcology_grid", Cost: domain.Resources{Wood: 95, Stone: 80}, CoinCost: 45, NewVisionRadius: 3, NewBuildRadius: 8},
+	// Frontier
+	{Kind: "watchtower", NextLevel: 2, Title: "Stone Keep", RequiredTech: "grand_architecture", Cost: domain.Resources{Wood: 45, Stone: 45}, NewVisionRadius: 3, NewBuildRadius: 10},
+	{Kind: "watchtower", NextLevel: 3, Title: "Radar Tower", RequiredTech: "regional_radar", Cost: domain.Resources{Wood: 70, Stone: 75}, CoinCost: 30, NewVisionRadius: 5, NewBuildRadius: 12},
+	{Kind: "outpost", NextLevel: 2, Title: "Walled Burgh", RequiredTech: "urban_planning", Cost: domain.Resources{Food: 40, Wood: 75, Stone: 65}, CoinCost: 25, NewVisionRadius: 4, NewBuildRadius: 15},
+	{Kind: "outpost", NextLevel: 3, Title: "Rail Station", RequiredTech: "railways", Cost: domain.Resources{Food: 60, Wood: 110, Stone: 95}, CoinCost: 50, NewVisionRadius: 5, NewBuildRadius: 18},
+	// Civic
+	{Kind: "monument", NextLevel: 2, Title: "Civic Cathedral", RequiredTech: "urban_planning", Cost: domain.Resources{Food: 50, Wood: 85, Stone: 110}, CoinCost: 40, NewVisionRadius: 3, NewBuildRadius: 28},
+	{Kind: "monument", NextLevel: 3, Title: "Horizon Spire", RequiredTech: "horizon_spire", Cost: domain.Resources{Food: 100, Wood: 160, Stone: 180}, CoinCost: 120, NewVisionRadius: 5, NewBuildRadius: 32},
+}
+
+// FindNextStructureUpgrade returns the upgrade specification for (kind, currentLevel + 1).
+func FindNextStructureUpgrade(kind string, currentLevel int) (StructureUpgradeSpec, bool) {
+	target := currentLevel + 1
+	for _, spec := range structureUpgradeSpecs {
+		if spec.Kind == kind && spec.NextLevel == target {
+			return spec, true
+		}
+	}
+	return StructureUpgradeSpec{}, false
+}
+
+// LevelMultiplier returns the passive output multiplier for a structure level.
+func LevelMultiplier(level int) float64 {
+	switch {
+	case level >= 3:
+		return 2.3
+	case level == 2:
+		return 1.6
+	default:
+		return 1.0
+	}
+}
+
+// ComputePassiveStructureOutput computes accrued resources & coins for workshop, academy, or harbor.
+func ComputePassiveStructureOutput(kind string, level int, elapsedHours float64) (domain.Resources, int) {
+	if elapsedHours <= 0 {
+		return domain.Resources{}, 0
+	}
+	if elapsedHours > PassiveCollectCapHours {
+		elapsedHours = PassiveCollectCapHours
+	}
+	mult := LevelMultiplier(level)
+	switch kind {
+	case "workshop":
+		return domain.Resources{
+			Wood:  int(math.Floor(elapsedHours * 1.5 * mult)),
+			Stone: int(math.Floor(elapsedHours * 1.0 * mult)),
+		}, 0
+	case "academy":
+		return domain.Resources{
+			Science: int(math.Floor(elapsedHours * 0.8 * mult)),
+		}, 0
+	case "harbor":
+		return domain.Resources{
+			Food: int(math.Floor(elapsedHours * 1.2 * mult)),
+		}, int(math.Floor(elapsedHours * 0.4 * mult))
+	default:
+		return domain.Resources{}, 0
+	}
+}
+
+// UpgradeStructureResponse is returned after upgrading an active non-hut structure.
+type UpgradeStructureResponse struct {
+	Structure      domain.StructureDTO  `json:"structure"`
+	Title          string               `json:"title"`
+	EraScoreGained int                  `json:"era_score_gained"`
+	Player         domain.PlayerProfile `json:"player"`
+}
+
+// CollectStructureResponse is returned after collecting passive output from workshop/academy/harbor.
+type CollectStructureResponse struct {
+	Structure      domain.StructureDTO  `json:"structure"`
+	Collected      domain.Resources     `json:"collected"`
+	CoinsGained    int                  `json:"coins_gained"`
+	EraScoreGained int                  `json:"era_score_gained"`
+	Player         domain.PlayerProfile `json:"player"`
+}
+
+// UpgradeStructure upgrades an active non-hut structure to the next level when in range (k <= 1).
+func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, structureID string) (UpgradeStructureResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return UpgradeStructureResponse{}, fmt.Errorf("begin upgrade tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var st domain.StructureDTO
+	var costRaw, progRaw []byte
+	var parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
+		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return UpgradeStructureResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return UpgradeStructureResponse{}, err
+	}
+	if st.Kind == "hut" {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "use_home_upgrade", "use Home Hut upgrade for your personal Home")
+	}
+	if st.Status != "active" {
+		return UpgradeStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before upgrading")
+	}
+
+	var factionID, username string
+	var playerResRaw []byte
+	var coins int
+	var lastH3 *string
+	if err := tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, coins,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+		FROM players WHERE id = $1 FOR UPDATE
+	`, playerID).Scan(&factionID, &username, &playerResRaw, &coins, &lastH3); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if factionID != st.FactionID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only upgrade your faction's structures")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before upgrading structures")
+	}
+	dist, err := geo.GridDistance(*lastH3, st.H3Index)
+	if err != nil || dist > s.cfg.InteractionRadius {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to upgrade this structure")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+
+	spec, ok := FindNextStructureUpgrade(st.Kind, st.Level)
+	if !ok {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "max_level_reached", "this structure is already at max level")
+	}
+	if spec.RequiredTech != "" {
+		var hasTech bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = $2)`, playerID, spec.RequiredTech).Scan(&hasTech); err != nil {
+			return UpgradeStructureResponse{}, err
+		}
+		if !hasTech {
+			title := spec.RequiredTech
+			if tSpec, found := findTechSpec(spec.RequiredTech); found {
+				title = tSpec.Title
+			}
+			return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "tech_required", fmt.Sprintf("research %s in the Tech Tree to upgrade to %s", title, spec.Title))
+		}
+	}
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if !playerRes.CanAfford(spec.Cost) || coins < spec.CoinCost {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough resources or Coins to upgrade this structure")
+	}
+
+	newResRaw, err := json.Marshal(playerRes.Sub(spec.Cost))
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE players SET resources = $1, coins = coins - $2, era_score = era_score + $3 WHERE id = $4
+	`, newResRaw, spec.CoinCost, UpgradeEraReward, playerID); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if spec.CoinCost > 0 {
+		ref := st.ID
+		if err := recordCoinLedger(ctx, tx, playerID, -spec.CoinCost, "structure_upgrade", &ref); err != nil {
+			return UpgradeStructureResponse{}, err
+		}
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+
+	newVision := max(st.VisionRadius, spec.NewVisionRadius)
+	newBuild := max(st.BuildRadius, spec.NewBuildRadius)
+	if _, err := tx.Exec(ctx, `
+		UPDATE structures SET level = $1, vision_radius = $2, build_radius = $3 WHERE id = $4
+	`, spec.NextLevel, newVision, newBuild, st.ID); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if err := upsertStructureShare(ctx, tx, st.ID, playerID, spec.Cost, 0); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	st.Level = spec.NextLevel
+	st.VisionRadius = newVision
+	st.BuildRadius = newBuild
+	_ = json.Unmarshal(costRaw, &st.Cost)
+	_ = json.Unmarshal(progRaw, &st.Progress)
+
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureUpgraded", map[string]any{
+		"structure_id": st.ID,
+		"h3_index":     st.H3Index,
+		"username":     username,
+		"kind":         st.Kind,
+		"new_level":    spec.NextLevel,
+		"title":        spec.Title,
+	})
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if s.bus != nil {
+		s.bus.Publish(ctx, ev)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	return UpgradeStructureResponse{
+		Structure:      st,
+		Title:          spec.Title,
+		EraScoreGained: UpgradeEraReward,
+		Player:         profile,
+	}, nil
+}
+
+// CollectStructureOutput collects passive output from an active workshop, academy, or harbor within k <= 1.
+func (s *StructureService) CollectStructureOutput(ctx context.Context, playerID, structureID string) (CollectStructureResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return CollectStructureResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var st domain.StructureDTO
+	var costRaw, progRaw []byte
+	var parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at, h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
+		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt, &parentH3,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CollectStructureResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return CollectStructureResponse{}, err
+	}
+	if st.Kind != "workshop" && st.Kind != "academy" && st.Kind != "harbor" {
+		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "not_collectible", "this structure does not produce collectible output")
+	}
+	if st.Status != "active" {
+		return CollectStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before collecting")
+	}
+
+	var factionID, username string
+	var playerResRaw []byte
+	var lastH3 *string
+	var homeID *string
+	if err := tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, home_structure_id::text,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+		FROM players WHERE id = $1 FOR UPDATE
+	`, playerID).Scan(&factionID, &username, &playerResRaw, &homeID, &lastH3); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if factionID != st.FactionID {
+		return CollectStructureResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only collect from your faction's structures")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before collecting")
+	}
+	dist, err := geo.GridDistance(*lastH3, st.H3Index)
+	if err != nil || dist > s.cfg.InteractionRadius {
+		return CollectStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to collect output")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return CollectStructureResponse{}, err
+	}
+
+	now := time.Now().UTC()
+	baseTime := st.CreatedAt
+	if st.LastProducedAt != nil {
+		baseTime = *st.LastProducedAt
+	} else if st.CompletedAt != nil {
+		baseTime = *st.CompletedAt
+	}
+	elapsedHours := math.Max(0, now.Sub(baseTime).Hours())
+	outRes, outCoins := ComputePassiveStructureOutput(st.Kind, st.Level, elapsedHours)
+	if !outRes.HasPositive() && outCoins <= 0 {
+		return CollectStructureResponse{}, newAppError(http.StatusBadRequest, "output_empty", "no output ready yet — check back later")
+	}
+
+	stewardCovered, _ := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeID, st.H3Index)
+	tb, _ := loadPlayerTechBonuses(ctx, tx, playerID, now)
+	if stewardCovered {
+		outRes = ApplyPercentBonus(outRes, tb.StewardHarvestPct)
+	}
+	if tb.GoldenAgeActive {
+		outRes = ApplyPercentBonus(outRes, 30)
+		outCoins = applyPctBonus(outCoins, 30)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE structures SET last_produced_at = $1 WHERE id = $2`, now, st.ID); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	st.LastProducedAt = &now
+	_ = json.Unmarshal(costRaw, &st.Cost)
+	_ = json.Unmarshal(progRaw, &st.Progress)
+
+	var playerRes domain.Resources
+	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	newResRaw, err := json.Marshal(playerRes.Add(outRes))
+	if err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE players SET resources = $1, coins = coins + $2, era_score = era_score + $3 WHERE id = $4
+	`, newResRaw, outCoins, CollectEraReward, playerID); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if outCoins > 0 {
+		ref := st.ID
+		if err := recordCoinLedger(ctx, tx, playerID, outCoins, "harbor_income", &ref); err != nil {
+			return CollectStructureResponse{}, err
+		}
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureCollected", map[string]any{
+		"structure_id": st.ID,
+		"h3_index":     st.H3Index,
+		"username":     username,
+		"kind":         st.Kind,
+	})
+	if err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return CollectStructureResponse{}, err
+	}
+	if s.bus != nil {
+		s.bus.Publish(ctx, ev)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return CollectStructureResponse{}, err
+	}
+	return CollectStructureResponse{
+		Structure:      st,
+		Collected:      outRes,
+		CoinsGained:    outCoins,
+		EraScoreGained: CollectEraReward,
+		Player:         profile,
+	}, nil
+}

@@ -58,6 +58,9 @@ object GeoJsonBuilder {
             else -> "#E6A832"
         }
         kind == "farm" -> "#43A047"
+        kind == "workshop" -> "#B85234"
+        kind == "academy" -> "#3A72B8"
+        kind == "harbor" -> "#2CA0D8"
         kind == "market" -> "#D84438"
         else -> "#1565C0"
     }
@@ -71,11 +74,14 @@ object GeoJsonBuilder {
                 level == 2 -> "struct_hut_lv2"
                 else -> "struct_hut"
             }
-            "farm" -> "struct_farm"
+            "farm" -> if (level >= 2) "struct_farm_lv2" else "struct_farm"
+            "workshop" -> if (level >= 2) "struct_workshop_lv2" else "struct_workshop_lv1"
+            "academy" -> if (level >= 2) "struct_academy_lv2" else "struct_academy_lv1"
+            "harbor" -> if (level >= 2) "struct_harbor_lv2" else "struct_harbor_lv1"
             "market" -> "struct_market"
-            "outpost" -> "struct_outpost"
-            "monument" -> "struct_monument"
-            else -> "struct_watchtower"
+            "outpost" -> if (level >= 2) "struct_outpost_lv2" else "struct_outpost"
+            "monument" -> if (level >= 2) "struct_monument_lv2" else "struct_monument"
+            else -> if (level >= 2) "struct_watchtower_lv2" else "struct_watchtower"
         }
     }
 
@@ -87,8 +93,46 @@ object GeoJsonBuilder {
                 level == 2 -> "Homestead (Lv.2)"
                 else -> "Home Hut"
             }
-            "farm" -> "Polder Farm"
-            "market" -> "Market"
+            "farm" -> when {
+                level >= 3 -> "Greenhouse (Lv.3)"
+                level == 2 -> "Windmill (Lv.2)"
+                else -> "Polder Farm"
+            }
+            "workshop" -> when {
+                level >= 3 -> "Solar Fab (Lv.3)"
+                level == 2 -> "Steam Factory (Lv.2)"
+                else -> "Lumber Mill"
+            }
+            "academy" -> when {
+                level >= 3 -> "Institute (Lv.3)"
+                level == 2 -> "University (Lv.2)"
+                else -> "Village School"
+            }
+            "harbor" -> when {
+                level >= 3 -> "Hydro Grid (Lv.3)"
+                level == 2 -> "Canal Lock (Lv.2)"
+                else -> "Canal Pier"
+            }
+            "market" -> when {
+                level >= 3 -> "World Exchange (Lv.3)"
+                level == 2 -> "Guild Exchange (Lv.2)"
+                else -> "Market"
+            }
+            "watchtower" -> when {
+                level >= 3 -> "Radar Tower (Lv.3)"
+                level == 2 -> "Stone Keep (Lv.2)"
+                else -> "Watchtower"
+            }
+            "outpost" -> when {
+                level >= 3 -> "Rail Station (Lv.3)"
+                level == 2 -> "Walled Burgh (Lv.2)"
+                else -> "Outpost"
+            }
+            "monument" -> when {
+                level >= 3 -> "Horizon Spire (Lv.3)"
+                level == 2 -> "Cathedral (Lv.2)"
+                else -> "Monument"
+            }
             else -> kind.replaceFirstChar { it.uppercase() }
         }
         val base = when {

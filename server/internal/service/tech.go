@@ -341,6 +341,12 @@ func RequiredTechForStructure(kind string) (string, bool) {
 	switch kind {
 	case "farm":
 		return "agriculture", true
+	case "workshop":
+		return "masonry", true
+	case "academy":
+		return "scouting", true
+	case "harbor":
+		return "currency_guilds", true
 	case "outpost":
 		return "masonry", true
 	case "market":

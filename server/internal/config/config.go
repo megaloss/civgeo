@@ -135,6 +135,12 @@ func (c Config) BuildRadiusFor(kind string) int {
 			return c.BuildRadiusFarm
 		}
 		return 4
+	case "workshop":
+		return 4
+	case "academy":
+		return 6
+	case "harbor":
+		return 5
 	case "market":
 		if c.BuildRadiusMarket > 0 {
 			return c.BuildRadiusMarket

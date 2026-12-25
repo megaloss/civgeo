@@ -198,3 +198,33 @@ func handleDepositFood(svc *service.StructureService, logger *slog.Logger) http.
 		writeJSON(w, http.StatusOK, res)
 	}
 }
+
+func handleUpgradeStructure(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		res, err := svc.UpgradeStructure(r.Context(), playerID, chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleCollectStructure(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		res, err := svc.CollectStructureOutput(r.Context(), playerID, chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}

@@ -1574,6 +1574,63 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun upgradeStructure(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.upgradeStructure(url, token, structureId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Upgraded to Lv.${res.structure.level} ${res.title}! (+${res.eraScoreGained} Era)",
+                    )
+                }
+                refreshBootstrap()
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun collectStructure(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.collectStructure(url, token, structureId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val c = res.collected
+                val parts = buildList {
+                    if (c.food > 0) add("+${c.food}F")
+                    if (c.wood > 0) add("+${c.wood}W")
+                    if (c.stone > 0) add("+${c.stone}S")
+                    if (c.science > 0) add("+${c.science} Sci")
+                    if (res.coinsGained > 0) add("+${res.coinsGained}c")
+                }.joinToString(" ")
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Collected $parts (+${res.eraScoreGained} Era)",
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     fun dismissClaimCelebration() {
         _state.update { it.copy(pendingClaimCelebration = null) }
     }

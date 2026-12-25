@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.14.0",
+    "build": 19,
+    "date": "2026-12-25",
+    "title": "New Structure Lines, Multi-Level Upgrades & Caveman Home Hut",
+    "highlights": [
+      "Added 3 new buildable structure lines with passive 72h-capped collection: Timber Lumber Mill / Workshop (Wood & Stone), Village School & Chapel / Academy (Science), and Canal Pier / Harbor (Food & Coins next to water).",
+      "Upgrade any active structure (Farm, Workshop, Academy, Harbor, Watchtower, Outpost, Market, Monument) up to Level 3 using researched Techs, resources, and Coins (+25 Era Score and widened vision/reach on frontier buildings).",
+      "Redrew Home Hut Lv.1 as a cozy caveman shelter with campfire and added 5 new fairy-tale upgraded sprites: Steam Factory, Grand University, Canal Lock & Tollhouse, Stone Keep, and Walled Burgh."
+    ]
+  },
+  {
     "version": "0.13.0",
     "build": 18,
     "date": "2026-12-25",

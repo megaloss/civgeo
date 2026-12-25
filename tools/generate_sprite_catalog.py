@@ -63,11 +63,16 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_farm", "Polder Farm (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84E3C", "#52B242", "#F4C244"), True, "draw_struct_farm"),
     SpriteSpec("struct_farm_lv2", "Windmill Estate (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFE074"), True, "draw_struct_farm_lv2"),
     SpriteSpec("struct_workshop_lv1", "Timber Lumber Mill (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B85234", "#8C5832", "#4BA8E0"), True, "draw_struct_workshop_lv1"),
+    SpriteSpec("struct_workshop_lv2", "Steam Factory (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#D89A32", "#88847C"), True, "draw_struct_workshop_lv2"),
     SpriteSpec("struct_academy_lv1", "Village School & Chapel", "4. Co-op Faction Structures", "STRUCTURE", ("#F0E4C8", "#4A78B8", "#FFD448"), True, "draw_struct_academy_lv1"),
+    SpriteSpec("struct_academy_lv2", "Grand University (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#F2E4C2", "#3A6CA8", "#FFD448"), True, "draw_struct_academy_lv2"),
     SpriteSpec("struct_harbor_lv1", "Canal Pier & Dock", "4. Co-op Faction Structures", "STRUCTURE", ("#A86E3E", "#D84838", "#3CA8E0"), True, "draw_struct_harbor_lv1"),
+    SpriteSpec("struct_harbor_lv2", "Canal Lock & Tollhouse", "4. Co-op Faction Structures", "STRUCTURE", ("#B85A3A", "#3CA4E0", "#FFD448"), True, "draw_struct_harbor_lv2"),
     SpriteSpec("struct_market", "Market / Trading Stall", "4. Co-op Faction Structures", "STRUCTURE", ("#D84438", "#FAF0D2", "#FFD448"), True, "draw_struct_market"),
     SpriteSpec("struct_watchtower", "Watchtower (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#246CE0", "#68A8FF", "#DFD6C2"), True, "draw_struct_watchtower"),
+    SpriteSpec("struct_watchtower_lv2", "Stone Keep (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#C8C2B4", "#246CE0", "#FFB830"), True, "draw_struct_watchtower_lv2"),
     SpriteSpec("struct_outpost", "Outpost (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#D83838", "#FFD448", "#9E6636"), True, "draw_struct_outpost"),
+    SpriteSpec("struct_outpost_lv2", "Walled Burgh (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#DFD4BE", "#C83E38", "#FFD448"), True, "draw_struct_outpost_lv2"),
     SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
     SpriteSpec("struct_monument_lv2", "Civic Hall / Cathedral", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF4DA", "#E0A422", "#C84248"), True, "draw_struct_monument_lv2"),
     SpriteSpec("struct_building", "Under Construction", "4. Co-op Faction Structures", "STRUCTURE", ("#F08020", "#FFA840", "#C48A48"), True, "draw_struct_building"),
@@ -1077,48 +1082,55 @@ def draw_find_resource_cache() -> Image.Image:
 
 
 def draw_struct_hut() -> Image.Image:
+    """Cozy primitive caveman-style shelter: mossy boulder ridge, stitched animal-hide tent, wooden poles & glowing campfire."""
     def paint(_, d):
-        # Bright sunlit plinth matching hero structures so Home Hut stands out over tile cottages
-        _draw_stone_plinth(d, 86, 426, 372, 426, (230, 168, 50, 255))
+        # Earthy mossy turf camp ring (distinct from brick/plaster Lv.2 Homestead)
+        d.ellipse([78, 336, 434, 446], fill=(122, 162, 74, 255), outline=OUTLINE, width=10)
+        d.ellipse([104, 352, 408, 430], fill=(168, 134, 92, 255))
 
-        # Cozy warm cream plaster & timber-framed cabin walls
-        d.rectangle([136, 224, 376, 384], fill=(224, 208, 178, 255), outline=OUTLINE, width=9)
-        d.rectangle([136, 224, 256, 384], fill=(246, 236, 212, 255))
-        d.line([(136, 224), (376, 224), (376, 384), (136, 384), (136, 224)], fill=OUTLINE, width=9)
-        # Corner & mid timber beams
-        for bx in (136, 250, 362):
-            d.rectangle([bx, 224, bx + 14, 384], fill=(142, 92, 48, 255), outline=OUTLINE, width=5)
+        # Back boulder ridge supporting the primitive hide tent
+        boulder = [(110, 342), (128, 224), (192, 186), (256, 206), (242, 348)]
+        d.polygon(boulder, fill=(134, 132, 122, 255))
+        d.polygon([(128, 224), (192, 186), (222, 258), (118, 286)], fill=(176, 174, 160, 255))
+        d.line(boulder + [boulder[0]], fill=OUTLINE, width=10)
 
-        # Arched timber door with brass handle
-        d.rounded_rectangle([168, 286, 232, 384], radius=24, fill=(134, 82, 40, 255), outline=OUTLINE, width=8)
-        d.line([(200, 288), (200, 382)], fill=OUTLINE, width=5)
-        d.ellipse([214, 336, 224, 346], fill=(255, 220, 86, 255), outline=OUTLINE, width=3)
+        # Crossed timber teepee / ridge poles sticking up at the peak
+        for px0, py0, px1, py1 in ((184, 358, 272, 108), (332, 358, 232, 108), (256, 138, 256, 98)):
+            d.line([(px0, py0), (px1, py1)], fill=(118, 72, 34, 255), width=16)
+            d.line([(px0, py0), (px1, py1)], fill=OUTLINE, width=6)
 
-        # Glowing golden hearth window on right cabin wall
-        d.rectangle([282, 276, 344, 332], fill=(255, 226, 82, 255), outline=OUTLINE, width=7)
-        d.line([(313, 276), (313, 332)], fill=OUTLINE, width=5)
-        d.line([(282, 304), (344, 304)], fill=OUTLINE, width=5)
+        # Stitched warm tan/ochre animal-hide canopy (A-frame lean-to)
+        tent = [(118, 376), (256, 138), (398, 376)]
+        d.polygon(tent, fill=(208, 152, 92, 255))
+        d.polygon([(256, 138), (398, 376), (256, 376)], fill=(172, 118, 66, 255))
+        # Dark-brown hide patches & stitch marks
+        d.ellipse([172, 256, 212, 294], fill=(132, 82, 46, 255))
+        d.ellipse([306, 282, 352, 322], fill=(116, 68, 38, 255))
+        d.line([(208, 204), (298, 204)], fill=(244, 218, 176, 255), width=6)
+        d.line(tent + [tent[0]], fill=OUTLINE, width=11)
 
-        # Stone chimney on right roof slope + crisp white smoke puffs
-        d.rectangle([322, 108, 362, 198], fill=(188, 182, 170, 255), outline=OUTLINE, width=7)
-        d.rectangle([314, 96, 370, 114], fill=(224, 218, 206, 255), outline=OUTLINE, width=6)
-        for sx, sy, sr in ((348, 72, 16), (366, 48, 21), (392, 30, 14)):
-            d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 255, 255, 235), outline=OUTLINE, width=5)
+        # Dark tent opening flap with warm amber inner firelight
+        door = [(210, 376), (256, 246), (304, 376)]
+        d.polygon(door, fill=(58, 34, 20, 255))
+        d.polygon([(226, 376), (256, 292), (288, 376)], fill=(240, 146, 44, 150))
+        d.line(door + [door[0]], fill=OUTLINE, width=9)
 
-        # Steep pitched/conical golden-straw thatched roof with scalloped eaves
-        roof = [(96, 238), (416, 238), (256, 70)]
-        d.polygon(roof, fill=(208, 142, 34, 255))
-        d.polygon([(96, 238), (256, 238), (256, 70)], fill=(244, 190, 68, 255))
-        d.line(roof + [roof[0]], fill=OUTLINE, width=9)
-        for rx in range(114, 396, 32):
-            d.chord([rx - 16, 222, rx + 16, 252], start=0, end=180, fill=(230, 168, 50, 255), outline=OUTLINE, width=6)
+        # Foreground crackling campfire with river stones & smoke puff
+        for sx, sy in ((220, 404), (238, 418), (262, 422), (286, 416), (302, 402)):
+            d.ellipse([sx - 13, sy - 10, sx + 13, sy + 10], fill=(156, 152, 142, 255), outline=OUTLINE, width=5)
+        d.line([(236, 406), (286, 388)], fill=(116, 66, 30, 255), width=10)
+        d.line([(286, 406), (236, 388)], fill=(116, 66, 30, 255), width=10)
+        d.polygon([(242, 402), (254, 354), (268, 378), (276, 344), (284, 402)], fill=(255, 134, 34, 255), outline=OUTLINE)
+        d.polygon([(250, 400), (261, 366), (274, 400)], fill=(255, 224, 76, 255))
+        # Cute cozy smoke curls rising from the peak
+        for sx, sy, sr in ((276, 90, 14), (294, 68, 18), (318, 48, 12)):
+            d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 252, 244, 220), outline=(146, 136, 122, 255), width=4)
 
-        # Dark wood finial + green-gold Home pennant at the peak
-        d.line([(256, 70), (256, 26)], fill=OUTLINE, width=8)
-        d.polygon([(256, 26), (336, 44), (256, 62)], fill=(82, 190, 84, 255), outline=OUTLINE)
-        d.polygon([(256, 34), (312, 44), (256, 54)], fill=(255, 216, 74, 255))
+        # Mossy accent stones left/right
+        d.ellipse([108, 348, 152, 386], fill=(144, 142, 132, 255), outline=OUTLINE, width=6)
+        d.ellipse([362, 348, 406, 388], fill=(138, 136, 126, 255), outline=OUTLINE, width=6)
 
-    return _compose_pop((76, 410, 436, 468), (256, 240, 214, 166, (255, 206, 92)), paint)
+    return _compose_pop((76, 382, 436, 454), (261, 380, 120, 62, (255, 174, 62)), paint, sticker_rim=True)
 
 
 def draw_struct_hut_lv2() -> Image.Image:
@@ -1631,6 +1643,132 @@ def draw_struct_farm_lv2() -> Image.Image:
             d.ellipse([wx - 11, 368, wx + 11, 390], fill=col, outline=OUTLINE, width=5)
 
     return _compose_pop((92, 378, 420, 452), (256, 240, 210, 120, (255, 222, 120)), paint, sticker_rim=True)
+
+
+def draw_struct_workshop_lv2() -> Image.Image:
+    """Fairy-tale Steam Factory & Foundry with warm red brick, twin chimneys, brass cogwheel, and glowing forge windows."""
+    def paint(_, d):
+        d.ellipse([78, 348, 434, 444], fill=(138, 142, 134, 255), outline=OUTLINE, width=10)
+        for sx in (138, 336):
+            d.rectangle([sx, 86, sx + 42, 240], fill=(166, 68, 50, 255), outline=OUTLINE, width=9)
+            d.rectangle([sx - 6, 78, sx + 48, 96], fill=(132, 128, 120, 255), outline=OUTLINE, width=7)
+            for cx, cy, cr in ((sx + 26, 58, 18), (sx + 48, 40, 14)):
+                d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(255, 250, 242, 228), outline=(146, 138, 126, 255), width=4)
+        d.rounded_rectangle([118, 228, 394, 400], radius=12, fill=(192, 82, 58, 255), outline=OUTLINE, width=11)
+        d.rectangle([282, 234, 388, 394], fill=(154, 58, 40, 255))
+        for rx in (110, 206, 302):
+            tooth = [(rx, 232), (rx + 56, 168), (rx + 102, 232)]
+            d.polygon(tooth, fill=(84, 96, 114, 255))
+            d.line(tooth + [tooth[0]], fill=OUTLINE, width=9)
+        for wx in (144, 212, 326):
+            d.rounded_rectangle([wx, 286, wx + 40, 344], radius=14, fill=(255, 208, 72, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([264, 324, 314, 400], radius=18, fill=(92, 58, 36, 255), outline=OUTLINE, width=8)
+        gx, gy = 178, 246
+        d.ellipse([gx - 34, gy - 34, gx + 34, gy + 34], fill=(238, 182, 52, 255), outline=OUTLINE, width=8)
+        for deg in range(0, 360, 45):
+            r = math.radians(deg)
+            d.ellipse([gx + math.cos(r)*34 - 8, gy + math.sin(r)*34 - 8, gx + math.cos(r)*34 + 8, gy + math.sin(r)*34 + 8], fill=(255, 214, 78, 255), outline=OUTLINE, width=4)
+        d.ellipse([gx - 14, gy - 14, gx + 14, gy + 14], fill=(116, 72, 36, 255), outline=OUTLINE, width=5)
+
+    return _compose_pop((76, 382, 436, 452), (256, 260, 210, 120, (255, 194, 102)), paint, sticker_rim=True)
+
+
+def draw_struct_academy_lv2() -> Image.Image:
+    """Grand Storybook University with sandstone colonnade, cobalt dome, clocktower & warm library windows."""
+    def paint(_, d):
+        d.ellipse([76, 348, 436, 444], fill=(124, 186, 86, 255), outline=OUTLINE, width=10)
+        d.ellipse([98, 360, 414, 430], fill=(224, 214, 188, 255))
+        d.rounded_rectangle([104, 248, 408, 400], radius=12, fill=(246, 234, 206, 255), outline=OUTLINE, width=11)
+        d.rectangle([288, 254, 402, 394], fill=(220, 204, 172, 255))
+        for x0, x1 in ((94, 184), (328, 418)):
+            wing_roof = [(x0, 252), ((x0 + x1) // 2, 196), (x1, 252)]
+            d.polygon(wing_roof, fill=(52, 108, 178, 255))
+            d.line(wing_roof + [wing_roof[0]], fill=OUTLINE, width=9)
+        dome = [(182, 246), (194, 160), (222, 118), (256, 104), (290, 118), (318, 160), (330, 246)]
+        d.polygon(dome, fill=(64, 134, 214, 255))
+        d.polygon([(256, 104), (290, 118), (318, 160), (330, 246), (256, 246)], fill=(42, 96, 164, 255))
+        d.line(dome + [dome[0]], fill=OUTLINE, width=11)
+        d.line([(256, 104), (256, 58)], fill=OUTLINE, width=7)
+        d.ellipse([244, 48, 268, 72], fill=(255, 216, 68, 255), outline=OUTLINE, width=6)
+        d.ellipse([226, 188, 286, 248], fill=(255, 248, 224, 255), outline=(214, 158, 36, 255), width=8)
+        d.line([(256, 218), (256, 198)], fill=OUTLINE, width=5)
+        d.line([(256, 218), (272, 224)], fill=OUTLINE, width=5)
+        d.rounded_rectangle([226, 316, 286, 400], radius=24, fill=(128, 76, 38, 255), outline=OUTLINE, width=9)
+        for wx in (130, 174, 306, 350):
+            d.rounded_rectangle([wx, 292, wx + 28, 348], radius=12, fill=(255, 224, 112, 255), outline=OUTLINE, width=6)
+
+    return _compose_pop((76, 382, 436, 452), (256, 232, 220, 128, (130, 210, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_harbor_lv2() -> Image.Image:
+    """Dutch Canal Lock & Stepped-Gable Tollhouse spanning blue water with sluice gates & warm brass lanterns."""
+    def paint(_, d):
+        d.ellipse([70, 302, 442, 446], fill=(42, 148, 212, 255), outline=OUTLINE, width=11)
+        d.ellipse([98, 326, 414, 428], fill=(82, 196, 242, 255))
+        d.rounded_rectangle([140, 312, 372, 368], radius=8, fill=(138, 86, 42, 255), outline=OUTLINE, width=9)
+        for sx in (188, 256, 324):
+            d.line([(sx, 314), (sx, 366)], fill=OUTLINE, width=7)
+        d.rounded_rectangle([108, 196, 244, 344], radius=10, fill=(194, 92, 62, 255), outline=OUTLINE, width=10)
+        gable = [(104, 200), (128, 166), (146, 166), (146, 134), (166, 134), (166, 108), (186, 108), (186, 134), (206, 134), (206, 166), (224, 166), (248, 200)]
+        d.polygon(gable, fill=(214, 106, 72, 255))
+        d.line(gable + [gable[0]], fill=OUTLINE, width=9)
+        d.rounded_rectangle([152, 224, 198, 274], radius=14, fill=(255, 226, 112, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([152, 286, 198, 342], radius=16, fill=(112, 66, 34, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([294, 238, 398, 344], radius=10, fill=(238, 226, 198, 255), outline=OUTLINE, width=10)
+        roof_r = [(282, 244), (346, 182), (410, 244)]
+        d.polygon(roof_r, fill=(58, 132, 186, 255))
+        d.line(roof_r + [roof_r[0]], fill=OUTLINE, width=9)
+        d.rounded_rectangle([328, 274, 364, 314], radius=10, fill=(255, 224, 108, 255), outline=OUTLINE, width=6)
+        d.line([(256, 312), (256, 228), (294, 228)], fill=OUTLINE, width=8)
+        d.rounded_rectangle([240, 234, 272, 274], radius=10, fill=(255, 232, 122, 255), outline=OUTLINE, width=7)
+
+    return _compose_pop((74, 382, 438, 452), (256, 254, 196, 106, (150, 222, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_watchtower_lv2() -> Image.Image:
+    """Fairy-tale Stone Keep & Bastion with crenellations, cobalt banner, glowing torch windows & timber gate."""
+    def paint(_, d):
+        d.ellipse([96, 348, 416, 444], fill=(122, 178, 86, 255), outline=OUTLINE, width=10)
+        d.rounded_rectangle([156, 152, 356, 402], radius=12, fill=(208, 202, 188, 255), outline=OUTLINE, width=11)
+        d.rectangle([268, 158, 350, 396], fill=(176, 170, 156, 255))
+        for mx in range(140, 362, 48):
+            d.rectangle([mx, 118, mx + 36, 166], fill=(224, 218, 204, 255), outline=OUTLINE, width=8)
+        cap = [(186, 120), (256, 52), (326, 120)]
+        d.polygon(cap, fill=(44, 108, 212, 255))
+        d.line(cap + [cap[0]], fill=OUTLINE, width=10)
+        d.line([(256, 52), (256, 22)], fill=OUTLINE, width=7)
+        flag = [(256, 22), (332, 38), (256, 54)]
+        d.polygon(flag, fill=(255, 208, 62, 255))
+        d.line(flag + [flag[0]], fill=OUTLINE, width=6)
+        d.rounded_rectangle([218, 314, 294, 402], radius=28, fill=(108, 66, 36, 255), outline=OUTLINE, width=9)
+        for gx in (238, 256, 274):
+            d.line([(gx, 320), (gx, 398)], fill=(64, 44, 30, 255), width=5)
+        for wx in (188, 296):
+            d.rounded_rectangle([wx, 216, wx + 28, 266], radius=12, fill=(255, 214, 78, 255), outline=OUTLINE, width=7)
+
+    return _compose_pop((92, 382, 420, 452), (256, 240, 200, 115, (140, 198, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_outpost_lv2() -> Image.Image:
+    """Cozy Walled Burgh / Twin-Turret Town Gate with crimson-gold roofs, timber gatehouse & glowing lanterns."""
+    def paint(_, d):
+        d.ellipse([70, 348, 442, 444], fill=(122, 182, 86, 255), outline=OUTLINE, width=10)
+        d.rounded_rectangle([142, 232, 370, 400], radius=10, fill=(236, 226, 202, 255), outline=OUTLINE, width=11)
+        d.rounded_rectangle([212, 306, 300, 400], radius=34, fill=(102, 62, 32, 255), outline=OUTLINE, width=9)
+        for tx in (104, 324):
+            d.rounded_rectangle([tx, 168, tx + 84, 402], radius=12, fill=(246, 238, 218, 255), outline=OUTLINE, width=10)
+            cap = [(tx - 10, 174), (tx + 42, 92), (tx + 94, 174)]
+            d.polygon(cap, fill=(208, 56, 56, 255))
+            d.line(cap + [cap[0]], fill=OUTLINE, width=10)
+            d.line([(tx + 42, 92), (tx + 42, 62)], fill=OUTLINE, width=6)
+            flag = [(tx + 42, 64), (tx + 82, 74), (tx + 42, 84)]
+            d.polygon(flag, fill=(255, 212, 68, 255))
+            d.line(flag + [flag[0]], fill=OUTLINE, width=5)
+            d.rounded_rectangle([tx + 28, 234, tx + 56, 280], radius=12, fill=(255, 224, 112, 255), outline=OUTLINE, width=6)
+        d.polygon([(232, 246), (280, 246), (280, 286), (256, 302), (232, 286)], fill=(255, 208, 62, 255), outline=OUTLINE)
+        d.line([(232, 246), (280, 246), (280, 286), (256, 302), (232, 286), (232, 246)], fill=OUTLINE, width=6)
+
+    return _compose_pop((70, 382, 442, 452), (256, 232, 220, 126, (255, 206, 110)), paint, sticker_rim=True)
 
 
 def draw_struct_workshop_lv1() -> Image.Image:

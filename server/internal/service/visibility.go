@@ -29,6 +29,8 @@ var regionEventPublicFields = map[string][]string{
 	"StructureStarted":            {"kind"},
 	"StructureContributed":        {"kind"},
 	"StructureCompleted":          {"kind"},
+	"StructureUpgraded":           {"kind", "new_level", "title"},
+	"StructureCollected":          {"kind"},
 	"StructureBlueprintCancelled": {"kind"},
 	"StructureDemolished":         {"kind"},
 	"StructureSold":               {"kind"},

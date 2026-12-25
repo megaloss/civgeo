@@ -823,6 +823,8 @@ fun WorldMapScreen(
                 showTechTree = true
                 viewModel.loadTechTree()
             },
+            onUpgradeStructure = viewModel::upgradeStructure,
+            onCollectStructure = viewModel::collectStructure,
         )
 
         if (showTechTree) {
@@ -1491,10 +1493,20 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_hut_lv3", decodeSprite(context, R.drawable.struct_hut_lv3))
     style.addImage("struct_hut_lv4", decodeSprite(context, R.drawable.struct_hut_lv4))
     style.addImage("struct_farm", decodeSprite(context, R.drawable.struct_farm))
+    style.addImage("struct_farm_lv2", decodeSprite(context, R.drawable.struct_farm_lv2))
+    style.addImage("struct_workshop_lv1", decodeSprite(context, R.drawable.struct_workshop_lv1))
+    style.addImage("struct_workshop_lv2", decodeSprite(context, R.drawable.struct_workshop_lv2))
+    style.addImage("struct_academy_lv1", decodeSprite(context, R.drawable.struct_academy_lv1))
+    style.addImage("struct_academy_lv2", decodeSprite(context, R.drawable.struct_academy_lv2))
+    style.addImage("struct_harbor_lv1", decodeSprite(context, R.drawable.struct_harbor_lv1))
+    style.addImage("struct_harbor_lv2", decodeSprite(context, R.drawable.struct_harbor_lv2))
     style.addImage("struct_market", decodeSprite(context, R.drawable.struct_market))
     style.addImage("struct_watchtower", decodeSprite(context, R.drawable.struct_watchtower))
+    style.addImage("struct_watchtower_lv2", decodeSprite(context, R.drawable.struct_watchtower_lv2))
     style.addImage("struct_outpost", decodeSprite(context, R.drawable.struct_outpost))
+    style.addImage("struct_outpost_lv2", decodeSprite(context, R.drawable.struct_outpost_lv2))
     style.addImage("struct_monument", decodeSprite(context, R.drawable.struct_monument))
+    style.addImage("struct_monument_lv2", decodeSprite(context, R.drawable.struct_monument_lv2))
     style.addImage("struct_building", decodeSprite(context, R.drawable.struct_building))
     style.addImage("res_harvest_ready", decodeSprite(context, R.drawable.res_harvest_ready))
     style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))

@@ -2,12 +2,14 @@
 
 ## Open Items
 
-* [ ] **Iteration 11 — Structure Upgrades & New Lines**: Multi-level `POST /api/v1/structures/{id}/upgrade` flow + `Workshop` (Lumber Mill → Factory), `Academy` (Village School → University), and `Harbor` (Canal Dock → Pumping Station) using the newly generated fairy-tale sprites.
 * [ ] **Iteration 12 — Market Revival & Endgame Sinks**: P2P `ancient_ruin` Relic listings, remote Market browse, **Harvest Festivals** Granary Food sink, **Antiquities** Relic synthesis, and Faction Wonders + Hall of Fame.
+* [ ] **Iteration 13 — Evolving Kin Avatars & Subtle Perks**: Add 6 cozy fairy-tale Kin (*Woodland Elves*, *Hearth Dwarves*, *Polder Halflings*, *Riverkin*, *Arcankin*, *Vanguard Orcs*) with 4 Era-evolving Minish Cap sprites each (`24` total, used for both `player_self` and `player_ally` from Caveman/Ancient → Medieval → Industrial/Modern → Future/Horizon), subtle role perks, registration picker + one-time free pick for existing players, and future Multi-Faction tie-in.
 
 ---
 
 ## Recently Completed
+
+* [x] **Iteration 11 — Caveman Home Hut Lv.1, 3 New Structure Lines (`workshop`, `academy`, `harbor`), Multi-Level Upgrades & 5 Upgraded Sprites (`v0.14.0` / Build 19)** (`structure_upgrades.go`, `structure_upgrades_test.go`, `structure_service.go`, `handlers_structures.go`, `GeoJsonBuilder.kt`, `ActionSheets.kt`, `WorldMapScreen.kt`, `generate_sprite_catalog.py`): Added buildable `workshop` (Wood & Stone), `academy` (Science), and water-adjacent `harbor` (Food & Coins) with 72h-capped passive collection (`POST /api/v1/structures/{id}/collect`), generic Lv.1→Lv.3 upgrades (`POST /api/v1/structures/{id}/upgrade`, `+25 Era`), redrawn caveman `struct_hut.png`, and 5 new fairy-tale sprites (`struct_workshop_lv2`, `struct_academy_lv2`, `struct_harbor_lv2`, `struct_watchtower_lv2`, `struct_outpost_lv2`).
 
 * [x] **Iteration 10 — Civilization Tech Tree (Eras I–VII), Extended Era Ladder, Structure Gating, Fairy-Tale Sprites & Quick FABs (`v0.13.0` / Build 18)** (`019_tech_tree_and_extended_eras.sql`, `tech.go`, `tech_test.go`, `era.go`, `handlers_tech.go`, `TechTreeSheet.kt`, `WorldMapScreen.kt`, `ActionSheets.kt`, `generate_sprite_catalog.py`): Added 23-tech tree across 7 Eras (Settler → Eternal, `0/100/300/1000/2500/5000/10000`) with Science/Coin/Food costs, repeatable `Golden Age` & `Future Tech` endgame sinks, new-structure gating (`farm`/`outpost`/`market`/`monument`; existing buildings grandfathered, co-op contributions open), reset cleanup, 7 warm fairy-tale Minish Cap sprites (`hud_hub`, `hud_tech`, `struct_farm_lv2`, `struct_workshop_lv1`, `struct_academy_lv1`, `struct_harbor_lv1`, `struct_monument_lv2`), and prominent right-side Town Hub & Tech Tree FABs with notification badge dots.
 

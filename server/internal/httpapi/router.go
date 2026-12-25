@@ -114,6 +114,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.With(gameLimit, sessionLimit).Post("/structures", handleCreateStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/contribute", handleContributeStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/harvest", handleHarvestFarm(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/collect", handleCollectStructure(deps.StructureService, deps.Logger))
+				r.With(gameLimit, sessionLimit).Post("/structures/{id}/upgrade", handleUpgradeStructure(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/deposit", handleDepositFood(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/cancel-blueprint", handleCancelBlueprint(deps.StructureService, deps.Logger))
 				r.With(gameLimit, sessionLimit).Post("/structures/{id}/demolish", handleDemolishStructure(deps.StructureService, deps.Logger))

@@ -272,6 +272,12 @@ class CivApiClient(
     suspend fun researchTech(baseUrl: String, token: String, techId: String): ResearchTechResponse =
         postEmpty(baseUrl, "/api/v1/tech/$techId/research", token)
 
+    suspend fun upgradeStructure(baseUrl: String, token: String, structureId: String): UpgradeStructureResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/upgrade", token)
+
+    suspend fun collectStructure(baseUrl: String, token: String, structureId: String): CollectStructureResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/collect", token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,
