@@ -807,6 +807,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		movement.rebaseline = true
 	}
 	hasReportBaseline := prevH3 != nil && prevLat != nil && prevLon != nil && prevAt != nil
+	wasRevalidationRequired := revalidationRequired
 	revalidated := false
 	onboardingRevalidated := false
 	if (hasVerifiedAnchor || hasReportBaseline) && movement.rebaseline {
@@ -819,6 +820,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			if hasVerifiedAnchor {
 				// Revalidation refreshes trust in the existing fix, not the fix itself.
 				// Only accepted movement may change verified H3/coordinates.
+				revalidated = true
+			} else if !wasRevalidationRequired && req.AccuracyM <= 50 && isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) {
+				verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
 				revalidated = true
 			} else {
 				// Refresh only the onboarding baseline clock. Its coordinates remain
@@ -838,19 +842,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		req.AccuracyM <= 50 && movement.distanceM < 15 {
 		if hasVerifiedAnchor {
 			revalidated = true
-		} else if hasReportBaseline {
-			var homeH3 string
-			if err := tx.QueryRow(ctx, `
-				SELECT s.h3_index
-				FROM players p
-				JOIN structures s ON s.id = p.home_structure_id
-				WHERE p.id = $1 AND s.kind = 'hut' AND s.status = 'active'
-			`, playerID).Scan(&homeH3); err == nil && homeH3 != "" {
-				if d, dErr := geo.GridDistance(*prevH3, homeH3); dErr == nil && d <= 1 {
-					verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
-					revalidated = true
-				}
-			}
+		} else if hasReportBaseline && isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) {
+			verifiedH3, verifiedLat, verifiedLon = prevH3, prevLat, prevLon
+			revalidated = true
 		}
 	}
 	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
@@ -1683,4 +1677,18 @@ func (s *WorldService) queryRegionEvents(ctx context.Context, playerID string, p
 		return nil, err
 	}
 	return filterVisibleRegionEvents(list, playerID, visibleCells), nil
+}
+
+func isWithinOwnActiveHome(ctx context.Context, tx pgx.Tx, playerID, cellH3 string) bool {
+	var homeH3 string
+	if err := tx.QueryRow(ctx, `
+		SELECT s.h3_index
+		FROM players p
+		JOIN structures s ON s.id = p.home_structure_id
+		WHERE p.id = $1 AND s.kind = 'hut' AND s.status = 'active'
+	`, playerID).Scan(&homeH3); err != nil || homeH3 == "" {
+		return false
+	}
+	d, err := geo.GridDistance(cellH3, homeH3)
+	return err == nil && d <= 1
 }
