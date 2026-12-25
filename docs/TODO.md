@@ -2,6 +2,12 @@
 
 ## Open Items
 
+* [ ] **Scale Optimization for 100+ Players (Planned)**:
+  * **Territory & Location Heartbeat Efficiency**: Cache per-player connected territory polygons / `ST_Union` results (invalidating on structure create/complete/upgrade/demolish/relocate) and spatially filter `UpdateLocation` structure lookups by `parent_h3` instead of scanning all faction structures on every 12s ping.
+  * **Fog-Masked Tile Caching**: Add a small in-memory LRU cache plus `ETag` / `304 Not Modified` handling on `GET /api/v1/tiles/{z}/{x}/{y}.png` to avoid redundant PNG decode/mask/re-encode CPU spikes under concurrent map panning.
+  * **PostgreSQL Tuning & Event Retention**: Tune `shared_buffers=1GB`, `effective_cache_size=4GB`, `work_mem=16MB`, and `pgxpool` sizing; add automatic 30-day pruning for `region_events` (and monitor `hex_discoveries` growth).
+  * **Multi-Faction Scaling**: Split players out of the single shared faction (by Kin or regional city hub, ~15–25 players each) once total population grows past ~25 to keep Granary upkeep and Chronicle readable.
+* [ ] **The Hague → Dordrecht Multi-Hub Expansion (Option A — Future / Not Implementing Soon)**: Pre-import 4 urban hubs (**Den Haag**, **Delft**, **Rotterdam**, **Dordrecht** — ~250 km², ~400 MB tiles) and let Frontier Expansion auto-chart corridors between them as players expand. Expand VM disk to `80 GB+` (or prune old Docker build layers/images) before running large tile renders.
 * [ ] **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.
 
 ---
