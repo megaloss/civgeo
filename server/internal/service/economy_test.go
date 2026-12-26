@@ -24,24 +24,25 @@ func TestFarmBlueprintAndMetrics(t *testing.T) {
 	}
 
 	origin := "8a196bb062cffff"
-	// Single active farm -> k=1 (7 hexes) -> min pop 1, cap 100
-	pop, uniq, cap := ComputeFactionMetrics([]domain.StructureDTO{
-		{ID: "f-1", H3Index: origin, Kind: "farm", Status: "active", VisionRadius: 1},
+	// Single active farm Lv.1 -> housing 2 + territory (7/20 = 0) = pop 2, cap 100
+	pop, housing, terr, uniq, cap := ComputeFactionMetricsDetailed([]domain.StructureDTO{
+		{ID: "f-1", H3Index: origin, Kind: "farm", Status: "active", Level: 1, VisionRadius: 1},
 	})
-	if pop != 1 || uniq != 7 || cap != 100 {
-		t.Fatalf("unexpected farm metrics: pop=%d uniq=%d cap=%d", pop, uniq, cap)
+	if pop != 2 || housing != 2 || terr != 0 || uniq != 7 || cap != 100 {
+		t.Fatalf("unexpected farm metrics: pop=%d housing=%d terr=%d uniq=%d cap=%d", pop, housing, terr, uniq, cap)
 	}
 
-	// Hut (k=5 -> 91 hexes) + Outpost (k=3 far away -> +37) + Monument (k=2) + under_construction Outpost (ignored)
+	// Hut Lv.1 (k=5 -> 91 hexes, +2 housing) + Outpost Lv.1 (k=3 far away -> +37, +3 housing)
+	// + Monument Lv.1 (k=2 -> +19, +2 housing) + under_construction Outpost (ignored)
 	farOutpost := pickHexAlongRay(t, origin, 20)
 	farMon := pickHexAlongRay(t, farOutpost, 15)
 	structs := []domain.StructureDTO{
-		{ID: "h-1", H3Index: origin, Kind: "hut", Status: "active", VisionRadius: 5},
-		{ID: "o-1", H3Index: farOutpost, Kind: "outpost", Status: "active", VisionRadius: 3},
-		{ID: "m-1", H3Index: farMon, Kind: "monument", Status: "active", VisionRadius: 2},
-		{ID: "o-uc", H3Index: pickHexAlongRay(t, origin, 4), Kind: "outpost", Status: "under_construction", VisionRadius: 3},
+		{ID: "h-1", H3Index: origin, Kind: "hut", Status: "active", Level: 1, VisionRadius: 5},
+		{ID: "o-1", H3Index: farOutpost, Kind: "outpost", Status: "active", Level: 1, VisionRadius: 3},
+		{ID: "m-1", H3Index: farMon, Kind: "monument", Status: "active", Level: 1, VisionRadius: 2},
+		{ID: "o-uc", H3Index: pickHexAlongRay(t, origin, 4), Kind: "outpost", Status: "under_construction", Level: 1, VisionRadius: 3},
 	}
-	pop, uniq, cap = ComputeFactionMetrics(structs)
+	pop, housing, terr, uniq, cap = ComputeFactionMetricsDetailed(structs)
 	expectedCap := 100 + 150 + 250 // only active outpost & monument count
 	if cap != expectedCap {
 		t.Fatalf("expected granary cap %d, got %d", expectedCap, cap)
@@ -49,8 +50,24 @@ func TestFarmBlueprintAndMetrics(t *testing.T) {
 	if uniq != 91+37+19 {
 		t.Fatalf("expected deduplicated unique vision 147, got %d", uniq)
 	}
-	if pop != 147/12 {
-		t.Fatalf("expected pop %d, got %d", 147/12, pop)
+	if housing != 7 || terr != 147/20 || pop != 7+(147/20) {
+		t.Fatalf("unexpected detailed metrics: pop=%d housing=%d terr=%d", pop, housing, terr)
+	}
+
+	// Upgraded structures increase housing & upkeep uses 0.12 Food/Citizen/hr.
+	econ := BuildFactionEconomyDTO("f-id", "Settlers", 100, nil, nil, []domain.StructureDTO{
+		{ID: "h-1", H3Index: origin, Kind: "hut", Status: "active", Level: 4, VisionRadius: 5},     // +9
+		{ID: "o-1", H3Index: farOutpost, Kind: "outpost", Status: "active", Level: 3, VisionRadius: 3}, // +8
+		{ID: "w-1", H3Index: farMon, Kind: "watchtower", Status: "active", Level: 2, VisionRadius: 3},  // +0
+	}, 2)
+	wantHousing := 9 + 8
+	wantTerr := (91 + 37 + 37) / 20
+	if econ.HousingPopulation != wantHousing || econ.TerritoryPopulation != wantTerr || econ.Population != wantHousing+wantTerr {
+		t.Fatalf("unexpected economy pop breakdown: %+v", econ)
+	}
+	wantUpkeep := float64(wantHousing+wantTerr) * 0.12
+	if math.Abs(econ.UpkeepPerHour-wantUpkeep) > 1e-9 {
+		t.Fatalf("expected upkeep %v, got %v", wantUpkeep, econ.UpkeepPerHour)
 	}
 }
 

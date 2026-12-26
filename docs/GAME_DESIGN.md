@@ -205,8 +205,14 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 * **Relocate Structure (`POST /api/v1/structures/{id}/relocate`)**: Allowed for active, `sole_funded`, non-for-sale structures when standing at `k <= 1` of the current hex. Moves `h3_index` to a destination within **`k <= 2`** (validating non-water, destination terrain/connected-territory rules, and `market` `k <= 2` commercial / `k > 3` spacing **excluding the moving structure**). Charges **`structure_relocate_coins`** (`15 Coins` from `economy_config`, logged as `'structure_relocate'`) while preserving `level`, slotted Relics, and active listings.
 
 ### Territory Population, Faction Granary & 48h Famine Decay
-* **Territory Population**: `max(1, floor(unique_active_vision_hexes / 12))` counted across deduplicated H3 Res 10 vision hexes of all active faction structures.
-* **Hourly Upkeep & Citizen Yield**: Every hour, the background ticker deducts **`0.15 Food / Citizen`** from `factions.granary_food`. When fed, Citizens generate **`+0.10 Science`** and **`+0.25 Era Score / Citizen / hour`**:
+* **Population Formula (`Structure Housing + Territory Citizens`)**: `max(1, Structure Housing + floor(unique_active_vision_hexes / 20))` counted across active faction structures (`under_construction` sites add `0`). Direct **Structure Housing** scales with level:
+  * **Home Hut (`hut`)**: **`+2 / +4 / +6 / +9`** Pop (Lv.1–4)
+  * **Outpost (`outpost`)**: **`+3 / +5 / +8`** Pop (Lv.1–3)
+  * **Market (`market`)** & **Monument (`monument`)**: **`+2 / +4 / +6`** Pop (Lv.1–3)
+  * **Polder Farm (`farm`)**: **`+2 / +3 / +5`** Pop (Lv.1–3)
+  * **Workshop / Academy / Harbor**: **`+1 / +2 / +3`** Pop (Lv.1–3)
+  * **Watchtower / Warehouse**: `+0` direct housing (Watchtower still grows Territory Citizens via vision hexes).
+* **Hourly Upkeep & Citizen Yield**: Every hour, the background ticker deducts **`0.12 Food / Citizen`** from `factions.granary_food`. When fed, Citizens generate **`+0.10 Science`** and **`+0.25 Era Score / Citizen / hour`**:
   * **Era Score**: Distributed evenly across active players (reported location within `72h`).
   * **Science Split (50% Steward / 50% Faction Pool)**: `50%` goes to Stewards of active, Home-connected structures weighted by covered vision hexes (`1/k` per covering structure when vision overlaps), and `50%` is pooled evenly across active players (`72h` window) via fractional accumulators. Orphaned structures receive no Steward Science cut.
 * **Shared Granary Storage & Deposits**: Base storage cap is **`100`**, expanded by **`+150`** per active Outpost and **`+250`** per active Monument. Players within `k <= 1` of any active faction structure can deposit Food into the Granary for **`+1 Era Score` per `5 Food` (min `+1`)**, which also credits `granary_food_fed` onto that structure's equity sheet.

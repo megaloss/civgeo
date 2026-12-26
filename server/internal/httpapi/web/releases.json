@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.23.2",
+    "build": 37,
+    "date": "2026-12-26",
+    "title": "Structure Housing Population, Granary HUD & Faction Stats Fix",
+    "highlights": [
+      "Structures now grant direct Housing Population scaling with level (Home +2/4/6/9, Outpost +3/5/8, Market & Monument +2/4/6, Farm +2/3/5, Workshop/Academy/Harbor +1/2/3), combined with +1 Citizen per 20 unique active vision hexes.",
+      "Rebalanced hourly food upkeep to 0.12 Food/Citizen/hr so new housing grows smoothly without causing sudden Famine.",
+      "Fixed Faction Stats showing Pop: 1 (server now loads active faction structures automatically) and gave Pop & Granary their own non-truncated line in the top HUD with clear Housing + Territory breakdown."
+    ]
+  },
+  {
     "version": "0.23.1",
     "build": 36,
     "date": "2026-12-26",

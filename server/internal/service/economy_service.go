@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	VisionHexesPerCitizen  = 12
-	FoodUpkeepPerCitizenHr = 0.15
+	VisionHexesPerCitizen  = 20
+	FoodUpkeepPerCitizenHr = 0.12
 	SciencePerCitizenHr    = 0.10
 	EraPerCitizenHr        = 0.25
 
@@ -49,8 +49,68 @@ func NewEconomyService(pool *pgxpool.Pool, cfg config.Config, bus eventbus.Bus) 
 	return &EconomyService{pool: pool, cfg: cfg, bus: bus}
 }
 
-// ComputeFactionMetrics calculates population (min 1), deduplicated active vision hexes, and granary cap.
-func ComputeFactionMetrics(structures []domain.StructureDTO) (population int, uniqueVisionHexes int, granaryCap int) {
+// StructureHousingPopulation returns the direct Citizen housing bonus provided
+// by an active structure at its current level.
+func StructureHousingPopulation(kind string, level int) int {
+	if level < 1 {
+		level = 1
+	}
+	switch kind {
+	case "hut":
+		switch {
+		case level >= 4:
+			return 9
+		case level == 3:
+			return 6
+		case level == 2:
+			return 4
+		default:
+			return 2
+		}
+	case "outpost":
+		switch {
+		case level >= 3:
+			return 8
+		case level == 2:
+			return 5
+		default:
+			return 3
+		}
+	case "market", "monument":
+		switch {
+		case level >= 3:
+			return 6
+		case level == 2:
+			return 4
+		default:
+			return 2
+		}
+	case "farm":
+		switch {
+		case level >= 3:
+			return 5
+		case level == 2:
+			return 3
+		default:
+			return 2
+		}
+	case "workshop", "academy", "harbor":
+		switch {
+		case level >= 3:
+			return 3
+		case level == 2:
+			return 2
+		default:
+			return 1
+		}
+	default:
+		return 0
+	}
+}
+
+// ComputeFactionMetricsDetailed calculates total population (min 1), housing vs. territory breakdown,
+// deduplicated active vision hexes, and granary cap.
+func ComputeFactionMetricsDetailed(structures []domain.StructureDTO) (population, housingPop, territoryPop, uniqueVisionHexes, granaryCap int) {
 	visionSet := make(map[string]struct{})
 	granaryCap = GranaryBaseCap
 
@@ -58,6 +118,7 @@ func ComputeFactionMetrics(structures []domain.StructureDTO) (population int, un
 		if st.Status != "active" {
 			continue
 		}
+		housingPop += StructureHousingPopulation(st.Kind, st.Level)
 		if st.Kind == "outpost" {
 			granaryCap += GranaryOutpostBonus
 		} else if st.Kind == "monument" {
@@ -76,10 +137,17 @@ func ComputeFactionMetrics(structures []domain.StructureDTO) (population int, un
 	}
 
 	uniqueVisionHexes = len(visionSet)
-	population = uniqueVisionHexes / VisionHexesPerCitizen
+	territoryPop = uniqueVisionHexes / VisionHexesPerCitizen
+	population = housingPop + territoryPop
 	if population < 1 {
 		population = 1
 	}
+	return population, housingPop, territoryPop, uniqueVisionHexes, granaryCap
+}
+
+// ComputeFactionMetrics calculates population (min 1), deduplicated active vision hexes, and granary cap.
+func ComputeFactionMetrics(structures []domain.StructureDTO) (population int, uniqueVisionHexes int, granaryCap int) {
+	population, _, _, uniqueVisionHexes, granaryCap = ComputeFactionMetricsDetailed(structures)
 	return population, uniqueVisionHexes, granaryCap
 }
 
@@ -174,7 +242,7 @@ func BuildFactionEconomyDTO(
 	structures []domain.StructureDTO,
 	activePlayers72h int,
 ) domain.FactionEconomyDTO {
-	pop, uniqueVision, granaryCap := ComputeFactionMetrics(structures)
+	pop, housingPop, territoryPop, uniqueVision, granaryCap := ComputeFactionMetricsDetailed(structures)
 	upkeep := float64(pop) * FoodUpkeepPerCitizenHr
 	sciPerHr := float64(pop) * SciencePerCitizenHr
 	eraPerHr := float64(pop) * EraPerCitizenHr
@@ -202,10 +270,12 @@ func BuildFactionEconomyDTO(
 	}
 
 	return domain.FactionEconomyDTO{
-		FactionID:         factionID,
-		FactionName:       factionName,
-		Population:        pop,
-		UniqueVisionHexes: uniqueVision,
+		FactionID:           factionID,
+		FactionName:         factionName,
+		Population:          pop,
+		HousingPopulation:   housingPop,
+		TerritoryPopulation: territoryPop,
+		UniqueVisionHexes:   uniqueVision,
 		GranaryFood:       granaryFood,
 		GranaryCap:        granaryCap,
 		UpkeepPerHour:     upkeep,
@@ -242,6 +312,29 @@ func LoadFactionEconomy(ctx context.Context, q querier, factionID string, struct
 		  AND last_location_at >= now() - interval '72 hours'
 	`, factionID).Scan(&activePlayers); err != nil {
 		return domain.FactionEconomyDTO{}, fmt.Errorf("count active faction players: %w", err)
+	}
+
+	if structures == nil {
+		rows, sErr := q.Query(ctx, `
+			SELECT id::text, h3_index, kind, status, level, vision_radius
+			FROM structures
+			WHERE faction_id = $1 AND status = 'active'
+		`, factionID)
+		if sErr != nil {
+			return domain.FactionEconomyDTO{}, fmt.Errorf("load active faction structures: %w", sErr)
+		}
+		for rows.Next() {
+			var st domain.StructureDTO
+			if scanErr := rows.Scan(&st.ID, &st.H3Index, &st.Kind, &st.Status, &st.Level, &st.VisionRadius); scanErr != nil {
+				rows.Close()
+				return domain.FactionEconomyDTO{}, scanErr
+			}
+			structures = append(structures, st)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return domain.FactionEconomyDTO{}, err
+		}
 	}
 
 	return BuildFactionEconomyDTO(factionID, factionName, granaryFood, famineStartedAt, lastDecayAt, structures, activePlayers), nil

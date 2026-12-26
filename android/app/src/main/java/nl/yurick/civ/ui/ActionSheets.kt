@@ -2108,11 +2108,41 @@ internal fun resourceNodeVerb(resourceNode: String?): String = when (resourceNod
     else -> "Harvest Node"
 }
 
+internal fun housingPopForStructure(kind: String, level: Int): Int = when (kind) {
+    "hut" -> when {
+        level >= 4 -> 9
+        level == 3 -> 6
+        level == 2 -> 4
+        else -> 2
+    }
+    "outpost" -> when {
+        level >= 3 -> 8
+        level == 2 -> 5
+        else -> 3
+    }
+    "market", "monument" -> when {
+        level >= 3 -> 6
+        level == 2 -> 4
+        else -> 2
+    }
+    "farm" -> when {
+        level >= 3 -> 5
+        level == 2 -> 3
+        else -> 2
+    }
+    "workshop", "academy", "harbor" -> when {
+        level >= 3 -> 3
+        level == 2 -> 2
+        else -> 1
+    }
+    else -> 0
+}
+
 internal fun homeTierPerksSummary(level: Int): String = when (level) {
-    2 -> "+25% Supply Cart inside k=5 & Remote Logistics in build reach"
-    3 -> "Unlocks Relic Slot #1 & expands Home build reach to k=12"
-    4 -> "Unlocks Relic Slot #2 & Wayfarer's Beacon (+10% Era aura)"
-    else -> "5-hex vision & 8-hex personal territory anchor"
+    2 -> "+4 Pop • +25% Supply Cart inside k=5 & Remote Logistics"
+    3 -> "+6 Pop • Relic Slot #1 & build reach k=12"
+    4 -> "+9 Pop • Relic Slot #2 & Wayfarer's Beacon (+10% Era aura)"
+    else -> "+2 Pop • 5-hex vision & 8-hex personal territory anchor"
 }
 
 private fun formatResources(r: Resources): String {
@@ -2125,22 +2155,29 @@ private fun formatResources(r: Resources): String {
     return if (parts.isEmpty()) "None" else parts.joinToString(" • ")
 }
 
-internal fun blueprintPerksSummary(kind: String): String = when (kind) {
-    "watchtower" -> "Vision k=2 • Reach k=8 • Frontier +50 Era"
-    "outpost" -> "Vision k=3 • Reach k=12 • +150 Granary Cap"
-    "farm" -> "Farmland • +2.0 Food/hr (60h cap) • Steward +20%"
-    "workshop" -> "Forest/Urban • +1.5W +1.0S / hr (72h cap)"
-    "warehouse" -> "Private per-player locker • Lv.1: 600 • Lv.2: 1,200"
-    "academy" -> "Urban/Park • +0.8 Science/hr (72h cap)"
-    "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
-    "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
-    "monument" -> "Reach k=25 • +250 Granary Cap • Festivals"
-    else -> "Expands faction territory & vision"
+internal fun blueprintPerksSummary(kind: String): String {
+    val pop = housingPopForStructure(kind, 1)
+    val popPrefix = if (pop > 0) "+$pop Pop • " else ""
+    val body = when (kind) {
+        "watchtower" -> "Vision k=2 • Reach k=8 • Frontier +50 Era"
+        "outpost" -> "Vision k=3 • Reach k=12 • +150 Granary Cap"
+        "farm" -> "Farmland • +2.0 Food/hr (60h cap) • Steward +20%"
+        "workshop" -> "Forest/Urban • +1.5W +1.0S / hr (72h cap)"
+        "warehouse" -> "Private per-player locker • Lv.1: 600 • Lv.2: 1,200"
+        "academy" -> "Urban/Park • +0.8 Science/hr (72h cap)"
+        "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
+        "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
+        "monument" -> "Reach k=25 • +250 Granary Cap • Festivals"
+        else -> "Expands faction territory & vision"
+    }
+    return "$popPrefix$body"
 }
 
 internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String {
     val mult = if (nextLevel >= 3) "2.3×" else "1.6×"
-    return when (kind) {
+    val pop = housingPopForStructure(kind, nextLevel)
+    val popPrefix = if (pop > 0) "+$pop Pop • " else ""
+    val body = when (kind) {
         "farm" -> if (nextLevel == 2) "Vision k=2, Reach k=5, $mult output" else "Reach k=6, $mult output"
         "workshop", "academy", "harbor" -> "$mult hourly output & wider reach"
         "warehouse" -> "1,200 per-player locker capacity & reach k=5"
@@ -2150,6 +2187,7 @@ internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String 
         "monument" -> if (nextLevel == 2) "Vision k=3, Reach k=28" else "Vision k=5, Reach k=32"
         else -> "Improved perks & wider reach"
     }
+    return "$popPrefix$body"
 }
 
 @Composable

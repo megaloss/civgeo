@@ -819,6 +819,8 @@ func loadPlayerAndFactionStats(ctx context.Context, q querier, playerID, faction
 	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM polder_storms WHERE faction_id = $1 AND status = 'resolved'`, factionID).Scan(&fs.CalamitiesFixed)
 	if econ, eErr := LoadFactionEconomy(ctx, q, factionID, nil); eErr == nil {
 		fs.Population = econ.Population
+		fs.HousingPopulation = econ.HousingPopulation
+		fs.TerritoryPopulation = econ.TerritoryPopulation
 		fs.UniqueVisionHexes = econ.UniqueVisionHexes
 		fs.GranaryCap = econ.GranaryCap
 	}

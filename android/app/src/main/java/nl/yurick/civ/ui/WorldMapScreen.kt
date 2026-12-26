@@ -1400,17 +1400,6 @@ private fun HudCard(
                                 append("Pack $used/$cap")
                             }
                         }
-                        if (econ != null) {
-                            append(" • Pop ${econ.population} • ")
-                            val granaryStyle = when {
-                                econ.inFamine -> SpanStyle(color = Color(0xFFC62828), fontWeight = FontWeight.Bold)
-                                econ.isOverCap -> SpanStyle(color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
-                                else -> SpanStyle()
-                            }
-                            withStyle(granaryStyle) {
-                                append(econ.formatGranaryCompact())
-                            }
-                        }
                     }
                     Text(
                         text = statusAnnotated,
@@ -1419,6 +1408,30 @@ private fun HudCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (econ != null) {
+                        val popLine = buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                                append("Pop ${econ.population}")
+                            }
+                            append(" • Granary ")
+                            val granaryStyle = when {
+                                econ.inFamine -> SpanStyle(color = Color(0xFFC62828), fontWeight = FontWeight.Bold)
+                                econ.isOverCap -> SpanStyle(color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                                else -> SpanStyle()
+                            }
+                            withStyle(granaryStyle) {
+                                append(econ.formatGranaryCompact())
+                            }
+                            append(" (-${String.format(java.util.Locale.US, "%.1f", econ.upkeepPerHour)}F/h)")
+                        }
+                        Text(
+                            text = popLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -1623,6 +1636,16 @@ private fun HudCard(
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                         )
                                     }
+                                    Text(
+                                        text = "Pop ${econ.population}: ${econ.housingPopulation} Housing + ${econ.territoryPopulation} Territory (${econ.uniqueVisionHexes} hexes)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                                    )
+                                    Text(
+                                        text = "Upgrade buildings for Housing • +1 Pop per 20 unique vision hexes • 0.12 F/Citizen/h",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
+                                    )
                                     LinearProgressIndicator(
                                         progress = { granaryPct },
                                         color = barColor,

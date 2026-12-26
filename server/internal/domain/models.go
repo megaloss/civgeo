@@ -477,10 +477,12 @@ type StructureDTO struct {
 
 // FactionEconomyDTO summarizes shared faction population, granary upkeep, citizen output, and famine decay state.
 type FactionEconomyDTO struct {
-	FactionID         string     `json:"faction_id"`
-	FactionName       string     `json:"faction_name"`
-	Population        int        `json:"population"`
-	UniqueVisionHexes int        `json:"unique_vision_hexes"`
+	FactionID           string     `json:"faction_id"`
+	FactionName         string     `json:"faction_name"`
+	Population          int        `json:"population"`
+	HousingPopulation   int        `json:"housing_population"`
+	TerritoryPopulation int        `json:"territory_population"`
+	UniqueVisionHexes   int        `json:"unique_vision_hexes"`
 	GranaryFood       float64    `json:"granary_food"`
 	GranaryCap        int        `json:"granary_cap"`
 	UpkeepPerHour     float64    `json:"upkeep_per_hour"`
@@ -778,11 +780,13 @@ type PlayerStatsDTO struct {
 
 // FactionStatsDTO captures shared faction metrics for the Town Hub Stats tab.
 type FactionStatsDTO struct {
-	FactionName       string  `json:"faction_name"`
-	MemberCount       int     `json:"member_count"`
-	ActivePlayers72h  int     `json:"active_players_72h"`
-	Population        int     `json:"population"`
-	UniqueVisionHexes int     `json:"unique_vision_hexes"`
+	FactionName         string  `json:"faction_name"`
+	MemberCount         int     `json:"member_count"`
+	ActivePlayers72h    int     `json:"active_players_72h"`
+	Population          int     `json:"population"`
+	HousingPopulation   int     `json:"housing_population"`
+	TerritoryPopulation int     `json:"territory_population"`
+	UniqueVisionHexes   int     `json:"unique_vision_hexes"`
 	TotalWalkedMeters float64 `json:"total_walked_meters"`
 	TotalEraScore     int     `json:"total_era_score"`
 	TotalStructures   int     `json:"total_structures"`

@@ -471,9 +471,10 @@ private fun StatsTab(hub: SocialHubResponse, factionName: String) {
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("Faction Stats — ${fs.factionName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Members: ${fs.memberCount} (${fs.activePlayers72h} active 72h) • Pop: ${fs.population}", style = MaterialTheme.typography.bodySmall)
+                Text("Members: ${fs.memberCount} (${fs.activePlayers72h} active 72h)", style = MaterialTheme.typography.bodySmall)
+                Text("Pop: ${fs.population} (${fs.housingPopulation} Housing + ${fs.territoryPopulation} Territory)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                 Text("Total Walked: $fKm km • Total Era: ${fs.totalEraScore}", style = MaterialTheme.typography.bodySmall)
-                Text("Vision Hexes: ${fs.uniqueVisionHexes} • Structures: ${fs.totalStructures}", style = MaterialTheme.typography.bodySmall)
+                Text("Vision: ${fs.uniqueVisionHexes} hexes (+1 Pop / 20 hexes) • Structures: ${fs.totalStructures}", style = MaterialTheme.typography.bodySmall)
                 Text("Relics: ${fs.totalRelics} • Wonders: ${fs.wondersCompleted} • Calamities Fixed: ${fs.calamitiesFixed}", style = MaterialTheme.typography.bodySmall)
                 Text("Granary: ${fs.granaryFood.toInt()} / ${fs.granaryCap} Food", style = MaterialTheme.typography.bodySmall)
             }

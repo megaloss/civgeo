@@ -248,4 +248,13 @@ func TestV023WatchtowerStormBreaksChainDB(t *testing.T) {
 	if !terr3.ConnectedIDs[wtID] || !terr3.ConnectedIDs[outID] {
 		t.Fatalf("expected wt and outpost reconnected after storm resolved: %+v", terr3.ConnectedIDs)
 	}
+
+	// Verify LoadFactionEconomy(ctx, pool, factionID, nil) auto-loads active structures and computes housing + territory pop.
+	econ, err := LoadFactionEconomy(ctx, pool, factionID, nil)
+	if err != nil {
+		t.Fatalf("LoadFactionEconomy(nil): %v", err)
+	}
+	if econ.HousingPopulation < 5 || econ.Population < econ.HousingPopulation || econ.GranaryCap < 250 {
+		t.Fatalf("expected LoadFactionEconomy(nil) to load active hut+outpost+watchtower, got %+v", econ)
+	}
 }
