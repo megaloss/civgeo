@@ -456,6 +456,7 @@ type StructureDTO struct {
 	UpgradeCoinCost     int                 `json:"upgrade_coin_cost,omitempty"`
 	UpgradeCoinProgress int                 `json:"upgrade_coin_progress,omitempty"`
 	ActiveCalamityID    *string             `json:"active_calamity_id,omitempty"`
+	ActiveCalamityKind  *string             `json:"active_calamity_kind,omitempty"`
 	ActiveCalamityTitle *string             `json:"active_calamity_title,omitempty"`
 	LastProducedAt      *time.Time          `json:"last_produced_at,omitempty"`
 	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`

@@ -22,12 +22,36 @@ func TestV022WalkMetersAndCalamityPicker(t *testing.T) {
 	if got := WalkMetersForTechEra(7); got != 50000 {
 		t.Fatalf("era 7 walk meters got %v want 50000", got)
 	}
+	sat := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) // Saturday
+	sun := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC) // Sunday
+	mon := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC) // Monday
+	if cd, mx := CalamityScheduleForTime(sat); cd != 6*time.Hour || mx != 3 {
+		t.Fatalf("saturday schedule got (%v, %d), want (6h, 3)", cd, mx)
+	}
+	if cd, mx := CalamityScheduleForTime(sun); cd != 6*time.Hour || mx != 3 {
+		t.Fatalf("sunday schedule got (%v, %d), want (6h, 3)", cd, mx)
+	}
+	if cd, mx := CalamityScheduleForTime(mon); cd != 24*time.Hour || mx != 1 {
+		t.Fatalf("monday schedule got (%v, %d), want (24h, 1)", cd, mx)
+	}
 	ck, title := PickCalamityForStructure("academy", 0)
 	if ck != "lice_outbreak" || title != "Royal Head Lice Outbreak" {
 		t.Fatalf("unexpected academy calamity: %q %q", ck, title)
 	}
 	if _, fTitle := PickCalamityForStructure("farm", 0); fTitle != "Hungry Polder Locusts" {
 		t.Fatalf("unexpected farm calamity: %q", fTitle)
+	}
+	kinds := []string{"lice_outbreak", "ink_gremlins", "locust_swarm", "cabbage_gnomes", "beaver_dam", "gale_sails", "duck_blockade", "driftwood_jam", "polder_storm"}
+	seen := map[string]bool{}
+	for _, k := range kinds {
+		msg := CalamityResolutionMessage(k)
+		if msg == "" {
+			t.Fatalf("empty resolution message for %q", k)
+		}
+		if seen[msg] {
+			t.Fatalf("duplicate resolution message for %q: %q", k, msg)
+		}
+		seen[msg] = true
 	}
 }
 
@@ -213,7 +237,7 @@ func TestV022ResearchScaffoldingCalamitiesAndStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve lice outbreak: %v", err)
 	}
-	if resStorm.CoinsGained != 15 || resStorm.EraScoreGained != 15 {
+	if resStorm.CoinsGained != 15 || resStorm.EraScoreGained != 15 || resStorm.ResolutionMessage == "" || resStorm.CalamityKind != "lice_outbreak" {
 		t.Fatalf("unexpected calamity reward: %+v", resStorm)
 	}
 	if _, err := structSvc.CollectStructureOutput(ctx, ownerID, acad.ID); err != nil {

@@ -64,6 +64,7 @@ All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, inte
 | `struct_workshop_lv2` | Steam Factory (Lv.2) | Structure | Interactive overlay | `#B84438`, `#D89A32`, `#88847C` | Approved & Integrated |
 | `struct_warehouse_lv1` | Warehouse Storehouse (Lv.1) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv1`) | `#B87A42`, `#7C5230`, `#E2C082` | Approved & Integrated |
 | `struct_warehouse_lv2` | Grand Depot (Lv.2) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv2`) | `#D8CEB8`, `#9A6234`, `#FFD448` | Approved & Integrated |
+| `calamity_lice`–`calamity_storm` | 9 Fairy-Tale Calamity Badges (`lice`, `gremlins`, `locusts`, `gnomes`, `beaver`, `gale`, `ducks`, `driftwood`, `storm`) | Overlay Badge | Floating above afflicted structures + Calamity sheet card | `#FFD448`, `#8E44AD`, `#3E2A1A` | Approved & Integrated |
 | `struct_academy_lv1` | Village School & Chapel | Structure | Interactive overlay | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
 | `struct_academy_lv2` | Grand University (Lv.2) | Structure | Interactive overlay | `#F2E4C2`, `#3A6CA8`, `#FFD448` | Approved & Integrated |
 | `struct_harbor_lv1` | Canal Pier & Dock | Structure | Interactive overlay | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |

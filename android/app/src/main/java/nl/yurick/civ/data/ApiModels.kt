@@ -319,6 +319,7 @@ data class StructureDto(
     @SerialName("upgrade_coin_cost") val upgradeCoinCost: Int = 0,
     @SerialName("upgrade_coin_progress") val upgradeCoinProgress: Int = 0,
     @SerialName("active_calamity_id") val activeCalamityId: String? = null,
+    @SerialName("active_calamity_kind") val activeCalamityKind: String? = null,
     @SerialName("active_calamity_title") val activeCalamityTitle: String? = null,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
@@ -1045,11 +1046,25 @@ data class PolderStormDto(
 data class ResolveStormResponse(
     @SerialName("storm_id") val stormId: String,
     val title: String,
+    @SerialName("calamity_kind") val calamityKind: String = "polder_storm",
+    @SerialName("resolution_message") val resolutionMessage: String = "",
     @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     @SerialName("steward_bonus_food") val stewardBonusFood: Int = 0,
     val player: PlayerProfile,
 )
+
+fun calamityIconKey(calamityKind: String?): String = when (calamityKind) {
+    "lice_outbreak" -> "calamity_lice"
+    "ink_gremlins" -> "calamity_gremlins"
+    "locust_swarm" -> "calamity_locusts"
+    "cabbage_gnomes" -> "calamity_gnomes"
+    "beaver_dam" -> "calamity_beaver"
+    "gale_sails" -> "calamity_gale"
+    "duck_blockade" -> "calamity_ducks"
+    "driftwood_jam" -> "calamity_driftwood"
+    else -> "calamity_storm"
+}
 
 @Serializable
 data class ActiveTechResearchDto(

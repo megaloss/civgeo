@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.22.1",
+    "build": 34,
+    "date": "2026-12-26",
+    "title": "Calamity Map Badges, Funny Fix Stories & Weekend Surge",
+    "highlights": [
+      "Added 9 cozy Minish Cap calamity overlay badges floating above afflicted buildings (Crown & Comb for Royal Head Lice, Ink Gremlins, Locusts, Cabbage Gnomes, Beaver, Gale, Grumpy Duck, Driftwood, Storm) so you can spot them immediately on the map.",
+      "Fixing any calamity now plays a fanfare and shows a funny fairy-tale story explaining what you did (also logged in the Town Chronicle).",
+      "More calamities spawn on weekends: Saturday–Sunday uses a 6h cooldown (max 3 active) while Monday–Friday stays calmer at 24h cooldown (max 1 active)."
+    ]
+  },
+  {
     "version": "0.22.0",
     "build": 33,
     "date": "2026-12-26",

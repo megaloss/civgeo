@@ -465,7 +465,7 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 * **`POST /api/v1/structures/{id}/upgrade/contribute`** — Body: `{ "resources": {...}, "coins": n }`. Accepts partial or full co-op contributions toward scaffolding; completes at target level (`+25 Era`).
 * **`POST /api/v1/structures/{id}/upgrade/cancel`** — Owner-only at `k <= 1`; refunds 100% of all contributors' resources & coins and restores previous active level.
 * **`GET /api/v1/social/hub`** — Now includes `player_stats` and `faction_stats` (Era, `km`, hexes, Relics, Techs, structures, calamities fixed, trails, contracts, Wonders, Granary).
-* **Calamities (`POST /api/v1/storms/{id}/resolve`)** — `18h` cooldown, max `2` active, `48h` TTL across `farm`/`workshop`/`academy`/`harbor`/`watchtower`; pauses output (`409 calamity_active`); free walk-to-fix awards `+15 Coins, +15 Era`.
+* **Calamities (`POST /api/v1/storms/{id}/resolve`)** — Weekend/weekday cadence (`Europe/Amsterdam`: Sat–Sun `6h` cooldown / max `3` active; Mon–Fri `24h` cooldown / max `1` active), `48h` TTL across `farm`/`workshop`/`academy`/`harbor`/`watchtower`; pauses output (`409 calamity_active`); free walk-to-fix awards `+15 Coins, +15 Era` and returns `calamity_kind` + funny `resolution_message`. Structures expose `active_calamity_kind` alongside `active_calamity_id` and `active_calamity_title`.
 * **Events**: Added `AutopilotHarvest` (`{"count"}`) and `StructureUpgradeStarted` (`{"kind"}`) to `region_events` public whitelist and Town Chronicle.
 
 ---

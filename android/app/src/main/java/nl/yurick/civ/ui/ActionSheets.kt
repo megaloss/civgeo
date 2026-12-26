@@ -484,12 +484,33 @@ private fun StructureSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Calamity: $calTitle",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF4A148C),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val calRes = when (structure.activeCalamityKind) {
+                        "lice_outbreak" -> R.drawable.calamity_lice
+                        "ink_gremlins" -> R.drawable.calamity_gremlins
+                        "locust_swarm" -> R.drawable.calamity_locusts
+                        "cabbage_gnomes" -> R.drawable.calamity_gnomes
+                        "beaver_dam" -> R.drawable.calamity_beaver
+                        "gale_sails" -> R.drawable.calamity_gale
+                        "duck_blockade" -> R.drawable.calamity_ducks
+                        "driftwood_jam" -> R.drawable.calamity_driftwood
+                        else -> R.drawable.calamity_storm
+                    }
+                    Image(
+                        painter = painterResource(calRes),
+                        contentDescription = calTitle,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Text(
+                        text = "Calamity: $calTitle",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF4A148C),
+                    )
+                }
                 Text(
                     text = "Production paused until fixed! Any teammate can help for free (+15 Coins, +15 Era).",
                     style = MaterialTheme.typography.bodySmall,

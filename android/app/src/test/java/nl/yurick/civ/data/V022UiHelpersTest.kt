@@ -66,4 +66,23 @@ class V022UiHelpersTest {
         assertEquals(3, hub.playerStats?.calamitiesFixed)
         assertEquals(27, hub.factionStats?.totalStructures)
     }
+
+    @Test
+    fun calamityIconKeysMapAllNineKinds() {
+        val expected = mapOf(
+            "lice_outbreak" to "calamity_lice",
+            "ink_gremlins" to "calamity_gremlins",
+            "locust_swarm" to "calamity_locusts",
+            "cabbage_gnomes" to "calamity_gnomes",
+            "beaver_dam" to "calamity_beaver",
+            "gale_sails" to "calamity_gale",
+            "duck_blockade" to "calamity_ducks",
+            "driftwood_jam" to "calamity_driftwood",
+            "polder_storm" to "calamity_storm",
+        )
+        for ((kind, icon) in expected) {
+            assertEquals(icon, calamityIconKey(kind))
+        }
+        assertEquals("calamity_storm", calamityIconKey("unknown"))
+    }
 }

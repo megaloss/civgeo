@@ -24,7 +24,7 @@ var regionEventPublicFields = map[string][]string{
 	"WeeklyProjectCompleted":      {"title", "era_gained"},
 	"TrailCompleted":              {"coins_gained", "science_gained", "resources_each", "era_gained"},
 	"PolderStormStarted":          {"title"},
-	"PolderStormResolved":         {"title"},
+	"PolderStormResolved":         {"title", "resolution_message"},
 	"TechResearched":              {"tech_id", "title", "era"},
 	"StructureStarted":            {"kind"},
 	"StructureContributed":        {"kind"},

@@ -514,14 +514,18 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
 * An owner may cancel an unfinished upgrade (`POST /api/v1/structures/{id}/upgrade/cancel`) for a **100%** refund to every contributor, restoring the previous active level.
 
 ### Fairy-Tale Structure Calamities (Free Walk-to-Fix)
-* Replaces the old 72h-cooldown Polder Storm cadence with an **`18h` cooldown**, max **`2` active** per faction, and **`48h` auto-expiry**.
+* **Weekend vs. Working-Day Cadence (`Europe/Amsterdam`):**
+  * **Saturday–Sunday:** `6h` cooldown, max **`3` active** calamities faction-wide.
+  * **Monday–Friday:** `24h` cooldown, max **`1` active** calamity faction-wide.
+  * Auto-expires after **`48h`** so breaks never permanently stall production.
 * Targets active **Farms**, **Workshops**, **Academies**, **Harbors**, and **Watchtowers** with playful fairy-tale events:
   * **Academy / School:** *Royal Head Lice Outbreak* (`lice_outbreak`), *Runaway Ink Gremlins* (`ink_gremlins`)
   * **Farm:** *Hungry Polder Locusts* (`locust_swarm`), *Cabbage-Stealing Gnomes* (`cabbage_gnomes`)
   * **Workshop / Mill:** *Beaver Dam in the Waterwheel* (`beaver_dam`), *Gale-Twisted Sails* (`gale_sails`)
   * **Harbor / Pier:** *Grumpy Duck Blockade* (`duck_blockade`), *Driftwood Lock Jam* (`driftwood_jam`)
   * **Watchtower:** *Polder Storm* (`polder_storm`)
-* While a calamity is active, **passive production pauses** on that structure (and Autopilot skips it). Any same-faction player walking to `k <= 1` fixes it **for free** (`+15 Coins, +15 Era`) and resumes production.
+* While a calamity is active, **passive production pauses** on that structure (and Autopilot skips it), and a floating Minish Cap **calamity overlay badge** (`calamity_*`) hovers above the roof (`calamity_lice`, `calamity_gremlins`, `calamity_locusts`, `calamity_gnomes`, `calamity_beaver`, `calamity_gale`, `calamity_ducks`, `calamity_driftwood`, `calamity_storm`) so players spot issues immediately on zoomed-out maps and across all structure levels & seasonal themes.
+* Any same-faction player walking to `k <= 1` fixes it **for free** (`+15 Coins, +15 Era`), resuming production and displaying a playful per-calamity story message describing what they did to fix it (e.g., chamomile-tea combing for *Royal Head Lice Outbreak*, baking-pie bribery for *Cabbage-Stealing Gnomes*, breadcrumb peace treaty for *Grumpy Duck Blockade*).
 
 ### Autopilot Notifications, Relic Buzz & Chronicle Feed
 * Accepted Autopilot sweeps log `AutopilotHarvest` events to `region_events` (visible in Town Chronicle) alongside cache/wandering/structure events.

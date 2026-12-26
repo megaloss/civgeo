@@ -82,7 +82,7 @@ func populateStructureExtras(ctx context.Context, q querier, structures []domain
 
 	// 2. Active fairy-tale calamities
 	cRows, err := q.Query(ctx, `
-		SELECT structure_id::text, id::text, title
+		SELECT structure_id::text, id::text, COALESCE(calamity_kind, 'polder_storm'), title
 		FROM polder_storms
 		WHERE structure_id = ANY($1::uuid[]) AND status = 'active' AND expires_at > now()
 		ORDER BY started_at ASC
@@ -92,8 +92,8 @@ func populateStructureExtras(ctx context.Context, q querier, structures []domain
 	}
 	defer cRows.Close()
 	for cRows.Next() {
-		var sid, cid, title string
-		if sErr := cRows.Scan(&sid, &cid, &title); sErr != nil {
+		var sid, cid, ckind, title string
+		if sErr := cRows.Scan(&sid, &cid, &ckind, &title); sErr != nil {
 			return sErr
 		}
 		idx, ok := idxByID[sid]
@@ -101,8 +101,10 @@ func populateStructureExtras(ctx context.Context, q querier, structures []domain
 			continue
 		}
 		cidCopy := cid
+		ckindCopy := ckind
 		titleCopy := title
 		structures[idx].ActiveCalamityID = &cidCopy
+		structures[idx].ActiveCalamityKind = &ckindCopy
 		structures[idx].ActiveCalamityTitle = &titleCopy
 	}
 	return cRows.Err()

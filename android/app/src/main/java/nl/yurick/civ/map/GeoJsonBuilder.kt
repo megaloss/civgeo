@@ -460,6 +460,7 @@ object GeoJsonBuilder {
                             put("id", s.id)
                             put("h3_index", s.h3Index)
                             put("title", s.title)
+                            put("icon", nl.yurick.civ.data.calamityIconKey(s.calamityKind))
                         },
                     ),
                 )

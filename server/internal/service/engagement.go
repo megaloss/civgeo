@@ -562,6 +562,9 @@ func FormatChronicleEntry(eventType string, payload map[string]any) string {
 	case "PolderStormStarted":
 		return fmt.Sprintf("%s — first rescuer earns hero rewards!", str("title"))
 	case "PolderStormResolved":
+		if msg := str("resolution_message"); msg != "" {
+			return fmt.Sprintf("%s fixed %s — %s", who, str("title"), msg)
+		}
 		return fmt.Sprintf("%s cleared %s!", who, str("title"))
 	case "TechResearched":
 		return fmt.Sprintf("%s researched %s (Era %d)", who, str("title"), num("era"))

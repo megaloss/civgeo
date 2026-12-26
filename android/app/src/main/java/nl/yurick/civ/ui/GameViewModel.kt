@@ -1541,13 +1541,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = api.resolveStorm(url, token, stormId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                SoundEffects.play(getApplication(), CivSound.MILESTONE_FANFARE, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
+                val story = res.resolutionMessage.takeIf { it.isNotBlank() } ?: "Cleared ${res.title}!"
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
                         activeStormsById = prev.activeStormsById - stormId,
                         selectedSheet = null,
-                        bannerMessage = "Cleared ${res.title}! (+${res.coinsGained}c, +${res.eraScoreGained} Era, +${res.stewardBonusFood} Steward equity)",
+                        bannerMessage = "$story (+${res.coinsGained}c, +${res.eraScoreGained} Era)",
                     )
                 }
                 refreshBootstrap()

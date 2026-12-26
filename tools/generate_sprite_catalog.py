@@ -82,6 +82,17 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("wonder_horizon_spire", "The Horizon Spire (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#FFD448", "#5CE4FF"), True, "draw_wonder_horizon_spire"),
     SpriteSpec("struct_building", "Under Construction", "4. Co-op Faction Structures", "STRUCTURE", ("#F08020", "#FFA840", "#C48A48"), True, "draw_struct_building"),
 
+    # 4b. Fairy-Tale Calamity Overlay Badges (9 sprites)
+    SpriteSpec("calamity_lice", "Royal Head Lice Outbreak", "4b. Calamity Overlay Badges", "OVERLAY", ("#FFD448", "#8E44AD", "#FFFDF4"), True, "draw_calamity_lice"),
+    SpriteSpec("calamity_gremlins", "Runaway Ink Gremlins", "4b. Calamity Overlay Badges", "OVERLAY", ("#2C3E50", "#5E35B1", "#FFEB3B"), True, "draw_calamity_gremlins"),
+    SpriteSpec("calamity_locusts", "Hungry Polder Locusts", "4b. Calamity Overlay Badges", "OVERLAY", ("#689F38", "#CDDC39", "#3E2A1A"), True, "draw_calamity_locusts"),
+    SpriteSpec("calamity_gnomes", "Cabbage-Stealing Gnomes", "4b. Calamity Overlay Badges", "OVERLAY", ("#D84438", "#68B84E", "#FFF0D4"), True, "draw_calamity_gnomes"),
+    SpriteSpec("calamity_beaver", "Beaver Dam in Waterwheel", "4b. Calamity Overlay Badges", "OVERLAY", ("#8D5524", "#C68642", "#4BA8E0"), True, "draw_calamity_beaver"),
+    SpriteSpec("calamity_gale", "Gale-Twisted Sails", "4b. Calamity Overlay Badges", "OVERLAY", ("#80DEEA", "#FFFFFF", "#68B84E"), True, "draw_calamity_gale"),
+    SpriteSpec("calamity_ducks", "Grumpy Duck Blockade", "4b. Calamity Overlay Badges", "OVERLAY", ("#FFD448", "#F57C00", "#3CA8E0"), True, "draw_calamity_ducks"),
+    SpriteSpec("calamity_driftwood", "Driftwood Lock Jam", "4b. Calamity Overlay Badges", "OVERLAY", ("#795548", "#A1887F", "#4CAF50"), True, "draw_calamity_driftwood"),
+    SpriteSpec("calamity_storm", "Polder Storm", "4b. Calamity Overlay Badges", "OVERLAY", ("#5E35B1", "#B39DDB", "#FFD448"), True, "draw_calamity_storm"),
+
     # 5. HUD Micro-Icons
     SpriteSpec("hud_food", "Food - Baguette (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#D98A2B", "#F2B642", "#FFF3C8"), False, "draw_hud_food"),
     SpriteSpec("hud_wood", "Wood - Logs (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#965E32", "#E8BE82", "#58C848"), False, "draw_hud_wood"),
@@ -2628,6 +2639,140 @@ def _make_grass_patch(w: int, h: int, seed: int) -> Image.Image:
         d.line([(gx + 1, gy), (gx + 1, gy - 5)], fill=(168, 234, 112, 220), width=1)
         d.line([(gx + 2, gy), (gx + 4, gy - 4)], fill=(75, 155, 50, 220), width=1)
     return patch
+
+
+def _calamity_badge_bg(d, fill=(142, 68, 173, 255)):
+    """Circular fairy-tale hazard medallion background with gold rim."""
+    d.ellipse([66, 66, 446, 446], fill=fill, outline=OUTLINE, width=16)
+    d.ellipse([86, 86, 426, 426], outline=(255, 226, 138, 255), width=10)
+
+
+def draw_calamity_lice() -> Image.Image:
+    """Golden royal crown + ivory fine-tooth comb."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (132, 62, 168, 255))
+        d.rounded_rectangle([126, 258, 386, 336], radius=16, fill=(252, 236, 198, 255), outline=OUTLINE, width=10)
+        for tx in range(152, 370, 24):
+            d.line([(tx, 304), (tx, 368)], fill=OUTLINE, width=8)
+            d.line([(tx, 304), (tx, 364)], fill=(252, 236, 198, 255), width=4)
+        crown = [(146, 246), (138, 146), (206, 200), (256, 122), (306, 200), (374, 146), (366, 246)]
+        d.polygon(crown, fill=(255, 212, 72, 255))
+        d.line(crown + [crown[0]], fill=OUTLINE, width=12)
+        d.ellipse([240, 186, 272, 218], fill=(224, 56, 64, 255), outline=OUTLINE, width=6)
+        d.ellipse([348, 118, 382, 152], fill=(255, 250, 200, 255))
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_gremlins() -> Image.Image:
+    """Tipped ink bottle + dark splash + cheeky glowing eyes."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (88, 52, 138, 255))
+        d.ellipse([128, 294, 384, 388], fill=(28, 38, 58, 255), outline=OUTLINE, width=8)
+        d.ellipse([104, 322, 166, 366], fill=(28, 38, 58, 255))
+        d.ellipse([198, 316, 232, 350], fill=(255, 232, 72, 255), outline=OUTLINE, width=5)
+        d.ellipse([278, 316, 312, 350], fill=(255, 232, 72, 255), outline=OUTLINE, width=5)
+        d.ellipse([210, 328, 224, 342], fill=OUTLINE)
+        d.ellipse([290, 328, 304, 342], fill=OUTLINE)
+        d.rounded_rectangle([176, 164, 324, 286], radius=34, fill=(182, 218, 248, 255), outline=OUTLINE, width=11)
+        d.rectangle([222, 122, 278, 168], fill=(154, 108, 66, 255), outline=OUTLINE, width=9)
+        d.rounded_rectangle([190, 214, 310, 276], radius=18, fill=(32, 46, 82, 255))
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_locusts() -> Image.Image:
+    """Stylized green polder locust with bright wings."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (112, 148, 48, 255))
+        d.ellipse([128, 144, 310, 248], fill=(224, 244, 148, 235), outline=OUTLINE, width=9)
+        d.ellipse([162, 170, 354, 266], fill=(198, 228, 102, 235), outline=OUTLINE, width=9)
+        d.ellipse([148, 238, 366, 328], fill=(104, 168, 46, 255), outline=OUTLINE, width=11)
+        d.ellipse([322, 222, 396, 306], fill=(86, 144, 38, 255), outline=OUTLINE, width=10)
+        d.ellipse([356, 244, 380, 268], fill=(255, 222, 72, 255), outline=OUTLINE, width=5)
+        d.line([(368, 226), (402, 164)], fill=OUTLINE, width=7)
+        d.line([(348, 224), (366, 152)], fill=OUTLINE, width=7)
+        d.line([(218, 294), (168, 362), (242, 378)], fill=OUTLINE, width=12)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_gnomes() -> Image.Image:
+    """Pointy red gnome hat perched on a fresh green cabbage."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (186, 82, 58, 255))
+        d.ellipse([144, 246, 368, 398], fill=(98, 184, 72, 255), outline=OUTLINE, width=11)
+        d.ellipse([172, 266, 340, 382], fill=(144, 218, 108, 255), outline=OUTLINE, width=7)
+        d.arc([198, 286, 314, 366], start=20, end=160, fill=(68, 134, 48, 255), width=7)
+        hat = [(154, 274), (246, 106), (358, 274)]
+        d.polygon(hat, fill=(216, 56, 48, 255))
+        d.line(hat + [hat[0]], fill=OUTLINE, width=12)
+        d.rounded_rectangle([144, 256, 368, 292], radius=16, fill=(255, 244, 218, 255), outline=OUTLINE, width=9)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_beaver() -> Image.Image:
+    """Cute brown beaver chomping a timber log."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (148, 92, 48, 255))
+        d.rounded_rectangle([118, 304, 394, 376], radius=24, fill=(196, 144, 86, 255), outline=OUTLINE, width=10)
+        d.ellipse([116, 304, 168, 376], fill=(236, 198, 138, 255), outline=OUTLINE, width=8)
+        d.ellipse([162, 160, 210, 208], fill=(122, 74, 38, 255), outline=OUTLINE, width=9)
+        d.ellipse([302, 160, 350, 208], fill=(122, 74, 38, 255), outline=OUTLINE, width=9)
+        d.ellipse([166, 166, 346, 318], fill=(142, 86, 44, 255), outline=OUTLINE, width=11)
+        d.ellipse([212, 218, 236, 242], fill=OUTLINE)
+        d.ellipse([276, 218, 300, 242], fill=OUTLINE)
+        d.ellipse([236, 250, 276, 278], fill=(62, 42, 26, 255))
+        d.rectangle([238, 282, 254, 312], fill=(255, 253, 244, 255), outline=OUTLINE, width=5)
+        d.rectangle([258, 282, 274, 312], fill=(255, 253, 244, 255), outline=OUTLINE, width=5)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_gale() -> Image.Image:
+    """Swirling cyan-white wind gusts with tumbling green leaves."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (56, 138, 178, 255))
+        d.arc([114, 136, 354, 266], start=170, end=370, fill=(240, 252, 255, 255), width=20)
+        d.arc([154, 224, 396, 344], start=10, end=210, fill=(204, 244, 255, 255), width=18)
+        d.arc([132, 288, 318, 386], start=160, end=340, fill=(240, 252, 255, 255), width=16)
+        for lx, ly in ((342, 170), (144, 262), (336, 326)):
+            d.ellipse([lx - 20, ly - 12, lx + 20, ly + 12], fill=(124, 208, 86, 255), outline=OUTLINE, width=6)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_ducks() -> Image.Image:
+    """Grumpy golden duck with furrowed brow blocking a canal."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (44, 142, 198, 255))
+        d.rounded_rectangle([108, 326, 404, 386], radius=24, fill=(108, 206, 248, 255), outline=OUTLINE, width=9)
+        d.ellipse([136, 232, 342, 352], fill=(255, 214, 64, 255), outline=OUTLINE, width=11)
+        d.ellipse([246, 134, 376, 254], fill=(255, 222, 82, 255), outline=OUTLINE, width=11)
+        d.polygon([(356, 186), (418, 204), (356, 226)], fill=(242, 118, 38, 255), outline=OUTLINE)
+        d.ellipse([306, 178, 328, 200], fill=OUTLINE)
+        d.line([(292, 162), (344, 178)], fill=OUTLINE, width=10)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_driftwood() -> Image.Image:
+    """Crossed tangled driftwood logs with mossy seaweed."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (82, 114, 138, 255))
+        d.line([(134, 338), (378, 174)], fill=OUTLINE, width=48)
+        d.line([(134, 338), (378, 174)], fill=(156, 108, 68, 255), width=28)
+        d.line([(134, 174), (378, 338)], fill=OUTLINE, width=48)
+        d.line([(134, 174), (378, 338)], fill=(124, 82, 48, 255), width=28)
+        d.ellipse([212, 216, 300, 304], fill=(82, 172, 86, 255), outline=OUTLINE, width=9)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
+
+
+def draw_calamity_storm() -> Image.Image:
+    """Purple-slate thundercloud with bright golden lightning bolt."""
+    def paint(_, d):
+        _calamity_badge_bg(d, (94, 53, 177, 255))
+        for cx, cy, r in ((186, 232, 62), (256, 198, 76), (326, 232, 62)):
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(214, 206, 236, 255), outline=OUTLINE, width=10)
+        d.ellipse([136, 208, 376, 290], fill=(214, 206, 236, 255))
+        bolt = [(270, 244), (214, 326), (258, 326), (232, 402), (314, 304), (266, 304)]
+        d.polygon(bolt, fill=(255, 224, 62, 255))
+        d.line(bolt + [bolt[0]], fill=OUTLINE, width=9)
+    return _compose_pop((116, 408, 396, 456), None, paint, sticker_rim=True)
 
 
 def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -> None:

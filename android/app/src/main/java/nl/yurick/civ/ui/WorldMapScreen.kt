@@ -1859,6 +1859,15 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("hud_wood", decodeSprite(context, R.drawable.hud_wood))
     style.addImage("hud_science", decodeSprite(context, R.drawable.hud_science))
     style.addImage("hud_coin", decodeSprite(context, R.drawable.hud_coin))
+    style.addImage("calamity_lice", decodeSprite(context, R.drawable.calamity_lice))
+    style.addImage("calamity_gremlins", decodeSprite(context, R.drawable.calamity_gremlins))
+    style.addImage("calamity_locusts", decodeSprite(context, R.drawable.calamity_locusts))
+    style.addImage("calamity_gnomes", decodeSprite(context, R.drawable.calamity_gnomes))
+    style.addImage("calamity_beaver", decodeSprite(context, R.drawable.calamity_beaver))
+    style.addImage("calamity_gale", decodeSprite(context, R.drawable.calamity_gale))
+    style.addImage("calamity_ducks", decodeSprite(context, R.drawable.calamity_ducks))
+    style.addImage("calamity_driftwood", decodeSprite(context, R.drawable.calamity_driftwood))
+    style.addImage("calamity_storm", decodeSprite(context, R.drawable.calamity_storm))
     style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))
     for (key in KinCatalog.ALL_SPRITE_KEYS) {
         style.addImage(key, decodeSprite(context, KinCatalog.drawableRes(key)))
@@ -2357,6 +2366,25 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
                     Expression.stop(18.0, 44.0f),
                 ),
             ),
+        ),
+    )
+    style.addLayer(
+        SymbolLayer("storm-calamity-icon", SRC_STORMS).withProperties(
+            iconImage(Expression.get("icon")),
+            iconAnchor(Property.ICON_ANCHOR_CENTER),
+            iconTranslate(arrayOf(0f, -30f)),
+            iconSize(
+                Expression.interpolate(
+                    Expression.exponential(1.5f),
+                    Expression.zoom(),
+                    Expression.stop(12.0, 0.16f),
+                    Expression.stop(14.0, 0.24f),
+                    Expression.stop(16.0, 0.36f),
+                    Expression.stop(18.0, 0.48f),
+                ),
+            ),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true),
         ),
     )
     style.addLayer(

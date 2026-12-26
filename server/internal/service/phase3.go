@@ -22,13 +22,29 @@ const (
 	TrailRewardScience     = 12
 	TrailRewardEra         = 20
 	TrailRewardEachRes     = 10
-	StormCooldownDuration  = 18 * time.Hour
+	StormCooldownDuration  = 24 * time.Hour
+	StormWeekendCooldown   = 6 * time.Hour
 	StormTTL               = 48 * time.Hour
-	StormMaxActiveFaction  = 2
+	StormMaxActiveWeekday  = 1
+	StormMaxActiveWeekend  = 3
+	StormMaxActiveFaction  = 3
 	StormRewardCoins       = 15
 	StormRewardEra         = 15
 	StormStewardBonusFood  = 15
 )
+
+// CalamityScheduleForTime scales calamity frequency for weekends vs working days in Europe/Amsterdam time.
+func CalamityScheduleForTime(now time.Time) (cooldown time.Duration, maxActive int) {
+	loc, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		loc = time.FixedZone("CET", 3600)
+	}
+	wd := now.In(loc).Weekday()
+	if wd == time.Saturday || wd == time.Sunday {
+		return StormWeekendCooldown, StormMaxActiveWeekend
+	}
+	return StormCooldownDuration, StormMaxActiveWeekday
+}
 
 type calamityChoice struct {
 	Kind  string
@@ -68,6 +84,30 @@ func PickCalamityForStructure(structureKind string, seed int64) (calamityKind, t
 	return list[idx].Kind, list[idx].Title
 }
 
+// CalamityResolutionMessage returns a funny fairy-tale story explaining how the player fixed the calamity.
+func CalamityResolutionMessage(calamityKind string) string {
+	switch calamityKind {
+	case "lice_outbreak":
+		return "Combed every royal curl with chamomile tea & rosemary soap — the students are itchy no more!"
+	case "ink_gremlins":
+		return "Lured the runaway ink gremlins back into a corked jar with shiny sugar cubes!"
+	case "locust_swarm":
+		return "Rattled copper pots and summoned a choir of hungry polder frogs to chase off the locusts!"
+	case "cabbage_gnomes":
+		return "Baked a warm honey pie — the gnomes returned every cabbage and promised to behave!"
+	case "beaver_dam":
+		return "Negotiated a relocation deal with the beavers using three prime birch branches!"
+	case "gale_sails":
+		return "Re-knotted the windmill ropes and folded the sails before the next gust could blow!"
+	case "duck_blockade":
+		return "Signed a historic breadcrumb peace treaty — the grumpy ducks waddled aside in salute!"
+	case "driftwood_jam":
+		return "Hauled tangled logs and soggy reeds out of the canal lock with a heroic tug!"
+	default:
+		return "Boarded the shutters, braced the timbers, and weathered the Polder Storm like a legend!"
+	}
+}
+
 type trailCandidate struct {
 	H3Index     string
 	TerrainType string
@@ -75,13 +115,15 @@ type trailCandidate struct {
 	Lon         float64
 }
 
-// ResolveStormResponse is returned after clearing an active PvE Polder Storm.
+// ResolveStormResponse is returned after clearing an active fairy-tale calamity.
 type ResolveStormResponse struct {
-	StormID          string               `json:"storm_id"`
-	Title            string               `json:"title"`
-	CoinsGained      int                  `json:"coins_gained"`
-	EraScoreGained   int                  `json:"era_score_gained"`
-	StewardBonusFood int                  `json:"steward_bonus_food"`
+	StormID           string               `json:"storm_id"`
+	Title             string               `json:"title"`
+	CalamityKind      string               `json:"calamity_kind,omitempty"`
+	ResolutionMessage string               `json:"resolution_message,omitempty"`
+	CoinsGained       int                  `json:"coins_gained"`
+	EraScoreGained    int                  `json:"era_score_gained"`
+	StewardBonusFood  int                  `json:"steward_bonus_food"`
 	Player           domain.PlayerProfile `json:"player"`
 }
 
@@ -761,7 +803,8 @@ func EnsurePolderStorms(ctx context.Context, pool *pgxpool.Pool, now time.Time) 
 		return err
 	}
 
-	cutoff := now.Add(-StormCooldownDuration)
+	cooldown, maxActive := CalamityScheduleForTime(now)
+	cutoff := now.Add(-cooldown)
 	for _, fid := range factionIDs {
 		var activeCount int
 		var startedRecently bool
@@ -773,7 +816,7 @@ func EnsurePolderStorms(ctx context.Context, pool *pgxpool.Pool, now time.Time) 
 		`, fid, now, cutoff).Scan(&activeCount, &startedRecently); err != nil {
 			return err
 		}
-		if activeCount >= StormMaxActiveFaction || startedRecently {
+		if activeCount >= maxActive || startedRecently {
 			continue
 		}
 		var sid, h3Idx, kind string
@@ -871,14 +914,14 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 		return ResolveStormResponse{}, newAppError(http.StatusBadRequest, "location_required", "send a verified location first")
 	}
 
-	var stFactionID, structID, stormH3, title, status string
+	var stFactionID, structID, stormH3, title, calKind, status string
 	var rCoins, rEra, rSteward int
 	var expiresAt time.Time
 	if err := tx.QueryRow(ctx, `
-		SELECT faction_id::text, structure_id::text, h3_index, title, status,
+		SELECT faction_id::text, structure_id::text, h3_index, title, COALESCE(calamity_kind, 'polder_storm'), status,
 		       reward_coins, reward_era, steward_bonus_food, expires_at
 		FROM polder_storms WHERE id = $1 FOR UPDATE
-	`, stormID).Scan(&stFactionID, &structID, &stormH3, &title, &status, &rCoins, &rEra, &rSteward, &expiresAt); err != nil {
+	`, stormID).Scan(&stFactionID, &structID, &stormH3, &title, &calKind, &status, &rCoins, &rEra, &rSteward, &expiresAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ResolveStormResponse{}, newAppError(http.StatusNotFound, "storm_not_found", "storm not found")
 		}
@@ -933,12 +976,15 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 		return ResolveStormResponse{}, err
 	}
 	parentH3, _ := geo.ParentCell(stormH3)
+	resolutionMsg := CalamityResolutionMessage(calKind)
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "PolderStormResolved", map[string]any{
-		"faction_id": factionID,
-		"h3_index":   stormH3,
-		"title":      title,
-		"player_id":  playerID,
-		"username":   username,
+		"faction_id":         factionID,
+		"h3_index":           stormH3,
+		"title":              title,
+		"calamity_kind":      calKind,
+		"resolution_message": resolutionMsg,
+		"player_id":          playerID,
+		"username":           username,
 	})
 	if err != nil {
 		return ResolveStormResponse{}, err
@@ -954,11 +1000,13 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 		return ResolveStormResponse{}, err
 	}
 	return ResolveStormResponse{
-		StormID:          stormID,
-		Title:            title,
-		CoinsGained:      rCoins,
-		EraScoreGained:   rEra,
-		StewardBonusFood: rSteward,
-		Player:           profile,
+		StormID:           stormID,
+		Title:             title,
+		CalamityKind:      calKind,
+		ResolutionMessage: resolutionMsg,
+		CoinsGained:       rCoins,
+		EraScoreGained:    rEra,
+		StewardBonusFood:  rSteward,
+		Player:            profile,
 	}, nil
 }
