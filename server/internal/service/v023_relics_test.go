@@ -271,3 +271,110 @@ func TestV023WatchtowerStormBreaksChainDB(t *testing.T) {
 		t.Fatalf("expected LoadFactionEconomy(nil) to load active hut+outpost+watchtower, got %+v", econ)
 	}
 }
+
+func TestV023BlueprintPlacerCanBuySoleFundedStructure(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+
+	cfg := config.Config{VisionRadius: 2, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}
+	bus := eventbus.NewInMemoryBus(nil)
+	authSvc := NewAuthService(pool, "test-secret")
+	structSvc := NewStructureService(pool, cfg, bus)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	const lat = 52.2050
+	const lon = 4.6550
+	h3Idx := insertEraLocationHex(t, ctx, pool, "v023-sale-region", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	placerReg, err := authSvc.Register(ctx, "v023_placer_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register placer: %v", err)
+	}
+	funderReg, err := authSvc.Register(ctx, "v023_funder_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register funder: %v", err)
+	}
+	placerID := placerReg.Player.ID
+	funderID := funderReg.Player.ID
+	factionID := placerReg.Player.FactionID
+
+	for _, pid := range []string{placerID, funderID} {
+		_, _ = pool.Exec(ctx, `
+			UPDATE players
+			SET last_h3 = $2, last_lat = $3, last_lon = $4,
+			    last_location_at = now(), verified_location_at = now(),
+			    last_reported_h3 = $2, last_reported_lat = $3, last_reported_lon = $4,
+			    last_reported_at = now(), location_revalidation_required = FALSE,
+			    resources = '{"food":100,"wood":200,"stone":200,"science":50}'::jsonb
+			WHERE id = $1
+		`, pid, h3Idx, lat, lon)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+			VALUES ($1, $2, now())
+			ON CONFLICT DO NOTHING
+		`, pid, h3Idx)
+	}
+
+	var stID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, sole_funded, completed_at)
+		VALUES ($1, $2, $3, 'workshop', 'active', 1, 1, 4, '{"food":0,"wood":40,"stone":20,"science":0}'::jsonb, '{"food":0,"wood":40,"stone":20,"science":0}'::jsonb, TRUE, now())
+		RETURNING id::text
+	`, h3Idx, factionID, placerID).Scan(&stID); err != nil {
+		t.Fatalf("insert workshop: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO structure_shares (structure_id, player_id, wood, stone, food, granary_food_fed)
+		VALUES ($1, $2, 40, 20, 0, 0)
+	`, stID, funderID); err != nil {
+		t.Fatalf("insert funder share: %v", err)
+	}
+
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM structure_shares WHERE structure_id = $1`, stID)
+		_, _ = pool.Exec(bg, `DELETE FROM structures WHERE id = $1`, stID)
+		_, _ = pool.Exec(bg, `DELETE FROM players WHERE id = ANY($1)`, []string{placerID, funderID})
+	})
+
+	// Funder puts it on sale.
+	if _, err := structSvc.PutStructureForSale(ctx, funderID, stID); err != nil {
+		t.Fatalf("funder PutStructureForSale: %v", err)
+	}
+
+	// 0-resource blueprint placer cannot cancel sale.
+	_, err = structSvc.CancelStructureSale(ctx, placerID, stID)
+	var appErr *AppError
+	if !errors.As(err, &appErr) || (appErr.Code != "not_sole_funded" && appErr.Code != "not_owner") {
+		t.Fatalf("expected placer CancelStructureSale to fail with not_sole_funded/not_owner, got %v", err)
+	}
+
+	// Even if a third party takes Steward via Granary deposits, sole funder stays the seller.
+	thirdReg, err := authSvc.Register(ctx, "v023_third_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register third: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM players WHERE id = $1`, thirdReg.Player.ID)
+	})
+	_, _ = pool.Exec(ctx, `
+		INSERT INTO structure_shares (structure_id, player_id, wood, stone, food, granary_food_fed)
+		VALUES ($1, $2, 0, 0, 0, 200)
+	`, stID, thirdReg.Player.ID)
+
+	// Blueprint placer can buy it cleanly and sole funder receives the payout.
+	buyRes, err := structSvc.BuyStructure(ctx, placerID, stID)
+	if err != nil {
+		t.Fatalf("placer BuyStructure: %v", err)
+	}
+	if buyRes.Structure.IsForSale || buyRes.Structure.BuilderID != placerID {
+		t.Fatalf("unexpected bought structure: %+v", buyRes.Structure)
+	}
+	var funderWood int
+	if err := pool.QueryRow(ctx, `SELECT (resources->>'wood')::int FROM players WHERE id = $1`, funderID).Scan(&funderWood); err != nil {
+		t.Fatalf("read funder wood: %v", err)
+	}
+	if funderWood != 220 {
+		t.Fatalf("expected sole funder to receive +20 Wood (total 220), got %d", funderWood)
+	}
+}

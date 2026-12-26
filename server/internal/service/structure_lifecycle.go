@@ -789,6 +789,30 @@ func (s *StructureService) BuyStructure(ctx context.Context, buyerID, structureI
 	if single[0].StewardID != nil && *single[0].StewardID != "" {
 		sellerID = *single[0].StewardID
 	}
+	funderRows, fErr := tx.Query(ctx, `
+		SELECT player_id::text
+		FROM structure_shares
+		WHERE structure_id = $1 AND (wood + stone + food) > 0
+	`, st.ID)
+	if fErr != nil {
+		return BuyStructureResponse{}, fmt.Errorf("query structure sole funder: %w", fErr)
+	}
+	var funders []string
+	for funderRows.Next() {
+		var fid string
+		if sErr := funderRows.Scan(&fid); sErr != nil {
+			funderRows.Close()
+			return BuyStructureResponse{}, sErr
+		}
+		funders = append(funders, fid)
+	}
+	funderRows.Close()
+	if err := funderRows.Err(); err != nil {
+		return BuyStructureResponse{}, err
+	}
+	if len(funders) == 1 {
+		sellerID = funders[0]
+	}
 	if sellerID == buyerID {
 		return BuyStructureResponse{}, newAppError(http.StatusBadRequest, "cannot_buy_own_structure", "you already own this structure")
 	}

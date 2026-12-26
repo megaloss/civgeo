@@ -85,4 +85,29 @@ class V022UiHelpersTest {
         }
         assertEquals("calamity_storm", calamityIconKey("unknown"))
     }
+
+    @Test
+    fun structureLifecycleOwnerUsesSoleFunderNotBlueprintPlacer() {
+        val workshop = StructureDto(
+            id = "st-1",
+            h3Index = "8a196bb153a7fff",
+            factionId = "f-1",
+            builderId = "mikhail",
+            stewardId = "yurick",
+            kind = "workshop",
+            status = "active",
+            cost = Resources(wood = 40, stone = 20),
+            progress = Resources(wood = 40, stone = 20),
+            visionRadius = 1,
+            buildRadius = 4,
+            createdAt = "2026-12-26T00:00:00Z",
+            soleFunded = true,
+            isForSale = true,
+            contributors = listOf(
+                StructureShareDto(playerId = "yurick", username = "yurick", wood = 40, stone = 20),
+            ),
+        )
+        assertTrue(nl.yurick.civ.ui.isStructureLifecycleOwner(workshop, "yurick"))
+        org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureLifecycleOwner(workshop, "mikhail"))
+    }
 }

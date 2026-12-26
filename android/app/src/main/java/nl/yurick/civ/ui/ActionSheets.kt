@@ -1351,8 +1351,8 @@ private fun StructureSheetContent(
     }
 
     if (structure.status == "active" && player != null) {
-        val isOwnerOrSteward = structure.builderId == player.id || structure.stewardId == player.id
-        if (structure.isForSale && !isOwnerOrSteward) {
+        val isLifecycleOwner = isStructureLifecycleOwner(structure, player.id)
+        if (structure.isForSale && !isLifecycleOwner) {
             val resSale = structure.saleResources ?: Resources()
             val coinSale = structure.salePriceCoins ?: 0
             val canAffordRes = player.resources.canAfford(resSale)
@@ -1406,7 +1406,7 @@ private fun StructureSheetContent(
             }
         }
 
-        val canManageLifecycle = isOwnerOrSteward && (structure.kind == "hut" || structure.soleFunded)
+        val canManageLifecycle = isLifecycleOwner && (structure.kind == "hut" || structure.soleFunded)
         if (canManageLifecycle) {
             val activeMarketListings = if (structure.kind == "market") {
                 marketDetails?.listings?.count { it.status == "active" } ?: 0
@@ -2106,6 +2106,14 @@ internal fun resourceNodeVerb(resourceNode: String?): String = when (resourceNod
     "food_fish" -> "Cast Fishing Line"
     "civic_study" -> "Study Archives"
     else -> "Harvest Node"
+}
+
+internal fun isStructureLifecycleOwner(structure: StructureDto, playerId: String): Boolean {
+    if (structure.kind == "hut") return structure.builderId == playerId
+    val funders = structure.contributors.filter { (it.wood + it.stone + it.food) > 0 }
+    if (funders.size == 1) return funders.first().playerId == playerId
+    val ownerId = structure.stewardId?.takeIf { it.isNotBlank() } ?: structure.builderId
+    return ownerId == playerId
 }
 
 internal fun housingPopForStructure(kind: String, level: Int): Int = when (kind) {
