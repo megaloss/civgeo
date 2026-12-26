@@ -229,12 +229,25 @@ func TestV023WatchtowerStormBreaksChainDB(t *testing.T) {
 	`, factionID, wtID, wtH3).Scan(&stormID); err != nil {
 		t.Fatalf("insert storm: %v", err)
 	}
-	terr2, _, _, err := loadPlayerTerritory(ctx, pool, playerID, factionID, &hutID, false)
+	terr2, structs2, _, err := loadPlayerTerritory(ctx, pool, playerID, factionID, &hutID, false)
 	if err != nil {
 		t.Fatalf("loadPlayerTerritory during storm: %v", err)
 	}
 	if terr2.ConnectedIDs[wtID] || terr2.ConnectedIDs[outID] {
 		t.Fatalf("expected wt and downstream outpost disconnected during storm: %+v", terr2.ConnectedIDs)
+	}
+	// Stormed Watchtower's own hex (k=0) stays visible so players see the storm badge,
+	// while its k=2 vision ring outside Home's k=5 disk remains hidden.
+	visDuringStorm, err := loadVisibleWorldCells(ctx, pool, playerID, structs2, terr2.ConnectedIDs, 72)
+	if err != nil {
+		t.Fatalf("loadVisibleWorldCells during storm: %v", err)
+	}
+	if _, ok := visDuringStorm[wtH3]; !ok {
+		t.Fatalf("expected stormed watchtower hex %s (k=0) to remain visible", wtH3)
+	}
+	blindedNeighbor := pickOuterHexAlong(t, homeH3, wtH3, 2, 7)
+	if _, ok := visDuringStorm[blindedNeighbor]; ok {
+		t.Fatalf("expected watchtower vision neighbor %s to remain blinded during storm", blindedNeighbor)
 	}
 
 	// Resolve storm: chain reconnects immediately.

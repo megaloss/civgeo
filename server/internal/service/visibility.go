@@ -73,7 +73,15 @@ func loadVisibleWorldCells(
 ) (map[string]struct{}, error) {
 	visible := make(map[string]struct{})
 	for _, st := range structures {
-		if st.Status != "active" || !connectedIDs[st.ID] {
+		if st.Status != "active" {
+			continue
+		}
+		if !connectedIDs[st.ID] {
+			// Keep a stormed Watchtower's own single hex (k=0) visible so players
+			// can see the Polder Storm badge explaining why the chain broke.
+			if isWatchtowerStormDisabled(st) {
+				visible[st.H3Index] = struct{}{}
+			}
 			continue
 		}
 		disk, err := geo.GridDisk(st.H3Index, st.VisionRadius)
