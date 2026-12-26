@@ -1953,7 +1953,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
         ),
     )
 
-    // Invisible hex hit-test layer over authenticated server-masked Minish Cap raster tiles.
+    // Invisible hex hit-test layer over authenticated server-masked painted cel-art raster tiles.
     style.addLayer(
         FillLayer("hex-hit-layer", SRC_HEXES).withProperties(
             fillColor("#6EC64A"),

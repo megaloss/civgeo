@@ -116,7 +116,7 @@ func AvatarTierForEra(era int) int {
 	}
 }
 
-// AvatarSpriteKey returns the Minish Cap sprite key for a Kin and Era, or "" when unset.
+// AvatarSpriteKey returns the cel-art sprite key for a Kin and Era, or "" when unset.
 func AvatarSpriteKey(kin string, era int) string {
 	norm := strings.TrimSpace(strings.ToLower(kin))
 	if !IsValidKin(norm) {

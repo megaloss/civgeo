@@ -38,7 +38,7 @@ var eraRewardSpecs = []eraRewardSpec{
 	{era: 7, threshold: EternalEraThreshold, name: "Eternal", reward: domain.Resources{Science: 250}, coins: 120},
 }
 
-// BuildEraProgress derives HUD progress across all 7 Civilization Eras without changing cumulative Era Score.
+// BuildEraProgress derives HUD progress across all 7 Settlement Eras without changing cumulative Era Score.
 func BuildEraProgress(score int) domain.EraProgress {
 	if score < 0 {
 		score = 0

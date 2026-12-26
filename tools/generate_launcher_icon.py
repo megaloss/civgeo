@@ -4,7 +4,7 @@ import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-OUTLINE = (62, 42, 26, 255)  # Warm Minish brown #3E2A1A
+OUTLINE = (62, 42, 26, 255)  # Warm storybook brown #3E2A1A
 MASTER_SIZE = 1080
 
 DENSITIES: dict[str, tuple[int, int]] = {
@@ -38,7 +38,7 @@ def build_background() -> Image.Image:
     bg = Image.new("RGBA", (s, s), (110, 198, 74, 255))
     d = ImageDraw.Draw(bg)
 
-    # Rich Minish Cap sky-to-polder meadow gradient
+    # Rich storybook cel-art sky-to-polder meadow gradient
     sky_top = (68, 162, 240)
     sky_mid = (146, 218, 250)
     meadow_hi = (144, 224, 92)
@@ -77,7 +77,7 @@ def _paint_hex_scene(size: int, cx: float, cy: float, inner_r: float) -> Image.I
     scene = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     sd = ImageDraw.Draw(scene)
 
-    # Interior sunlit sky + puffy stylized Minish cloud
+    # Interior sunlit sky + puffy stylized storybook cloud
     sd.rectangle([0, 0, size, int(cy + 40)], fill=(128, 212, 252, 255))
     sd.rectangle([0, 0, size, int(cy - 80)], fill=(96, 190, 246, 255))
     for ccx, ccy, cr in ((cx - 120, cy - 115, 42), (cx - 75, cy - 128, 52), (cx - 30, cy - 110, 38)):

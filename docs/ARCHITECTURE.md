@@ -1,6 +1,6 @@
 # Solution Architecture
 
-**CivGeo** is a co-op geolocation *Civilization*-inspired mobile game mapped onto the real world using **H3 Resolution 10** hexagons (~65m edges) and OpenStreetMap data, starting in **Pijnacker – Delft (NL)**.
+**CivGeo** is a co-op geolocation strategy mobile game (inspired by classic 4X builders) mapped onto the real world using **H3 Resolution 10** hexagons (~65m edges) and OpenStreetMap data, starting in **Pijnacker – Delft (NL)**.
 
 ## High-Level Topology
 

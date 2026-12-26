@@ -6,9 +6,9 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUTLINE = (62, 42, 26, 255)          # Unified warm Minish brown #3E2A1A
-SHADOW_COL = (56, 134, 46, 130)      # Soft Minish emerald turf shadow #38862E
-GRASS_BG = (110, 198, 74)            # Exact Minish Cap tile base green #6EC64A
+OUTLINE = (62, 42, 26, 255)          # Unified warm storybook brown #3E2A1A
+SHADOW_COL = (56, 134, 46, 130)      # Soft emerald turf shadow #38862E
+GRASS_BG = (110, 198, 74)            # Exact storybook cel-art tile base green #6EC64A
 
 
 @dataclass(frozen=True)
@@ -303,7 +303,7 @@ def _draw_cottage_body(
         ):
             d.ellipse([fx - 9, wy1 - 11, fx + 9, wy1 + 6], fill=fcol, outline=OUTLINE, width=4)
 
-    # 2. Broad Minish Cap front-up hipped roof (~65% height)
+    # 2. Broad storybook cel-art front-up hipped roof (~65% height)
     back_top_l, back_top_r = (96, 76), (416, 76)
     ridge_l, ridge_r = (146, 118), (366, 118)
     eave_l, eave_r = (58, 298), (454, 298)
@@ -596,7 +596,7 @@ def draw_tile_bldg_farm() -> Image.Image:
         d.line([(72, 388), (72, 432)], fill=(196, 134, 34, 255), width=4)
         d.line([(100, 388), (100, 432)], fill=(196, 134, 34, 255), width=4)
 
-        # Cute Minish Cap white chicken (Cucco) near right front corner
+        # Cute storybook cel-art white chicken near right front corner
         # Tiny golden feet
         d.line([(324, 424), (324, 438)], fill=(255, 184, 34, 255), width=5)
         d.line([(340, 424), (340, 438)], fill=(255, 184, 34, 255), width=5)
@@ -681,7 +681,7 @@ def draw_tile_wildflowers() -> Image.Image:
 
 def draw_res_tree_oak() -> Image.Image:
     def paint(_, d):
-        # Single thick oak trunk grounded in shadow, crowned with lush emerald Minish canopy
+        # Single thick oak trunk grounded in shadow, crowned with lush emerald cel-art canopy
         d.polygon([(220, 418), (292, 418), (280, 290), (232, 290)], fill=(138, 86, 44, 255))
         d.line([(220, 418), (292, 418), (280, 290), (232, 290), (220, 418)], fill=OUTLINE, width=9)
         r = 148
@@ -962,7 +962,7 @@ def draw_res_food_fish() -> Image.Image:
         for sx, sy, sr in ((170, 292, 9), (336, 278, 10), (366, 304, 7)):
             d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(224, 250, 255, 255), outline=OUTLINE, width=5)
 
-        # Classic red-and-white Minish fishing bobber in front-left ripple
+        # Classic red-and-white classic fishing bobber in front-left ripple
         d.line([(122, 306), (122, 268)], fill=(255, 248, 224, 255), outline=None, width=7) if False else None
         d.rectangle([116, 274, 128, 314], fill=(246, 240, 220, 255), outline=OUTLINE, width=5)
         d.chord([88, 304, 156, 372], start=180, end=360, fill=(228, 59, 59, 255), outline=OUTLINE, width=8)
@@ -1618,7 +1618,7 @@ def draw_hud_wood() -> Image.Image:
             d.line([(214, ry), (238, ry + 16)], fill=(160, 126, 68, 255), width=5)
         d.rounded_rectangle([212, 188, 240, 412], radius=10, outline=OUTLINE, width=8)
 
-        # Curved Minish green leaf sprout peeking off the top-left log
+        # Curved fresh green leaf sprout peeking off the top-left log
         leaf = [
             (164, 190),
             (132, 174),
@@ -2253,7 +2253,7 @@ def draw_player_self() -> Image.Image:
 
 def draw_player_ally() -> Image.Image:
     def paint(_, d):
-        # Mint-teal adventurer Minish-style hooded pawn
+        # Mint-teal adventurer storybook hooded pawn
         d.polygon([(148, 396), (364, 396), (314, 248), (198, 248)], fill=(0, 184, 148, 255), outline=OUTLINE)
         d.line([(148, 396), (364, 396), (314, 248), (198, 248), (148, 396)], fill=OUTLINE, width=10)
         d.ellipse([184, 152, 328, 286], fill=(255, 230, 168, 255), outline=OUTLINE, width=9)
@@ -2441,7 +2441,7 @@ def _draw_kin_avatar(kin: str, tier: int) -> Image.Image:
                 d.polygon([(cx - 82, hy - 34), (cx, hy - 74), (cx + 82, hy - 34), (cx + 54, hy - 58), (cx - 54, hy - 58)], fill=(66, 186, 78, 255), outline=OUTLINE, width=7)
                 d.polygon([(cx - 12, hy - 58), (cx + 28, hy - 118), (cx + 12, hy - 48)], fill=(122, 224, 92, 255), outline=OUTLINE, width=6)
             elif tier == 2:
-                # Minish ranger pointed cap
+                # woodland ranger pointed cap
                 cap = [(cx - 90, hy - 30), (cx + 82, hy - 44), (cx + 112, hy - 112), (cx - 18, hy - 118)]
                 d.polygon(cap, fill=primary)
                 d.line(cap + [cap[0]], fill=OUTLINE, width=9)
@@ -2795,7 +2795,7 @@ def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -
         total_h += section_h + rows * (card_h + gap) + 18
 
     total_w = pad_x * 2 + cols * card_w + (cols - 1) * gap
-    sheet = Image.new("RGB", (total_w, total_h), (247, 239, 218))  # Warm Minish parchment #F7EFDA
+    sheet = Image.new("RGB", (total_w, total_h), (247, 239, 218))  # Warm warm parchment #F7EFDA
     d = ImageDraw.Draw(sheet)
 
     f_title = _load_font(34, bold=True)
@@ -2808,10 +2808,10 @@ def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -
     # Header bar
     d.rectangle([0, 0, total_w, header_h], fill=(62, 42, 26))
     d.rectangle([0, header_h - 6, total_w, header_h], fill=(224, 174, 58))
-    d.text((pad_x, 22), "CivGeo - Minish Cap Visual Palette & Sprite Catalog", fill=(255, 248, 224), font=f_title)
+    d.text((pad_x, 22), "CivGeo - storybook cel-art Visual Palette & Sprite Catalog", fill=(255, 248, 224), font=f_title)
     d.text(
         (pad_x, 70),
-        "Every sprite uses warm #3E2A1A outlines, top-left cel sunlight, and strict category colors (previewed on real #6EC64A Minish grass).",
+        "Every sprite uses warm #3E2A1A outlines, top-left cel sunlight, and strict category colors (previewed on real #6EC64A meadow grass).",
         fill=(234, 218, 178),
         font=f_sub,
     )
@@ -2841,7 +2841,7 @@ def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -
             # Card container
             d.rounded_rectangle([cx, cy, cx + card_w, cy + card_h], radius=14, fill=(255, 251, 242), outline=(141, 123, 101), width=2)
 
-            # Preview area on real Minish grass (or parchment inset for HUD icons)
+            # Preview area on real meadow grass (or parchment inset for HUD icons)
             pw, ph = card_w - 20, 170
             px, py = cx + 10, cy + 10
             if spec.role == "HUD":

@@ -1,11 +1,11 @@
 {
   "version": 8,
-  "name": "CivGeo Protected Minish Cap Overworld",
+  "name": "CivGeo Protected Storybook Overworld",
   "sources": {
-    "minish-tiles": {
+    "overworld-tiles": {
       "type": "raster",
       "tiles": [
-        "__TILE_BASE_URL__/api/v1/tiles/{z}/{x}/{y}.png?v=minish5&r=__TILE_NONCE__"
+        "__TILE_BASE_URL__/api/v1/tiles/{z}/{x}/{y}.png?v=cel5&r=__TILE_NONCE__"
       ],
       "tileSize": 256,
       "minzoom": 11,
@@ -22,9 +22,9 @@
       }
     },
     {
-      "id": "minish-base",
+      "id": "overworld-base",
       "type": "raster",
-      "source": "minish-tiles",
+      "source": "overworld-tiles",
       "paint": {
         "raster-fade-duration": 150,
         "raster-saturation": -0.15,

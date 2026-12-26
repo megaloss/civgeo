@@ -18,14 +18,14 @@ class StrictFogStyleTest {
         val actual = if (file.isFile) file else File("app/$file")
         val raw = actual.readText()
         val style = Json.parseToJsonElement(raw).jsonObject
-        assertEquals(setOf("minish-tiles"), style["sources"]!!.jsonObject.keys)
-        val tilesUrl = style["sources"]!!.jsonObject["minish-tiles"]!!.jsonObject["tiles"]!!.jsonArray[0].jsonPrimitive.content
+        assertEquals(setOf("overworld-tiles"), style["sources"]!!.jsonObject.keys)
+        val tilesUrl = style["sources"]!!.jsonObject["overworld-tiles"]!!.jsonObject["tiles"]!!.jsonArray[0].jsonPrimitive.content
         assertTrue("tile URL must use authenticated /api/v1/tiles endpoint", tilesUrl.startsWith("__TILE_BASE_URL__/api/v1/tiles/{z}/{x}/{y}.png"))
         assertFalse("must not reference public /tiles/ path", tilesUrl.contains("__TILE_BASE_URL__/tiles/"))
         val bg = style["layers"]!!.jsonArray[0].jsonObject
         assertEquals("background", bg["type"]!!.jsonPrimitive.content)
         assertEquals("#D8D2C4", bg["paint"]!!.jsonObject["background-color"]!!.jsonPrimitive.content)
-        assertEquals("minish-base", style["layers"]!!.jsonArray[1].jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals("overworld-base", style["layers"]!!.jsonArray[1].jsonObject["id"]!!.jsonPrimitive.content)
     }
 
     @Test

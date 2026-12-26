@@ -61,7 +61,7 @@ MINOR_CLASSES = {"residential", "unclassified", "living_street", "service"}
 PATH_CLASSES = {"footway", "cycleway", "path", "pedestrian", "track", "bridleway", "steps"}
 RAIL_CLASSES = {"rail", "light_rail", "tram"}
 
-# Minish Cap inspired palette
+# Storybook cel-art overworld palette (inspired by classic top-down adventure games)
 COL_GRASS_BASE = (110, 198, 74)
 COL_FOREST_FLOOR = (59, 142, 60)
 COL_FOREST_EDGE = (36, 98, 42)
@@ -139,14 +139,14 @@ def _build_grass_pattern() -> np.ndarray:
         rx, ry = rng.uniform(14, 34), rng.uniform(10, 22)
         col = (132, 217, 88, 120) if rng.random() < 0.65 else (91, 178, 61, 105)
         _wrap_ellipse(d, cx, cy, rx, ry, col)
-    # Iconic tiny 3-blade Minish grass tufts
+    # Iconic tiny 3-blade meadow grass tufts
     for _ in range(44):
         gx = int(rng.uniform(4, TILE_SIZE - 4))
         gy = int(rng.uniform(4, TILE_SIZE - 4))
         _wrap_line(d, gx, gy, gx - 2, gy - 4, (75, 155, 50, 220), 1)
         _wrap_line(d, gx + 1, gy, gx + 1, gy - 5, (168, 234, 112, 220), 1)
         _wrap_line(d, gx + 2, gy, gx + 4, gy - 4, (75, 155, 50, 220), 1)
-    # Occasional tiny Minish meadow daisies
+    # Occasional tiny meadow daisies
     for _ in range(18):
         dx, dy = rng.uniform(0, TILE_SIZE), rng.uniform(0, TILE_SIZE)
         _wrap_ellipse(d, dx, dy, 1.8, 1.8, (255, 249, 214, 240))
@@ -397,7 +397,7 @@ def _coords_lonlat_to_world(coords: np.ndarray) -> np.ndarray:
 
 
 def load_map_layers(pbf_path: Path) -> MapLayers:
-    """Extract and WebMercator-project Minish Cap map layers from an extracted .osm.pbf."""
+    """Extract and WebMercator-project storybook cel-art map layers from an extracted .osm.pbf."""
     wkbfab = osmium.geom.WKBFactory()
 
     water_areas: list[Any] = []
@@ -576,7 +576,7 @@ def _draw_lines(draw: ImageDraw.ImageDraw, geoms: list[Any], indices: Any, matri
                 draw.ellipse([end_pt[0] - r, end_pt[1] - r, end_pt[0] + r, end_pt[1] + r], fill=color)
 
 
-def _draw_minish_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, radius: float, season: str = "", seed: int = 0) -> None:
+def _draw_cel_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, radius: float, season: str = "", seed: int = 0) -> None:
     # Cast shadow
     draw.ellipse([cx - radius * 0.9, cy - radius * 0.45, cx + radius * 1.05, cy + radius * 1.08], fill=(38, 96, 44, 185))
     # Dark rim & scalloped base lobe
@@ -599,7 +599,7 @@ def _draw_minish_tree_canopy(draw: ImageDraw.ImageDraw, cx: float, cy: float, ra
             draw.ellipse([cx - r * 0.42 - od, cy + r * 0.16 - od, cx - r * 0.42 + od, cy + r * 0.16 + od], fill=c1)
             draw.ellipse([cx + r * 0.34 - od, cy + r * 0.22 - od, cx + r * 0.34 + od, cy + r * 0.22 + od], fill=c2)
     else:
-        # Top-left bright Minish sunlight dome
+        # Top-left bright cel sunlight dome
         draw.ellipse([cx - r * 0.52, cy - r * 0.66, cx + r * 0.36, cy + r * 0.14], fill=(134, 224, 102, 240))
 
 
@@ -633,7 +633,7 @@ def _render_forest_trees(
     draw = ImageDraw.Draw(overlay, "RGBA")
     drew_any = False
 
-    # North-to-south order gives crisp overlapping top-down Minish canopies across tile borders
+    # North-to-south order gives crisp overlapping top-down cel-art canopies across tile borders
     for gy in range(gy0, gy1 + 1):
         for gx in range(gx0, gx1 + 1):
             h = ((gx * 73856093) ^ (gy * 19349663)) & 0x7FFFFFFF
@@ -648,7 +648,7 @@ def _render_forest_trees(
             r_tree = radius_px * (0.86 + 0.28 * (((h // 10000) % 100) / 100.0))
             px = cx_w * world_px - (tx * TILE_SIZE - MARGIN)
             py = cy_w * world_px - (ty * TILE_SIZE - MARGIN)
-            _draw_minish_tree_canopy(draw, px, py, r_tree, season=season, seed=h)
+            _draw_cel_tree_canopy(draw, px, py, r_tree, season=season, seed=h)
             drew_any = True
 
     if not drew_any:
@@ -819,7 +819,7 @@ def render_tile(
     indices: dict[str, STRtree],
     season: str = "",
 ) -> Image.Image:
-    """Render one seamless 256x256 Minish Cap raster tile."""
+    """Render one seamless 256x256 storybook cel-art raster tile."""
     world_px = float(TILE_SIZE * (1 << z))
     xoff = -(tx * TILE_SIZE - MARGIN)
     yoff = -(ty * TILE_SIZE - MARGIN)
@@ -834,7 +834,7 @@ def render_tile(
 
     is_xmas = season == "christmas"
 
-    # 1. Lush world-aligned Minish Cap grass canvas (or snowy winter meadow)
+    # 1. Lush world-aligned storybook cel-art grass canvas (or snowy winter meadow)
     canvas = _tile_pattern(WINTER_GRASS_PATTERN if is_xmas else GRASS_PATTERN, tx, ty).copy()
 
     # 2. Farmland, Parks, Plazas
@@ -856,7 +856,7 @@ def render_tile(
         plaza_pat = _tile_pattern(WINTER_PLAZA_PATTERN if is_xmas else PLAZA_PATTERN, tx, ty)
         canvas = np.where(plaza_mask[..., None] > 127, plaza_pat, canvas)
 
-    # 3. Forest floor + world-grid overlapping scalloped Minish canopies
+    # 3. Forest floor + world-grid overlapping scalloped cel-art canopies
     forest_hits = indices["forests"].query(env, predicate="intersects")
     forest_mask = _rasterize_polys(layers.forests, forest_hits, matrix)
     if forest_mask is not None:
@@ -867,7 +867,7 @@ def render_tile(
         canvas[forest_mask > 127] = COL_FOREST_FLOOR
         canvas = _render_forest_trees(canvas, layers.forests, indices["forests"], z, tx, ty, season=season)
 
-    # 4. Unified 4-pass Minish Cap water (outer bank shadow -> sandy ledge -> shallow aqua -> shimmering azure)
+    # 4. Unified 4-pass storybook cel-art water (outer bank shadow -> sandy ledge -> shallow aqua -> shimmering azure)
     water_area_hits = indices["water_areas"].query(env, predicate="intersects")
     waterway_hits = indices["waterways"].query(env, predicate="intersects")
     water_mask = _rasterize_polys(layers.water_areas, water_area_hits, matrix)
@@ -897,7 +897,7 @@ def render_tile(
         water_pat = _tile_pattern(WATER_PATTERN, tx, ty)
         canvas = np.where(deep_mask[..., None] > 127, water_pat, canvas)
 
-    # 5. Two-pass Minish Cap roads & clear sandy paths (borders merged first, then sunlit earth fills)
+    # 5. Two-pass storybook cel-art roads & clear sandy paths (borders merged first, then sunlit earth fills)
     scale_r = 2.0 ** (z - 16)
     img_out = Image.fromarray(canvas)
     rd = ImageDraw.Draw(img_out)
@@ -1027,7 +1027,7 @@ def generate_tiles_for_region(
     merge_places: bool = False,
     season: str = "",
 ) -> dict[str, int]:
-    """Extract padded region OSM layers and render all Minish Cap XYZ tiles."""
+    """Extract padded region OSM layers and render all storybook cel-art XYZ tiles."""
     t0 = time.monotonic()
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1068,12 +1068,12 @@ def generate_tiles_for_region(
                 rendered += count
 
     elapsed = time.monotonic() - t0
-    print(f"Rendered {rendered} Minish Cap tiles (z{min_zoom}-z{max_zoom}) + {len(layers.places)} places in {elapsed:.1f}s -> {out_dir}")
+    print(f"Rendered {rendered} storybook cel-art tiles (z{min_zoom}-z{max_zoom}) + {len(layers.places)} places in {elapsed:.1f}s -> {out_dir}")
     return {"tiles": rendered, "places": len(layers.places)}
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Render custom Minish Cap XYZ PNG tiles from OSM PBF.")
+    parser = argparse.ArgumentParser(description="Render custom storybook cel-art XYZ PNG tiles from OSM PBF.")
     parser.add_argument("--region", default="pijnacker-delft", help="Preset region ID")
     parser.add_argument("--min-lat", type=float, help="Override bounding box min latitude")
     parser.add_argument("--max-lat", type=float, help="Override bounding box max latitude")

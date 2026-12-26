@@ -31,7 +31,7 @@ class TestTiles(unittest.TestCase):
         self.assertGreaterEqual(len(xs), 5)
         self.assertGreaterEqual(len(ys), 4)
 
-    def test_render_synthetic_minish_cap_tile_and_neighbor_continuity(self) -> None:
+    def test_render_synthetic_cel_tile_and_neighbor_continuity(self) -> None:
         z = 16
         tx, ty = latlon_to_tile(52.016, 4.383, z)
 

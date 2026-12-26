@@ -24,16 +24,16 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `MapStateReducer.kt` — Pure cache rules: location replaces whole hex objects; active-to-shrouded transitions purge terrain-dependent findings, structures, claimed relics, nearby players, and selections. Bootstrap replaces the complete hex map.
   * `RelicCatalog.kt` & `RelicModals.kt` — Canonical Relic drawable mapping, claim celebration, Relic Vault, and Relic details.
   * `GameViewModel.kt` — `StateFlow<GameUiState>` managing auth, bootstrap, location sync, faction economy, Home/Relics, placement, foreground/background exploration, claims, structures, Markets, password rotation, and reset. Responses and background events are guarded by captured token/server identity. Login/logout/server changes clear map state and stop tracking.
-  * `WorldMapScreen.kt` — MapLibre `MapView` rendering authenticated, server-side fog-masked Minish Cap raster tiles (`assets/civ_map_style.json` → `/api/v1/tiles/{z}/{x}/{y}.png?v=minish5&r=<nonce>`), active-filtered `places.geojson`, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. Refreshes tiles automatically when the active hex set changes and refreshes bootstrap on resume and every 60 seconds while visible.
+  * `WorldMapScreen.kt` — MapLibre `MapView` rendering authenticated, server-side fog-masked painted cel-art raster tiles (`assets/civ_map_style.json` → `/api/v1/tiles/{z}/{x}/{y}.png?v=cel5&r=<nonce>`), active-filtered `places.geojson`, opaque fog/shroud polygons, existing gameplay sprites, territory, nearby players, HUD, and action controls. Refreshes tiles automatically when the active hex set changes and refreshes bootstrap on resume and every 60 seconds while visible.
   * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
   * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, wandering-event, lifecycle, Home, Relic (daily `06:00 CET` expiry countdown & 31 unique perks), Granary, **Ready to Collect** passive output preview (25%/75% split & 50% non-owner gate), and private per-player **Warehouse Locker** deposit/withdraw controls.
   * `WorldMapScreen.kt` — Also houses the top-bar **Auto** Pocket Autopilot toggle pill and **`Pack X/Y`** total backpack capacity counter.
   * `SocialHubSheet.kt` & `StatsShareCard.kt` — 5-tab **Town Hub** bottom sheet (**Daily**, **Co-op**, **Feed**, **Ranks**, **Stats** with player/faction stats & `1080×1350` parchment PNG share card via `FileProvider`).
 
-## Protected Minish Cap map stack (bottom → top)
+## Protected painted cel-art map stack (bottom → top)
 
-1. Neutral `#D8D2C4` backdrop + authenticated, server-side fog-masked Minish Cap raster tiles (`GET /api/v1/tiles/{z}/{x}/{y}.png`, `Cache-Control: private, no-store`).
+1. Neutral `#D8D2C4` backdrop + authenticated, server-side fog-masked painted cel-art raster tiles (`GET /api/v1/tiles/{z}/{x}/{y}.png`, `Cache-Control: private, no-store`).
 2. Invisible interactive hex hit areas (`hex-hit-layer`) and active-only territory, frontier, and `places-label` (`GET /api/v1/tiles/places.geojson` filtered to active cells).
 3. Active-only harvest, finding, claimed-relic, structure, and nearby-player overlays.
 4. **100%-opaque** fog and shroud polygons built from authenticated H3 boundaries using existing `fog_canvas.png` and `fog_wisps.png`.

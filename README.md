@@ -1,6 +1,6 @@
-# CivGeo — Geolocation Civilization Game
+# CivGeo — Co-op Geolocation Strategy Game
 
-Co-op geolocation *Civilization*-style game built on **H3 Resolution 10** (~65m hexagons) and **OpenStreetMap**, starting in **Pijnacker – Delft (NL)**.
+Co-op geolocation strategy game (inspired by classic 4X builders) built on **H3 Resolution 10** (~65m hexagons) and **OpenStreetMap**, starting in **Pijnacker – Delft (NL)**.
 
 ## Components
 

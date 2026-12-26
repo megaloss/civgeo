@@ -6,7 +6,7 @@ This document describes the **actual implemented mechanics** across the Go API s
 
 ## 1. Concept & Core Gameplay Loop
 
-**CivGeo** is a co-op geolocation *Civilization*-inspired mobile game played over the real world, starting in **Pijnacker – Delft, Netherlands** (`51.995°–52.038° N, 4.345°–4.455° E`).
+**CivGeo** is a co-op geolocation strategy mobile game (inspired by classic 4X builders and cozy storybook cel-art) played over the real world, starting in **Pijnacker – Delft, Netherlands** (`51.995°–52.038° N, 4.345°–4.455° E`).
 
 The core gameplay loop consists of five interconnected loops:
 1. **Walk & Reveal**: Move physically outdoors to lift the **Fog of War** over **H3 Resolution 10** hexagons and earn first-discoverer bonuses.
@@ -54,7 +54,7 @@ Each hex is assigned one terrain type based on the dominant intersecting OpenStr
 ## 4. Exploration, Vision, Fog of War & Compass
 
 ### Fog of War & 3-State Visibility
-The Android client renders **authenticated, server-side fog-masked Minish Cap raster tiles** over a neutral `#D8D2C4` backdrop, plus **100% opaque** painted acrylic cloud/canvas Fog-of-War polygons. Public `/tiles/*` routes remain removed (`404`). Only authenticated `GET /api/v1/tiles/{z}/{x}/{y}.png` and `GET /api/v1/tiles/places.geojson` (`Cache-Control: private, no-store`, session-validated JWT) return map imagery and place labels, masked server-side to the requesting player's active vision (`72h + shroud buff` personal visits + active connected faction vision). Every pixel outside active hexes is overwritten on the server with opaque neutral fog `#D8D2C4`:
+The Android client renders **authenticated, server-side fog-masked storybook cel-art raster tiles** over a neutral `#D8D2C4` backdrop, plus **100% opaque** painted acrylic cloud/canvas Fog-of-War polygons. Public `/tiles/*` routes remain removed (`404`). Only authenticated `GET /api/v1/tiles/{z}/{x}/{y}.png` and `GET /api/v1/tiles/places.geojson` (`Cache-Control: private, no-store`, session-validated JWT) return map imagery and place labels, masked server-side to the requesting player's active vision (`72h + shroud buff` personal visits + active connected faction vision). Every pixel outside active hexes is overwritten on the server with opaque neutral fog `#D8D2C4`:
 * **Unexplored / fog-only (`shrouded`)**: The server serializes exactly `h3_index`, `boundary`, and `visibility`. It never serializes terrain type/color, center, region/parent identifiers, yields, nodes, ownership/discovery, harvest, territory/commercial flags, findings, structures, or other-player details. The client renders only the boundary and opaque fog artwork; blank or translucent terrain is never a fallback.
 * **Active Vision (`active`)**: Hexes visited within the **last 3 days (72 hours)** (`hex_discoveries.last_visited_at`) **or** covered by an **active** connected faction structure within its `vision_radius`. Only these hexes may include terrain type/color, center, and permitted gameplay fields. Every accepted movement refreshes `last_visited_at` for the `k=1` disk (7 hexes).
 * **Shroud (`shrouded`)**: After **3 days (72 hours)** without a visit and outside active connected faction vision, a formerly active hex returns to the same three-field fog-only DTO. All findings, structures, contributor details, territory zones/boundaries, claimed map relics, live players, and H3-bearing region events inside it are hidden by the **server**. Client filters are defense-in-depth, not the security boundary. Events without an H3 are visible only to their actor. Faction-economy totals remain documented faction-wide aggregates.
@@ -283,7 +283,7 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 ### Frontier-Triggered Dynamic Map Expansion
 * **Frontier Rim (`hexes.is_frontier`)**: Any loaded H3 Res 10 hex whose `GridDisk(cell, 3)` (~350–400 m rim) contains at least one missing neighbor outside the loaded grid is flagged `is_frontier = TRUE`.
 * **Expansion Trigger**: Completing (`under_construction` → `active`) a **Watchtower** or **Outpost** on an `is_frontier` hex computes the average `(dLat, dLon)` vector pointing toward missing neighbors and queues a ~2×2 km sector import (`±0.009°` lat, `±0.0145°` lon) in `map_expansion_jobs` while emitting `FrontierChartingStarted` (skipping if an overlapping pending/running job already exists).
-* **Background Worker (`expansion-worker`)**: Polls under PostgreSQL advisory lock (`pg_try_advisory_lock`), clips the new sector from cached `zuid-holland-latest.osm.pbf`, appends non-existing H3 hexes and findings, widens `regions` bounds with `LEAST`/`GREATEST`, renders Minish Cap XYZ tiles (`z=11..17`) + merges `places.geojson`, recomputes `is_frontier` flags, awards **`+50 Era Score`** to the triggering structure's contributors, and emits `FrontierExpanded`.
+* **Background Worker (`expansion-worker`)**: Polls under PostgreSQL advisory lock (`pg_try_advisory_lock`), clips the new sector from cached `zuid-holland-latest.osm.pbf`, appends non-existing H3 hexes and findings, widens `regions` bounds with `LEAST`/`GREATEST`, renders storybook cel-art XYZ tiles (`z=11..17`) + merges `places.geojson`, recomputes `is_frontier` flags, awards **`+50 Era Score`** to the triggering structure's contributors, and emits `FrontierExpanded`.
 
 ### Coins, Supermarkets (`market`), Treasury & P2P Trade
 * **Currency (`players.coins`) & Single-Row Tuning (`economy_config`)**:
@@ -324,10 +324,10 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | Charter a **Market** (`k <= 2` commercial, `k > 3` spacing) | `-50 Wood, -40 Stone, -50 Coins` (activates immediately) | **`+25`** |
 | Contribute resources to structure | Deducts clamped `(Food / Wood / Stone)` | `0` |
 | Complete a co-op structure (or Home Hut) | `+10 Coins` per contributor on co-op completion | **`+25`** |
-| Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + Minish tiles | **`+50`** |
+| Expand World Frontier (complete Watchtower/Outpost on `is_frontier`) | Unlocks ~2×2 km OSM sector + cel-art tiles | **`+50`** |
 
 ### Era Goals & One-Time Rewards
-Era Score remains cumulative and all existing score sources are unchanged. Current era and next-goal progress are derived from score on the server across **7 Civilization Eras** and shown in the collapsible HUD using `hud_era`:
+Era Score remains cumulative and all existing score sources are unchanged. Current era and next-goal progress are derived from score on the server across **7 Settlement Eras** and shown in the collapsible HUD using `hud_era`:
 
 | Era | Era Score | One-time account reward |
 | :--- | :--- | :--- |
@@ -341,7 +341,7 @@ Era Score remains cumulative and all existing score sources are unchanged. Curre
 
 Crossing a threshold grants every newly reached reward exactly once, including when one action jumps multiple eras. Rewards do not add Era Score. Claim marks are permanent account state: **Account Reset sets Era Score to `0` and HUD progress returns to Settler, but does not clear previously claimed Era reward marks**, preventing reward farming. Existing accounts at or above a threshold receive any unclaimed reward on login or the next score-awarding write; read-only bootstrap never grants rewards. First-session guidance uses the existing **Build Home** banner, **QuickFieldAction** pill for nearby claim/harvest actions, and structure action sheets: place Home, claim/harvest, then contribute to a co-op structure and read its remaining needs.
 
-### Civilization Tech Tree (Iteration 10 — Per-Player, Eras I–VII)
+### Era Tech Tree (Iteration 10 — Per-Player, Eras I–VII)
 New players begin with **`Home Hut`** and **`Watchtower`** unlocked. All other structures (`Polder Farm`, `Outpost`, `Market`, `Monument`) and passive progression bonuses unlock by researching technologies in the per-player **Tech Tree** (`player_techs`, `GET /api/v1/tech`, `POST /api/v1/tech/{id}/research`).
 
 * **Grandfathering & Co-op Rule**: Existing active structures remain fully usable (never deleted or locked). Placing a **new** gated structure requires the builder to hold its unlocking tech (`403 tech_required` otherwise), while **contributing** resources to any teammate's blueprint stays open to everyone so specialists remain valuable.
@@ -415,17 +415,17 @@ To keep familiar neighborhoods fresh between major expansions (tuned for ~10 co-
 * **Faction Wonders & Public Hall of Fame (`GET /api/v1/wonders`, `POST /api/v1/wonders/{slug}/contribute`, public `GET /api/v1/hall-of-fame`)**:
   * **The Great Windmill** (`great_windmill`): `500W / 350S / 400F / 200 Sci / 100c` — permanent `+20%` Farm & Workshop output aura.
   * **The Grand Observatory** (`grand_observatory`): `450W / 500S / 250F / 600 Sci / 180c` — permanent `+15%` Science & expanded horizon aura.
-  * **The Horizon Spire** (`horizon_spire`): `900W / 900S / 600F / 1,000 Sci / 350c` — Civilization Victory crowning the Hall of Fame.
+  * **The Horizon Spire** (`horizon_spire`): `900W / 900S / 600F / 1,000 Sci / 350c` — Realm Victory crowning the Hall of Fame.
   * Contributing awards `+1 Era` per `10` units (min `+1`); completing any Wonder awards **`+100 Era + 50 Coins`** to every contributor and displays it in the public **Hall of Fame** on `civ.yurick.nl`.
 
 ## 10. Map Visual Language (Android UI)
 
-The Android client renders **authenticated, server-side fog-masked Minish Cap PNG raster tiles** (`GET /api/v1/tiles/{z}/{x}/{y}.png`) and active-filtered place labels (`GET /api/v1/tiles/places.geojson`) over a neutral `#D8D2C4` backdrop. Public `/tiles/*` routes stay removed (`404`). Every non-active pixel is overwritten server-side with opaque `#D8D2C4` fog before transmission. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required.
+The Android client renders **authenticated, server-side fog-masked storybook cel-art PNG raster tiles** (`GET /api/v1/tiles/{z}/{x}/{y}.png`) and active-filtered place labels (`GET /api/v1/tiles/places.geojson`) over a neutral `#D8D2C4` backdrop. Public `/tiles/*` routes stay removed (`404`). Every non-active pixel is overwritten server-side with opaque `#D8D2C4` fog before transmission. Existing 256×256 gameplay sprites, 512×512 fog canvas, and 384×384 fog wisps are reused; no new art is required.
 
 | Map Layer | Visual Color / Style | Meaning |
 | :--- | :--- | :--- |
 | **Neutral backdrop** | Fixed `CanvasPrimed` / `#D8D2C4` neutral canvas | Unknown area only; never derived from region bounds or hidden terrain |
-| **Minish Cap base tiles (`minish-base`)** | Authenticated `z=11..17` PNGs (`raster-saturation: -0.15`, `raster-brightness-max: 0.96`), server-masked to `#D8D2C4` outside active hexes | Explored Minish Cap roads, canals, houses, greenery & landmarks strictly inside active vision |
+| **Storybook cel-art base tiles (`overworld-base`)** | Authenticated `z=11..17` PNGs (`raster-saturation: -0.15`, `raster-brightness-max: 0.96`), server-masked to `#D8D2C4` outside active hexes | Explored storybook cel-art roads, canals, houses, greenery & landmarks strictly inside active vision |
 | **Place labels (`places-label`)** | Authenticated `places.geojson` filtered to active H3 cells | Visible town/neighborhood labels rendered below opaque fog |
 | **Fog and shroud** | Authenticated H3 boundaries with `fog_canvas` and `fog_wisps` at **100% opacity** | Unexplored and expired hexes hide every underlying detail; translucency never reveals old data |
 | **Harvest overlays** | Existing `res_*` sprites and parchment pedestals | Fixed nodes on active hexes only, hidden during cooldown |
@@ -460,7 +460,7 @@ See [docs/TODO.md](TODO.md) for upcoming tasks.
 
 ## 13. Evolving Kin Avatars & Subtle Perks (Iteration 13)
 
-Players pick one of **6 cozy fairy-tale Kin** that visually evolve across 4 Era tiers (`24` distinct Minish Cap sprites shared by `player_self` and `player_ally` map markers) and grant subtle, synergistic walking, gathering, building, and trading perks. All players remain inside the shared co-op faction for now while preparing for optional future Multi-Faction splits.
+Players pick one of **6 cozy fairy-tale Kin** that visually evolve across 4 Era tiers (`24` distinct storybook cel-art sprites shared by `player_self` and `player_ally` map markers) and grant subtle, synergistic walking, gathering, building, and trading perks. All players remain inside the shared co-op faction for now while preparing for optional future Multi-Faction splits.
 
 | Kin | ID | Palette | Subtle Perks |
 | :--- | :--- | :--- | :--- |
@@ -472,7 +472,7 @@ Players pick one of **6 cozy fairy-tale Kin** that visually evolve across 4 Era 
 | **Vanguard Orcs** | `orc` | Crimson & Bronze | **`+15%` Era Score** (ceil, min `+1`) & **`+5` Coins** on Polder Storm resolutions, triggered Frontier Expansions, and completed Outposts |
 
 ### Visual Evolution Tiers (`avatar_tier` & `avatar_sprite_key`)
-Sprite keys follow `kin_<kin>_t<1..4>` (rendered in unified Minish Cap style with `#3E2A1A` outlines, cel sunlight, `#FFFDF4` sticker rim, and soft ground shadow):
+Sprite keys follow `kin_<kin>_t<1..4>` (rendered in unified storybook cel-art style with `#3E2A1A` outlines, cel sunlight, `#FFFDF4` sticker rim, and soft ground shadow):
 * **Tier 1 (`t1`) — Era I–II**: Primitive / Ancient pioneer garb.
 * **Tier 2 (`t2`) — Era III–IV**: Medieval / Renaissance guild attire.
 * **Tier 3 (`t3`) — Era V–VI**: Industrial / Modern expedition gear.
@@ -561,7 +561,7 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
   * **Workshop / Mill:** *Beaver Dam in the Waterwheel* (`beaver_dam`), *Gale-Twisted Sails* (`gale_sails`)
   * **Harbor / Pier:** *Grumpy Duck Blockade* (`duck_blockade`), *Driftwood Lock Jam* (`driftwood_jam`)
   * **Watchtower:** *Polder Storm* (`polder_storm`)
-* While a calamity is active, **passive production pauses** on that structure (and Autopilot skips it), and a floating Minish Cap **calamity overlay badge** (`calamity_*`) hovers above the roof (`calamity_lice`, `calamity_gremlins`, `calamity_locusts`, `calamity_gnomes`, `calamity_beaver`, `calamity_gale`, `calamity_ducks`, `calamity_driftwood`, `calamity_storm`) so players spot issues immediately on zoomed-out maps and across all structure levels & seasonal themes.
+* While a calamity is active, **passive production pauses** on that structure (and Autopilot skips it), and a floating storybook cel-art **calamity overlay badge** (`calamity_*`) hovers above the roof (`calamity_lice`, `calamity_gremlins`, `calamity_locusts`, `calamity_gnomes`, `calamity_beaver`, `calamity_gale`, `calamity_ducks`, `calamity_driftwood`, `calamity_storm`) so players spot issues immediately on zoomed-out maps and across all structure levels & seasonal themes.
 * **Watchtower Storm Disruption**: While a `polder_storm` calamity is active on a **Watchtower**, that Watchtower is temporarily excluded from BFS territory connectivity and loses its surrounding `vision_radius` (breaking downstream chains / orphaning dependent structures) until any teammate walks to `k <= 1` and repairs it (or it auto-expires after `48h`). Its own single hex (`k = 0`) remains visible to the faction so players can see the storm badge and why the chain broke.
 * Any same-faction player walking to `k <= 1` fixes it **for free** (`+15 Coins, +15 Era`), resuming production and displaying a playful per-calamity story message describing what they did to fix it (e.g., chamomile-tea combing for *Royal Head Lice Outbreak*, baking-pie bribery for *Cabbage-Stealing Gnomes*, breadcrumb peace treaty for *Grumpy Duck Blockade*).
 
@@ -571,7 +571,7 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
 
 ### Player & Faction Stats + Shareable Card
 * `GET /api/v1/social/hub` includes `player_stats` and `faction_stats` (Era, `km` walked, streak, hexes, first discoveries, Relics, Techs, structures, calamities fixed, trails, contracts, Wonders, Granary).
-* Town Hub's **Stats** tab renders a `1080×1350` Minish Cap parchment PNG card and shares it via Android's built-in `FileProvider` share sheet.
+* Town Hub's **Stats** tab renders a `1080×1350` storybook cel-art parchment PNG card and shares it via Android's built-in `FileProvider` share sheet.
 
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

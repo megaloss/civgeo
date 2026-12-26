@@ -22,7 +22,7 @@ func makeSolidPNG(c color.RGBA) []byte {
 }
 
 func TestMaskTilePNGMasksNonVisiblePixels(t *testing.T) {
-	// Bright green source tile representing Minish Cap terrain.
+	// Bright green source tile representing painted cel-art terrain.
 	srcColor := color.RGBA{R: 0x33, G: 0xCC, B: 0x44, A: 0xFF}
 	src := makeSolidPNG(srcColor)
 

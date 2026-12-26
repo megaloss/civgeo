@@ -20,7 +20,7 @@ Errors return a uniform JSON envelope:
 ## Endpoints
 
 ### `GET /` & `GET /assets/{file}`
-Public Minish Cap / "Acrylic on Primed Canvas" web landing page served by `civ-api` with a direct `/download/civgeo.apk` button, dynamic version metadata from `output-metadata.json`, embedded release notes (`web/releases.json`), and Android install guide.
+Public Storybook cel-art / "Acrylic on Primed Canvas" web landing page served by `civ-api` with a direct `/download/civgeo.apk` button, dynamic version metadata from `output-metadata.json`, embedded release notes (`web/releases.json`), and Android install guide.
 * **`GET /`**: Returns `text/html; charset=utf-8` (`Cache-Control: no-cache`).
 * **`GET /assets/{file}`**: Serves embedded PNG game sprites from `internal/httpapi/web/assets/` (`image/png`, `Cache-Control: public, max-age=86400`).
 
@@ -60,7 +60,7 @@ Public endpoint (`Cache-Control: no-store`) reading `output-metadata.json` along
 
 Public `GET` / `HEAD` requests to `/tiles/{z}/{x}/{y}` and `/tiles/places.geojson` remain removed and return `404`.
 
-Authenticated clients fetch fog-masked Minish Cap tiles and active-cell place labels using a session-validated Bearer JWT:
+Authenticated clients fetch fog-masked painted cel-art tiles and active-cell place labels using a session-validated Bearer JWT:
 * **`GET /api/v1/tiles/{z}/{x}/{y}.png`** *(Auth + `tiles` rate limit + session epoch)*: Returns `image/png` with `Cache-Control: private, no-store` and `Vary: Authorization`. Every pixel outside the requesting player's active vision (`72h + shroud buff` personal visits + active connected faction vision) is overwritten server-side with opaque `#D8D2C4` fog (short-circuiting to a solid `#D8D2C4` PNG when zero visible cells intersect the tile).
 * **`GET /api/v1/tiles/places.geojson`** *(Auth + `tiles` rate limit + session epoch)*: Returns `application/geo+json` (`Cache-Control: private, no-store`, `Vary: Authorization`) containing only `Point` features whose H3 resolution-10 cell is currently active for the requester.
 
@@ -421,7 +421,7 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
-### Civilization Tech Tree *(Auth)*
+### Era Tech Tree *(Auth)*
 
 * **`GET /api/v1/tech`**: Returns `TechTreeDTO` (`current_era`, `current_era_name`, `golden_age_expires_at`, `future_tech_rank`, `unlocked_count`, `total_unique_count`, and all 23 `TechNodeDTO` entries across Eras I–VII with `era_met`, `prereqs_met`, `affordable`, `can_research`, and `unlocked` flags).
 * **`POST /api/v1/tech/{id}/research`**: Unlocks a technology (or activates repeatable `golden_age` / `future_tech`) inside a locked transaction. Validates Era (`403 era_required`), prereqs (`403 prereq_required`), non-repeatable uniqueness (`409 already_researched`), and Science/Coin/Food balance (`400 insufficient_resources`). Logs coin spends as `'tech_research'`, grants `+15 Era` (`+50` for `future_tech`), evaluates extended Era rewards (`I–VII`), emits `TechResearched`, and returns updated `tree` + `player`.

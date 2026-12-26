@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.23.4",
+    "build": 39,
+    "date": "2026-12-26",
+    "title": "Original Storybook Branding & Style Cleanup",
+    "highlights": [
+      "Cleaned up all direct third-party game references across the app, map style identifiers, website, and docs in favor of original storybook cel-art and 4X strategy phrasing."
+    ]
+  },
+  {
     "version": "0.23.3",
     "build": 38,
     "date": "2026-12-26",
@@ -48,7 +57,7 @@
     "date": "2026-12-26",
     "title": "Calamity Map Badges, Funny Fix Stories & Weekend Surge",
     "highlights": [
-      "Added 9 cozy Minish Cap calamity overlay badges floating above afflicted buildings (Crown & Comb for Royal Head Lice, Ink Gremlins, Locusts, Cabbage Gnomes, Beaver, Gale, Grumpy Duck, Driftwood, Storm) so you can spot them immediately on the map.",
+      "Added 9 cozy storybook cel-art calamity overlay badges floating above afflicted buildings (Crown & Comb for Royal Head Lice, Ink Gremlins, Locusts, Cabbage Gnomes, Beaver, Gale, Grumpy Duck, Driftwood, Storm) so you can spot them immediately on the map.",
       "Fixing any calamity now plays a fanfare and shows a funny fairy-tale story explaining what you did (also logged in the Town Chronicle).",
       "More calamities spawn on weekends: Saturday–Sunday uses a 6h cooldown (max 3 active) while Monday–Friday stays calmer at 24h cooldown (max 1 active)."
     ]
@@ -199,7 +208,7 @@
     "title": "Evolving Kin Avatars & Subtle Perks",
     "highlights": [
       "Choose one of 6 cozy fairy-tale Kin on registration (or via a one-time free picker for existing accounts): Woodland Elves, Hearth Dwarves, Polder Halflings, Riverkin, Arcankin, and Vanguard Orcs.",
-      "Added 24 distinct Minish Cap avatar sprites (4 Era evolution tiers per Kin from Era I–II through Era VII) rendered for both your own marker and nearby teammates on the map, plus your HUD thumbnail and Settings card.",
+      "Added 24 distinct storybook cel-art avatar sprites (4 Era evolution tiers per Kin from Era I–II through Era VII) rendered for both your own marker and nearby teammates on the map, plus your HUD thumbnail and Settings card.",
       "Each Kin grants subtle synergistic perks across walking distance, tree/stone/food/study harvesting, Canal Fishing luck, blueprints, Tech Science costs, Granary/NPC trades, Trails, Storms, Frontiers, and Outposts."
     ]
   },
@@ -229,11 +238,11 @@
     "version": "0.13.0",
     "build": 18,
     "date": "2026-12-25",
-    "title": "Civilization Tech Tree (Eras I–VII), Fairy-Tale Sprites & Quick FABs",
+    "title": "Era Tech Tree (Eras I–VII), Fairy-Tale Sprites & Quick FABs",
     "highlights": [
-      "Added a 23-node Civilization Tech Tree across 7 Eras (Settler → Pioneer → Founder → Governor → Sovereign → Luminary → Eternal) with Science, Coin, and Food unlocks, plus repeatable Golden Age (+30% for 48h) and Future Tech endgame sinks.",
+      "Added a 23-node Era Tech Tree across 7 Eras (Settler → Pioneer → Founder → Governor → Sovereign → Luminary → Eternal) with Science, Coin, and Food unlocks, plus repeatable Golden Age (+30% for 48h) and Future Tech endgame sinks.",
       "New players begin with Home Hut and Watchtower unlocked; Polder Farms, Outposts, Markets, and Monuments unlock through Agriculture, Masonry, Currency & Guilds, and Grand Architecture (all existing structures remain active, and teammates can still co-op fund any blueprint).",
-      "Moved Town Hub out of the top HUD into a cozy right-side map FAB with a notification badge dot, added a matching Tech Tree FAB, and crafted 7 new warm fairy-tale Minish Cap sprites (Town Hub lantern, Tech scroll, Windmill Estate, Timber Lumber Mill, Village School & Chapel, Canal Pier & Dock, Civic Hall / Cathedral)."
+      "Moved Town Hub out of the top HUD into a cozy right-side map FAB with a notification badge dot, added a matching Tech Tree FAB, and crafted 7 new warm fairy-tale storybook cel-art sprites (Town Hub lantern, Tech scroll, Windmill Estate, Timber Lumber Mill, Village School & Chapel, Canal Pier & Dock, Civic Hall / Cathedral)."
     ]
   },
   {
@@ -261,9 +270,9 @@
     "version": "0.10.1",
     "build": 15,
     "date": "2026-12-25",
-    "title": "Protected Minish Cap Tiles (Auth + Server-Side Fog Masking)",
+    "title": "Protected storybook cel-art Tiles (Auth + Server-Side Fog Masking)",
     "highlights": [
-      "Restored painted Minish Cap map tiles and town place labels exclusively behind JWT + session-epoch auth at /api/v1/tiles/* (public /tiles/* routes remain 404).",
+      "Restored painted storybook cel-art map tiles and town place labels exclusively behind JWT + session-epoch auth at /api/v1/tiles/* (public /tiles/* routes remain 404).",
       "The server masks every pixel outside your active vision to opaque #D8D2C4 fog and filters place labels to active cells before sending responses (Cache-Control: private, no-store).",
       "Android attaches your session token only to requests targeting the configured CivGeo API origin and automatically refreshes tiles as fog lifts or returns."
     ]
@@ -342,7 +351,7 @@
     "date": "2026-12-19",
     "title": "4-Tier Home Hut Icons & Walking UX Overhaul",
     "highlights": [
-      "Distinct Minish Cap Home Hut sprites for every upgrade tier: Settler's Hut (Lv.1), Homestead (Lv.2), Lodge (Lv.3), and Citadel (Lv.4).",
+      "Distinct storybook cel-art Home Hut sprites for every upgrade tier: Settler's Hut (Lv.1), Homestead (Lv.2), Lodge (Lv.3), and Citadel (Lv.4).",
       "Historical release: 72-hour Shroud hid findings; current strict-fog releases use fully opaque shroud and hides all findings inside shrouded hexes unless an active connected structure nearby keeps them visible.",
       "Collapsible compact HUD drawer freeing map space while adding 2 km Expedition progress, Granary hours remaining, slotted Relics, and live Wayfarer's Beacon countdown in the expanded drawer.",
       "Added one-handed field controls: Home Quick-Jump FAB, Compass snap/Heading-Up pill, QuickFieldAction pill, player_ally teammate sprites, illustrated bottom sheets with icon costs and upgrade previews, 24h Relic swap cooldown indicator, haptic feedback, and fixed opening Structure sheets directly from Hex details."
@@ -378,7 +387,7 @@
     "title": "Build Radius Rebalance & Web Landing Page",
     "highlights": [
       "Rebalanced co-op expansion radii to k=8 for Watchtowers and k=12 for Outposts (with live map placement preview alignment).",
-      "Launched the hand-painted Minish Cap web landing page with direct APK download and live version metadata."
+      "Launched the hand-painted storybook cel-art web landing page with direct APK download and live version metadata."
     ]
   },
   {
@@ -408,7 +417,7 @@
     "title": "Faction Granary, Polder Farms & Update Checker",
     "highlights": [
       "Shared Faction Granary, Citizen upkeep, Polder Farms (+2.0 Food/hr, 120 Food cap), and 48-hour Famine grace buffer.",
-      "Custom Minish Cap adaptive launcher icon and automatic in-app update prompt."
+      "Custom storybook cel-art adaptive launcher icon and automatic in-app update prompt."
     ]
   },
   {

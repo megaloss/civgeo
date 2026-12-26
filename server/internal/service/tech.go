@@ -39,7 +39,7 @@ type TechSpec struct {
 	Repeatable       bool
 }
 
-// TechCatalog holds the full 7-Era Civilization Tech Tree.
+// TechCatalog holds the full 7-Era Tech Tree.
 var TechCatalog = []TechSpec{
 	// Era I — Settler (0+)
 	{
@@ -669,7 +669,7 @@ type ResearchTechResponse struct {
 	Player         domain.PlayerProfile `json:"player"`
 }
 
-// GetTechTree returns the player's current 7-Era Civilization Tech Tree state.
+// GetTechTree returns the player's current 7-Era Tech Tree state.
 func (s *WorldService) GetTechTree(ctx context.Context, playerID string) (domain.TechTreeDTO, error) {
 	now := time.Now().UTC()
 	player, err := loadPlayerProfile(ctx, s.pool, playerID)

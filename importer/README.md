@@ -63,4 +63,4 @@ Polls `map_expansion_jobs` under PostgreSQL advisory lock (`pg_try_advisory_lock
 
 ## Authenticated fog-masked tile policy
 
-`importer/tiles.py` generates Minish Cap raster tiles (`z11–z17`) and `places.geojson` into `./tiles` (both during manual import and inside `expansion-worker`). **Public `/tiles/*` routes remain removed (`404`).** The Go API mounts `./tiles` read-only and serves `/api/v1/tiles/{z}/{x}/{y}.png` and `/api/v1/tiles/places.geojson` exclusively behind JWT + session-epoch authentication, masking every pixel outside the viewer's active vision to opaque `#D8D2C4` fog and filtering place labels to active cells.
+`importer/tiles.py` generates painted cel-art raster tiles (`z11–z17`) and `places.geojson` into `./tiles` (both during manual import and inside `expansion-worker`). **Public `/tiles/*` routes remain removed (`404`).** The Go API mounts `./tiles` read-only and serves `/api/v1/tiles/{z}/{x}/{y}.png` and `/api/v1/tiles/places.geojson` exclusively behind JWT + session-epoch authentication, masking every pixel outside the viewer's active vision to opaque `#D8D2C4` fog and filtering place labels to active cells.

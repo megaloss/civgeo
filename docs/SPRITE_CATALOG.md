@@ -1,13 +1,13 @@
-# CivGeo — Minish Cap Visual Palette & Sprite Catalog
+# CivGeo — Storybook Cel-Art Palette & Sprite Catalog
 
 Individual `256×256` RGBA sprites: [docs/art/sprites/](art/sprites/)  
 Relic Vault & finding pin sprites: [docs/art/relics/](art/relics/)  
 Generator script: [tools/generate_sprite_catalog.py](../../tools/generate_sprite_catalog.py)
 
-All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, interactive resource nodes, rare findings, structures, and HUD icons look painted from the same world while remaining impossible to confuse visually:
+All sprites follow one unified **Storybook Cel-Art Grammar** (inspired by classic top-down cel-shaded adventure games) so map tiles, interactive resource nodes, rare findings, structures, and HUD icons look painted from the same world while remaining impossible to confuse visually:
 * **Outlines**: Warm dark-brown `#3E2A1A` (shifted to cool charcoal `#2C3440` on grey stone).
 * **Shading**: 3-stop top-left cel sunlight with crisp highlights.
-* **Ground Integration**: Soft `#38862E` Minish emerald turf shadow so ground sprites sit naturally on `#6EC64A` overworld tiles.
+* **Ground Integration**: Soft `#38862E` emerald turf shadow so ground sprites sit naturally on `#6EC64A` overworld tiles.
 
 ---
 

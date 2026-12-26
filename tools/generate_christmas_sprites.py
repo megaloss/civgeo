@@ -1,4 +1,4 @@
-"""Generate reversible Christmas-decorated Minish Cap sprite variants (xmas_*.png).
+"""Generate reversible Christmas-decorated storybook cel-art sprite variants (xmas_*.png).
 
 Reads existing 256x256 RGBA PNGs without modifying any original file and writes
 decorated variants to the output directory with crisp #3E2A1A outlines, cel snow,

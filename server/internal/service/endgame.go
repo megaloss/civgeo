@@ -243,7 +243,7 @@ func ensureFactionWonders(ctx context.Context, q querier, factionID string) erro
 		VALUES
 			($1, 'great_windmill', 'The Great Windmill', 'A colossal golden-thatched windmill crowning the polders.', 'wonder_great_windmill', '+20% Farm & Workshop output faction-wide', 500, 350, 400, 200, 100),
 			($1, 'grand_observatory', 'The Grand Observatory', 'Ivory dome & brass telescope charting every distant horizon.', 'wonder_grand_observatory', '+15% Science & expanded horizon aura', 450, 500, 250, 600, 180),
-			($1, 'horizon_spire', 'The Horizon Spire', 'Radiant citadel spire crowning the Civilization Hall of Fame.', 'wonder_horizon_spire', 'Civilization Victory + Hall of Fame glory', 900, 900, 600, 1000, 350)
+			($1, 'horizon_spire', 'The Horizon Spire', 'Radiant citadel spire crowning the Realm Hall of Fame.', 'wonder_horizon_spire', 'Realm Victory + Hall of Fame glory', 900, 900, 600, 1000, 350)
 		ON CONFLICT (faction_id, slug) DO NOTHING
 	`, factionID)
 	return err
