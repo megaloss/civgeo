@@ -384,6 +384,7 @@ type SlottedRelicDTO struct {
 	BuffDescription string    `json:"buff_description"`
 	BuffValue       float64   `json:"buff_value"`
 	SlottedAt       time.Time `json:"slotted_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
 	CanSwapAt       time.Time `json:"can_swap_at"`
 }
 

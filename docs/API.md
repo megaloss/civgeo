@@ -353,7 +353,7 @@ Upgrades the authenticated player's active Home Hut (`kind == "hut"`, `level` `1
 ---
 
 ### `POST /api/v1/home/relics/slot` *(Auth)*
-Mounts an unconsumed `ancient_ruin` or `rare_relic` claim into Home Hut Relic Display Slot `1` (`Lv.3+`) or `2` (`Lv.4`) within `k <= 1` (swapping an occupied slot enforces a `24h` cooldown and releases the old claim back to `consumed_for = NULL`).
+Mounts an unconsumed `ancient_ruin` or `rare_relic` claim into Home Hut Relic Display Slot `1` (`Lv.3+`) or `2` (`Lv.4`) within `k <= 1`. Each slot stays locked until the next **`06:00:00 CET`** (`UTC+1` fixed / `05:00:00 UTC` year-round), when it automatically expires and releases the Relic back to `Available` (`finding_claims.consumed_for = NULL`). Each of the 31 `RelicCatalog` sprites maps 1-to-1 to its own unique `buff_type` (`rare_relic` stronger than `ancient_ruin`). `SlottedRelicDTO` exposes `expires_at` (with `can_swap_at` matching `expires_at` for backwards compatibility).
 * **Request**:
   ```json
   {"slot_index": 1, "finding_claim_id": "uuid"}

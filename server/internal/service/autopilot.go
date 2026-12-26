@@ -123,9 +123,14 @@ func (s *WorldService) runAutopilotSweep(
 	if err := json.Unmarshal(playerResRaw, &curRes); err != nil {
 		return nil, nil
 	}
-	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID))
 	buffs, _, _ := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID)) + buffs.BackpackCapBonus
 	tb, _ := loadPlayerTechBonuses(ctx, tx, playerID, now)
+	effectiveScale := math.Min(1.0, AutopilotYieldScale+float64(buffs.AutopilotYieldPct)/100.0)
+	cooldownMins := 360 - buffs.NodeCooldownMins
+	if cooldownMins < 60 {
+		cooldownMins = 60
+	}
 	var curStreak int
 	_ = tx.QueryRow(ctx, `SELECT streak_days FROM players WHERE id = $1`, playerID).Scan(&curStreak)
 	streakPct := StreakBonusPercent(curStreak)
@@ -139,32 +144,33 @@ func (s *WorldService) runAutopilotSweep(
 	totalCoins := 0
 	dirtyRes := false
 
-	// 1. Auto-harvest ready resource nodes in k <= 1 at 60% yield.
+	// 1. Auto-harvest ready resource nodes in k <= 1 at effective autopilot yield.
 	nodeRows, err := tx.Query(ctx, `
-		SELECT h.h3_index, h.resource_node, h.base_yields
+		SELECT h.h3_index, h.terrain_type, h.resource_node, h.base_yields
 		FROM hexes h
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
 		WHERE h.h3_index = ANY($2)
 		  AND h.resource_node IS NOT NULL
-		  AND (hh.last_harvested_at IS NULL OR hh.last_harvested_at + interval '6 hours' <= $3)
+		  AND (hh.last_harvested_at IS NULL OR hh.last_harvested_at + make_interval(mins => $4) <= $3)
 		ORDER BY h.h3_index
-	`, playerID, visibleInRange, now)
+	`, playerID, visibleInRange, now, cooldownMins)
 	if err == nil {
 		type nodeCandidate struct {
-			h3     string
-			node   string
-			yields domain.Resources
+			h3          string
+			terrainType string
+			node        string
+			yields      domain.Resources
 		}
 		var nodes []nodeCandidate
 		for nodeRows.Next() {
-			var h3Idx, node string
+			var h3Idx, terrainType, node string
 			var yieldsRaw []byte
-			if sErr := nodeRows.Scan(&h3Idx, &node, &yieldsRaw); sErr != nil {
+			if sErr := nodeRows.Scan(&h3Idx, &terrainType, &node, &yieldsRaw); sErr != nil {
 				continue
 			}
 			var y domain.Resources
 			_ = json.Unmarshal(yieldsRaw, &y)
-			nodes = append(nodes, nodeCandidate{h3: h3Idx, node: node, yields: y})
+			nodes = append(nodes, nodeCandidate{h3: h3Idx, terrainType: terrainType, node: node, yields: y})
 		}
 		nodeRows.Close()
 
@@ -175,13 +181,20 @@ func (s *WorldService) runAutopilotSweep(
 			yields := n.yields
 			eraBonus := 2
 			if n.node == "food_fish" {
-				yields, eraBonus, _, _ = RollFishingCatchForKin(rand.Float64(), playerKin)
+				fishRoll := rand.Float64()
+				if buffs.FishingLuckyOdds {
+					fishRoll = math.Min(0.9999, fishRoll+0.08)
+				}
+				yields, eraBonus, _, _ = RollFishingCatchForKin(fishRoll, playerKin)
 			}
 			if ky, ok := ApplyKinHarvestBonus(n.node, yields, playerKin); ok {
 				yields = ky
 			}
 			if covered, _ := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeID, n.h3); covered {
 				yields, _ = ApplyStewardHarvestBonus(yields)
+				if buffs.StewardAuraPct > 0 {
+					yields = ApplyPercentBonus(yields, buffs.StewardAuraPct)
+				}
 			}
 			eraBonus = ApplyBeaconEraBonus(eraBonus, buffs.BeaconActive)
 			if buffs.HarvestBonus > 0 {
@@ -191,6 +204,24 @@ func (s *WorldService) runAutopilotSweep(
 				case strings.HasPrefix(n.node, "food_"):
 					yields.Food += buffs.HarvestBonus
 				}
+			}
+			if (n.node == "food_wheat" || n.node == "food_cow") && buffs.WheatPastureBonus > 0 {
+				yields.Food += buffs.WheatPastureBonus
+			}
+			if n.node == "food_berries" && buffs.BerriesFoodBonus > 0 {
+				yields.Food += buffs.BerriesFoodBonus
+			}
+			if n.terrainType == "park" && buffs.BerriesParkEraBonus > 0 {
+				eraBonus += buffs.BerriesParkEraBonus
+			}
+			if (n.node == "tree_oak" || n.node == "tree_pine") && buffs.WoodChopBonus > 0 {
+				yields.Wood += buffs.WoodChopBonus
+			}
+			if (n.node == "rock_boulder" || n.node == "rock_quarry") && buffs.StoneMineBonus > 0 {
+				yields.Stone += buffs.StoneMineBonus
+			}
+			if n.node == "food_fish" && buffs.FishingFoodBonus > 0 {
+				yields.Food += buffs.FishingFoodBonus
 			}
 			if n.node == "civic_study" && buffs.CivicStudyScienceBonus > 0 {
 				yields.Science += buffs.CivicStudyScienceBonus
@@ -212,7 +243,7 @@ func (s *WorldService) runAutopilotSweep(
 				eraBonus, _ = ApplyKinVanguardRewards(eraBonus, 0, playerKin)
 			}
 
-			scaled := scaleAutopilotResources(yields, AutopilotYieldScale)
+			scaled := scaleAutopilotResources(yields, effectiveScale)
 			applied, _ := ClampGainToBackpack(curRes, scaled, backpackCap)
 			if PhysicalResourceTotal(scaled) > 0 && scaled.Science == 0 && PhysicalResourceTotal(applied) == 0 {
 				summary.SkippedFullPack++
@@ -227,7 +258,7 @@ func (s *WorldService) runAutopilotSweep(
 			}
 			curRes = curRes.Add(applied)
 			dirtyRes = true
-			scaledEra := scaleAutopilotInt(eraBonus, AutopilotYieldScale)
+			scaledEra := scaleAutopilotInt(eraBonus, effectiveScale)
 			totalEra += scaledEra
 			summary.HarvestedNodes++
 			summary.ResourcesGained = summary.ResourcesGained.Add(applied)
@@ -279,7 +310,11 @@ func (s *WorldService) runAutopilotSweep(
 				if actionsDone >= AutopilotMaxActionsPerRun {
 					break
 				}
-				scaled := scaleAutopilotResources(c.reward, AutopilotYieldScale)
+				cacheReward := c.reward
+				if buffs.CacheBonusPct > 0 {
+					cacheReward = ApplyPercentBonus(cacheReward, buffs.CacheBonusPct)
+				}
+				scaled := scaleAutopilotResources(cacheReward, effectiveScale)
 				applied, _ := ClampGainToBackpack(curRes, scaled, backpackCap)
 				if PhysicalResourceTotal(scaled) > 0 && scaled.Science == 0 && PhysicalResourceTotal(applied) == 0 {
 					summary.SkippedFullPack++
@@ -305,7 +340,7 @@ func (s *WorldService) runAutopilotSweep(
 				}
 				curRes = curRes.Add(applied)
 				dirtyRes = true
-				scaledEra := scaleAutopilotInt(ApplyBeaconEraBonus(10, buffs.BeaconActive), AutopilotYieldScale)
+				scaledEra := scaleAutopilotInt(ApplyBeaconEraBonus(10, buffs.BeaconActive), effectiveScale)
 				totalEra += scaledEra
 				summary.ClaimedCaches++
 				summary.ResourcesGained = summary.ResourcesGained.Add(applied)
@@ -366,10 +401,15 @@ func (s *WorldService) runAutopilotSweep(
 				}
 				coins := ApplyKinTrailOrWanderingCoins(wc.coins, playerKin)
 				era := wc.era
+				wRes := wc.res
+				if buffs.WanderingBonusPct > 0 {
+					wRes = ApplyPercentBonus(wRes, buffs.WanderingBonusPct)
+					coins = applyPctBonus(coins, buffs.WanderingBonusPct)
+				}
 				if playerKin == "orc" {
 					era, _ = ApplyKinVanguardRewards(era, 0, playerKin)
 				}
-				scaledRes := scaleAutopilotResources(wc.res, AutopilotYieldScale)
+				scaledRes := scaleAutopilotResources(wRes, effectiveScale)
 				applied, _ := ClampGainToBackpack(curRes, scaledRes, backpackCap)
 				if PhysicalResourceTotal(scaledRes) > 0 && scaledRes.Science == 0 && coins <= 0 && PhysicalResourceTotal(applied) == 0 {
 					summary.SkippedFullPack++
@@ -385,8 +425,8 @@ func (s *WorldService) runAutopilotSweep(
 				}
 				curRes = curRes.Add(applied)
 				dirtyRes = true
-				scaledCoins := scaleAutopilotInt(coins, AutopilotYieldScale)
-				scaledEra := scaleAutopilotInt(era, AutopilotYieldScale)
+				scaledCoins := scaleAutopilotInt(coins, effectiveScale)
+				scaledEra := scaleAutopilotInt(era, effectiveScale)
 				totalCoins += scaledCoins
 				totalEra += scaledEra
 				summary.ClaimedWandering++
@@ -410,6 +450,10 @@ func (s *WorldService) runAutopilotSweep(
 		}
 	}
 
+	if actionsDone > 0 && buffs.AutopilotEraBonus > 0 {
+		totalEra += buffs.AutopilotEraBonus
+		summary.EraScoreGained += buffs.AutopilotEraBonus
+	}
 	if dirtyRes || totalCoins > 0 || totalEra > 0 {
 		newRaw, err := json.Marshal(curRes)
 		if err != nil {
@@ -469,7 +513,7 @@ func (s *WorldService) runAutopilotSweep(
 				if actionsDone >= AutopilotMaxActionsPerRun {
 					break
 				}
-				cRes, cEv, cErr := stSvc.collectStructureOutputWithScale(ctx, playerID, sid, AutopilotYieldScale, true)
+				cRes, cEv, cErr := stSvc.collectStructureOutputWithScale(ctx, playerID, sid, effectiveScale, true)
 				if cErr != nil {
 					var appErr *AppError
 					if errors.As(cErr, &appErr) && appErr.Code == "backpack_full" {

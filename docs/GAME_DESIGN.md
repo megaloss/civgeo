@@ -235,13 +235,44 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 | **Level 3: Lodge** (`struct_hut_lv3`) | **`75 Science + 2 Relics`** (`+25 Era`) | `k = 5` / **`k = 12`** | Cut-stone & emerald guild lodge: **Relic Display Slot #1** & **Extended Anchor** (`build_radius` rises from `8` to `12`) |
 | **Level 4: Citadel** (`struct_hut_lv4`) | **`150 Science + 3 Relics`** *(min `1 rare_relic`, `+25 Era`)* | `k = 5` / `k = 12` | Ivory-gold twin-turret keep: **Relic Display Slot #2** & **Wayfarer's Beacon** (teammates passing inside `k <= 5` refresh their 72h Shroud timer and gain **`+10%` Era Score** for `30 min`) |
 
-#### Relic Display Slots & Passive Buff Pool
-* Claimed `ancient_ruin` (`per_player`) and `rare_relic` (`exclusive`) findings stay available in `finding_claims` (`consumed_for IS NULL`) until spent on a Home upgrade or slotted at an unlocked Relic Display (`24h` swap cooldown releases the old claim back to available).
-* Buff assignment is deterministic from the relic's category/title (`rare_relic` grants stronger values):
-  * **Cartographer's Lens** *(historic/monument relics)*: Expands fog-clearing disk from `k = 1` to `k = 2` on `rare_relic`, or extends personal Shroud memory from `72h` to `120h` on `ancient_ruin`.
-  * **Polder Plowshare** *(park/nature/agricultural relics)*: Grants `+1` (`ancient_ruin`) or `+2` (`rare_relic`) bonus Food/Wood on fixed node and Farm harvests.
-  * **Canal Compass** *(water/bridge/infrastructure relics)*: Raises the cycling 50%-credit speed cap from `7.0 m/s` to `8.5 m/s` (`ancient_ruin`) or `9.25 m/s` (`rare_relic`).
-  * **Scholar's Astrolabe** *(civic/church/library relics)*: Grants `+1`/`+2` bonus Science on `civic_study` harvests and `+5`/`+8` bonus Science on `2 km Expedition` milestones.
+#### Relic Display Slots & 31 Unique Daily Perks *(v0.23.0)*
+* Claimed `ancient_ruin` (`per_player`) and `rare_relic` (`exclusive`) findings stay available in `finding_claims` (`consumed_for IS NULL`) until spent on a Home upgrade or slotted at an unlocked Relic Display.
+* **Daily 06:00 CET Reset (Fixed `UTC+1` / `05:00 UTC`)**: Slotting a Relic locks that slot until the next `06:00:00 CET` year-round (fixed `UTC+1`, no DST shift). At `06:00:00 CET`, expired slots automatically clear and return their Relic to `Available` (`finding_claims.consumed_for = NULL`) with zero Relic loss, letting players pick a fresh daily loadout each morning.
+* **31 Relics → 31 Distinct Perks (Zero Duplicates)**: Every collectible sprite in `RelicCatalog` maps 1-to-1 by `sprite_key` to its own unique `buff_key` (`rare_relic` grants stronger values than `ancient_ruin`):
+
+| # | Sprite Key | `buff_key` | Ruin / Rare Perk |
+| :---: | :--- | :--- | :--- |
+| 1 | `relic_bronze_spyglass` | `fog_radius` | `+36h` shroud & bonus clear (`k=1`) / `+1` fog disk (`k=2`) |
+| 2 | `relic_cartographers_astrolabe` | `first_discovery_science` | `+2` / `+4` Science per first-discovered hex |
+| 3 | `relic_silver_wayfarer_lantern` | `shroud_memory` | `+48h` / `+96h` Shroud memory |
+| 4 | `relic_polder_plowshare` | `wheat_pasture_bonus` | `+1` / `+2` Food on `food_wheat` & `food_cow` |
+| 5 | `relic_golden_sickle` | `farm_silo_pct` | `+15%` / `+25%` Food on Polder Farm harvests |
+| 6 | `relic_golden_tulip` | `berries_park_bonus` | `+2` / `+3` Food on `food_berries` & `+3` / `+5` Era on park harvests |
+| 7 | `relic_canal_compass` | `cycling_cap` | Cycling 50%-credit ceiling `7.0 → 8.5` / `9.5 m/s` |
+| 8 | `relic_golden_compass` | `walk_distance_pct` | `+10%` / `+20%` credited walk distance |
+| 9 | `relic_wind_vane` | `trail_coins_bonus` | `+10` / `+20` Coins on completed 3-Beacon Trails |
+| 10 | `relic_scholars_ancient_scroll` | `civic_study_science` | `+2` / `+3` Science on `civic_study` |
+| 11 | `relic_leather_grimoire` | `expedition_science` | `+6` / `+10` Science on 2 km Expeditions |
+| 12 | `relic_quill_and_inkwell` | `tech_science_discount_pct` | `-8%` / `-15%` Science cost starting Tech Research |
+| 13 | `relic_winged_boots` | `tech_walk_pct` | `+15%` / `+25%` walk credit toward active Tech Research |
+| 14 | `relic_scout_cloak` | `wandering_bonus_pct` | `+25%` / `+50%` resources & Coins from Wandering Spawns |
+| 15 | `relic_copper_kettle` | `backpack_cap_bonus` | `+75` / `+125` total Backpack Capacity |
+| 16 | `relic_pewter_tankard` | `granary_coins_bonus` | `+2` / `+4` Coins on Granary Food deposits |
+| 17 | `relic_delft_blue_vase` | `passive_collect_pct` | `+15%` / `+25%` output collecting own Mill / School / Pier |
+| 18 | `relic_ancient_hourglass` | `autopilot_yield_pct` | Pocket Autopilot yield `60% → 75%` / `85%` |
+| 19 | `relic_mossy_stone_sundial` | `node_cooldown_mins` | `-60m` / `-120m` fixed node harvest cooldown (`6h → 5h / 4h`) |
+| 20 | `relic_cyan_crystal_prism` | `autopilot_era_bonus` | `+2` / `+4` Era per Autopilot sweep with actions |
+| 21 | `relic_emerald_signet_ring` | `courier_fee_pct` | Shared-structure Courier Fee `25% → 35%` / `40%` |
+| 22 | `relic_bronze_skeleton_key` | `cache_bonus_pct` | `+25%` / `+50%` resources from `resource_cache` chests |
+| 23 | `relic_amber_pendant_necklace` | `npc_market_bonus_coins` | `+2` / `+4` Coins on NPC sells & `-2` / `-3` Coins off NPC buys |
+| 24 | `relic_viking_horn` | `calamity_coins_bonus` | `+10` / `+20` Coins fixing Calamities |
+| 25 | `relic_bronze_bell` | `calamity_era_bonus` | `+10` / `+20` Era fixing Calamities |
+| 26 | `relic_carved_oak_shield` | `wood_chop_bonus` | `+1` / `+2` Wood on `tree_oak` & `tree_pine` |
+| 27 | `relic_iron_gauntlet` | `stone_mine_bonus` | `+1` / `+2` Stone on `rock_boulder` & `rock_quarry` |
+| 28 | `relic_obsidian_arrowhead` | `contract_coins_bonus` | `+8` / `+15` Coins claiming Daily Contracts |
+| 29 | `relic_polder_windmill_crest` | `build_era_pct` | `+20%` / `+35%` Era on blueprint / upgrade contributions |
+| 30 | `relic_monk_rosary` | `steward_aura_pct` | `+10%` / `+15%` extra Steward harvest bonus |
+| 31 | `relic_golden_river_chalice` | `fishing_bonus` | `+2` / `+3` Food on `food_fish` (+improved Golden Koi odds) |
 
 ### Frontier-Triggered Dynamic Map Expansion
 * **Frontier Rim (`hexes.is_frontier`)**: Any loaded H3 Res 10 hex whose `GridDisk(cell, 3)` (~350–400 m rim) contains at least one missing neighbor outside the loaded grid is flagged `is_frontier = TRUE`.

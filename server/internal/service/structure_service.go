@@ -622,6 +622,9 @@ func (s *StructureService) Contribute(ctx context.Context, playerID, structureID
 	if completed {
 		beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
 		eraGain = ApplyBeaconEraBonus(25, beaconActive)
+		if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, time.Now().UTC()); bErr == nil && buffs.BuildEraPct > 0 {
+			eraGain = applyPctBonus(eraGain, buffs.BuildEraPct)
+		}
 		if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
 			if st.Kind == "outpost" {
 				eraGain, vanguardCoins = ApplyKinVanguardRewards(eraGain, 0, playerKin)
@@ -969,7 +972,14 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if err != nil {
 		return HarvestFarmResponse{}, err
 	}
+	if stewardCovered && buffs.StewardAuraPct > 0 {
+		harvested = applyPctBonus(harvested, buffs.StewardAuraPct)
+	}
 	relicBonus := false
+	if buffs.FarmSiloPct > 0 {
+		harvested = applyPctBonus(harvested, buffs.FarmSiloPct)
+		relicBonus = true
+	}
 	if buffs.HarvestBonus > 0 {
 		harvested += buffs.HarvestBonus
 		relicBonus = true
@@ -990,7 +1000,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return HarvestFarmResponse{}, err
 	}
-	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID))
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID)) + buffs.BackpackCapBonus
 	appliedFoodRes, _ := ClampGainToBackpack(playerRes, domain.Resources{Food: harvested}, backpackCap)
 	if appliedFoodRes.Food <= 0 {
 		return HarvestFarmResponse{}, newAppError(
@@ -1205,6 +1215,9 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 	}
 	granaryCoins, _, coinTaperExhausted := ComputeGranaryCoinTaper(deposited, alreadyMinted)
 	halflingBonusCoins := KinGranaryOrNPCBonusCoins(depositKin)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, time.Now().UTC()); bErr == nil && buffs.GranaryCoinsBonus > 0 {
+		halflingBonusCoins += buffs.GranaryCoinsBonus
+	}
 	newEraScore, ok := checkedAddNonNegative(eraScore, eraGain)
 	if !ok || !fitsDatabaseInt(newEraScore) {
 		return DepositFoodResponse{}, invalidTradeSize("deposit would overflow Era Score")

@@ -1181,6 +1181,9 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	}
 	sellerKin, _ := loadPlayerKin(ctx, tx, playerID)
 	halflingSellBonus := KinGranaryOrNPCBonusCoins(sellerKin)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, time.Now().UTC()); bErr == nil && buffs.NPCSellBonusCoins > 0 {
+		halflingSellBonus += buffs.NPCSellBonusCoins
+	}
 	newCoins, ok := checkedCoinBalance(coins, coinsEarned+halflingSellBonus)
 	if !ok {
 		return NPCTradeResponse{}, fmt.Errorf("NPC sell overflows coin balance")
@@ -1304,6 +1307,13 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	}
 	buyerKin, _ := loadPlayerKin(ctx, tx, playerID)
 	halflingBuyBonus := KinGranaryOrNPCBonusCoins(buyerKin)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, time.Now().UTC()); bErr == nil && buffs.NPCBuyDiscountCoins > 0 {
+		disc := buffs.NPCBuyDiscountCoins
+		if disc > costCoins-1 && costCoins > 1 {
+			disc = costCoins - 1
+		}
+		halflingBuyBonus += disc
+	}
 	newCoins, ok := checkedCoinBalance(coins, -costCoins+halflingBuyBonus)
 	if !ok {
 		return NPCTradeResponse{}, invalidTradeSize("trade would create an invalid coin balance")

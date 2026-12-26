@@ -240,14 +240,19 @@ data class SlottedRelicDto(
     @SerialName("buff_description") val buffDescription: String,
     @SerialName("buff_value") val buffValue: Double,
     @SerialName("slotted_at") val slottedAt: String,
+    @SerialName("expires_at") val expiresAt: String = "",
     @SerialName("can_swap_at") val canSwapAt: String,
 ) {
-    fun remainingSwapCooldownMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
-        val targetMs = runCatching { java.time.Instant.parse(canSwapAt).toEpochMilli() }.getOrNull() ?: return 0L
+    fun remainingExpiryMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val raw = expiresAt.ifBlank { canSwapAt }
+        val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
         val diffMs = targetMs - nowEpochMs
         if (diffMs <= 0L) return 0L
         return (diffMs + 59_999L) / 60_000L
     }
+
+    fun remainingSwapCooldownMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long =
+        remainingExpiryMinutes(nowEpochMs)
 }
 
 @Serializable

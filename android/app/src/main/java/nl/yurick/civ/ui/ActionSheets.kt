@@ -1110,7 +1110,7 @@ private fun StructureSheetContent(
                             val hrs = swapCooldownMins / 60L
                             val mins = swapCooldownMins % 60L
                             Text(
-                                text = if (hrs > 0) "Swap ready in ${hrs}h ${mins}m" else "Swap ready in ${mins}m",
+                                text = if (hrs > 0) "Active until 06:00 CET (${hrs}h ${mins}m left)" else "Active until 06:00 CET (${mins}m left)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.SemiBold,
@@ -1126,7 +1126,7 @@ private fun StructureSheetContent(
                             Text(
                                 when {
                                     !isInRange -> "Walk to Home (k <= 1) to manage slot"
-                                    swapLocked -> "Swap locked (24h cooldown)"
+                                    swapLocked -> "Active until 06:00 CET"
                                     availableRelics.isEmpty() -> "No unconsumed Relics available"
                                     pickingSlot == slotIdx -> "Hide Relic Picker"
                                     mounted != null -> "Swap Relic"

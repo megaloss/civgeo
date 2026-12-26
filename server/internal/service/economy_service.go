@@ -255,6 +255,9 @@ func (s *EconomyService) RunTicker(ctx context.Context, interval time.Duration) 
 	if _, err := ExpireMarketListings(ctx, s.pool, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Printf("market expiry initial tick error: %v\n", err)
 	}
+	if _, err := ExpireStaleRelicSlots(ctx, s.pool, "", time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Printf("relic expiry initial tick error: %v\n", err)
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -269,6 +272,9 @@ func (s *EconomyService) RunTicker(ctx context.Context, interval time.Duration) 
 			}
 			if _, err := ExpireMarketListings(ctx, s.pool, utcNow); err != nil && !errors.Is(err, context.Canceled) {
 				fmt.Printf("market expiry tick error: %v\n", err)
+			}
+			if _, err := ExpireStaleRelicSlots(ctx, s.pool, "", utcNow); err != nil && !errors.Is(err, context.Canceled) {
+				fmt.Printf("relic expiry tick error: %v\n", err)
 			}
 		}
 	}

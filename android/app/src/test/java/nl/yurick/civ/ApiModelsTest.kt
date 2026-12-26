@@ -342,16 +342,18 @@ class ApiModelsTest {
         assertEquals(25, upg.eraScoreGained)
 
         val slotted = json.decodeFromString<SlotRelicResponse>(
-            """{"slotted_relics":[{"slot_index":1,"claim_id":"c-1","relic_kind":"rare_relic","relic_title":"Toren","buff_type":"fog_radius","buff_name":"Cartographer's Lens","buff_description":"k=2 fog","buff_value":1.0,"slotted_at":"2026-12-19T09:00:00Z","can_swap_at":"2026-12-20T09:00:00Z"}],"available_relics":[],"player":{"id":"p-1","username":"yurick","faction_id":"f-1","faction_name":"Settlers","resources":{"food":20,"wood":5,"stone":5,"science":10},"era_score":50,"home_level":3}}""",
+            """{"slotted_relics":[{"slot_index":1,"claim_id":"c-1","relic_kind":"rare_relic","relic_title":"Toren","buff_type":"fog_radius","buff_name":"Bronze Spyglass","buff_description":"k=2 fog","buff_value":2.0,"slotted_at":"2026-12-26T04:30:00Z","expires_at":"2026-12-26T05:00:00Z","can_swap_at":"2026-12-26T05:00:00Z"}],"available_relics":[],"player":{"id":"p-1","username":"yurick","faction_id":"f-1","faction_name":"Settlers","resources":{"food":20,"wood":5,"stone":5,"science":10},"era_score":50,"home_level":3}}""",
         )
         assertEquals(1, slotted.slottedRelics.size)
         assertEquals(1, slotted.slottedRelics.first().slotIndex)
-        val nowMs = java.time.Instant.parse("2026-12-20T08:30:00Z").toEpochMilli()
+        val nowMs = java.time.Instant.parse("2026-12-26T04:30:00Z").toEpochMilli()
+        assertEquals(30L, slotted.slottedRelics.first().remainingExpiryMinutes(nowMs))
         assertEquals(30L, slotted.slottedRelics.first().remainingSwapCooldownMinutes(nowMs))
-        val afterMs = java.time.Instant.parse("2026-12-20T09:30:00Z").toEpochMilli()
+        val afterMs = java.time.Instant.parse("2026-12-26T05:05:00Z").toEpochMilli()
+        assertEquals(0L, slotted.slottedRelics.first().remainingExpiryMinutes(afterMs))
         assertEquals(0L, slotted.slottedRelics.first().remainingSwapCooldownMinutes(afterMs))
 
-        val beaconPlayer = slotted.player.copy(beaconBuffExpiresAt = "2026-12-20T08:50:00Z")
+        val beaconPlayer = slotted.player.copy(beaconBuffExpiresAt = "2026-12-26T04:50:00Z")
         assertEquals(20L, beaconPlayer.remainingBeaconMinutes(nowMs))
         assertEquals(0L, beaconPlayer.remainingBeaconMinutes(afterMs))
         assertEquals(0L, slotted.player.remainingBeaconMinutes(nowMs))

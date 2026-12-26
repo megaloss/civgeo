@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.23.0",
+    "build": 35,
+    "date": "2026-12-26",
+    "title": "Daily 06:00 CET Relic Loadouts & 31 Unique Perks",
+    "highlights": [
+      "Relic Display Slots now reset daily at 06:00 CET (fixed UTC+1 / 05:00 UTC year-round): slotted Relics automatically return to Available each morning so you pick a fresh daily loadout with zero Relic loss.",
+      "Every single one of the 31 collectible Relics now grants its own unique, non-duplicate perk (rare relics stronger than ancient ruins) covering fog, walking, farming, autopilot, backpack capacity, passive output, tech research, trails, contracts, market trades, fishing, and calamities.",
+      "Home Relic Display slots now show 'Active until 06:00 CET' countdowns instead of the old rolling 24h swap cooldown."
+    ]
+  },
+  {
     "version": "0.22.1",
     "build": 34,
     "date": "2026-12-26",

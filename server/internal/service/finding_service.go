@@ -156,7 +156,11 @@ func (s *FindingService) Claim(ctx context.Context, playerID, findingID string) 
 		return ClaimFindingResponse{}, fmt.Errorf("unknown claim_mode %q", claimMode)
 	}
 
-	beaconActive := beaconExpiresAt != nil && beaconExpiresAt.After(time.Now().UTC())
+	buffs, _, _ := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, time.Now().UTC())
+	if kind == "resource_cache" && buffs.CacheBonusPct > 0 {
+		reward = ApplyPercentBonus(reward, buffs.CacheBonusPct)
+	}
+	beaconActive := buffs.BeaconActive
 	eraBonus := ApplyBeaconEraBonus(10, beaconActive)
 	coinsGained := 0
 	if kind == "rare_relic" {

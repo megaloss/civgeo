@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"civ-server/internal/domain"
 	"civ-server/internal/geo"
@@ -205,6 +206,9 @@ func (s *StructureService) transferWarehouse(
 
 	lockerCap := WarehouseCapForLevel(st.Level)
 	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID))
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, time.Now().UTC()); bErr == nil {
+		backpackCap += buffs.BackpackCapBonus
+	}
 	var nextPlayerRes, nextLockerRes domain.Resources
 	if isDeposit {
 		if !playerRes.CanAfford(amount) {

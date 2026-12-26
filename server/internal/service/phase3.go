@@ -738,6 +738,9 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 			trailEra = applyPctBonus(trailEra, 30)
 		}
 	}
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil && buffs.TrailCoinsBonus > 0 {
+		trailCoins += buffs.TrailCoinsBonus
+	}
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
 		trailCoins = ApplyKinTrailOrWanderingCoins(trailCoins, playerKin)
 		if playerKin == "orc" {
@@ -947,6 +950,10 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
 		rEra, rCoins = ApplyKinVanguardRewards(rEra, rCoins, playerKin)
+	}
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil {
+		rCoins += buffs.CalamityCoinsBonus
+		rEra += buffs.CalamityEraBonus
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE polder_storms SET status = 'resolved', resolved_by = $1, resolved_at = $2 WHERE id = $3

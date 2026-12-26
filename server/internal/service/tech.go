@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -865,6 +866,12 @@ func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string
 
 	playerKin, _ := loadPlayerKin(ctx, tx, playerID)
 	scienceCost := ApplyKinTechScienceCost(spec.ScienceCost, playerKin)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil && buffs.TechScienceDiscountPct > 0 {
+		scienceCost = int(math.Ceil(float64(scienceCost) * (1.0 - float64(buffs.TechScienceDiscountPct)/100.0)))
+		if scienceCost < 1 && spec.ScienceCost > 0 {
+			scienceCost = 1
+		}
+	}
 	if res.Science < scienceCost || res.Food < spec.FoodCost || coins < spec.CoinCost {
 		return ResearchTechResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough Science, Coins, or Food to research this technology")
 	}

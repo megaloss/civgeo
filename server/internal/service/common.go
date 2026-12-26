@@ -77,6 +77,9 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	}
 	p.BackpackUsed = PhysicalResourceTotal(p.Resources)
 	p.BackpackCap = BackpackCapForHomeLevel(p.HomeLevel)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, q, playerID, p.BeaconBuffExpiresAt, time.Now().UTC()); bErr == nil {
+		p.BackpackCap += buffs.BackpackCapBonus
+	}
 	p.EraProgress = BuildEraProgress(p.EraScore)
 	p.AvatarTier = AvatarTierForEra(p.EraProgress.Era)
 	if spec, ok := GetKinSpec(p.Kin); ok {

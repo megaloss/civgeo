@@ -230,6 +230,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	}
 
 	now := time.Now().UTC()
+	_, _ = ExpireStaleRelicSlots(ctx, s.pool, playerID, now)
 	buffs, slottedRelics, err := loadPlayerActiveBuffs(ctx, s.pool, playerID, player.BeaconBuffExpiresAt, now)
 	if err != nil {
 		return BootstrapResponse{}, err
@@ -247,6 +248,10 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		return BootstrapResponse{}, err
 	}
 	shroudHours := 72 + buffs.ShroudMemoryHours + techBonuses.ShroudExtraHours
+	harvestCooldownMins := 360 - buffs.NodeCooldownMins
+	if harvestCooldownMins < 60 {
+		harvestCooldownMins = 60
+	}
 
 	hexRows, err := s.pool.Query(ctx, `
 		SELECT h.h3_index, h.parent_h3, h.region_id, h.terrain_type, h.base_yields, h.resource_node,
@@ -256,8 +261,8 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		           ELSE 'shrouded'
 		       END AS visibility,
 		       CASE
-		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + interval '6 hours' > now()
-		           THEN hh.last_harvested_at + interval '6 hours'
+		           WHEN hh.last_harvested_at IS NOT NULL AND hh.last_harvested_at + make_interval(mins => $4) > now()
+		           THEN hh.last_harvested_at + make_interval(mins => $4)
 		           ELSE NULL
 		       END AS next_harvest_at,
 		       h.is_frontier,
@@ -267,7 +272,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		LEFT JOIN hex_harvests hh ON hh.h3_index = h.h3_index AND hh.player_id = $1
 		WHERE h.h3_index = ANY($2)
 		   OR d.player_id IS NOT NULL
-	`, playerID, factionVisionCells, shroudHours)
+	`, playerID, factionVisionCells, shroudHours, harvestCooldownMins)
 	if err != nil {
 		return BootstrapResponse{}, fmt.Errorf("query discovered hexes: %w", err)
 	}
@@ -1045,6 +1050,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		if distanceGained > 0 && techBonuses.DistanceCreditPct > 0 {
 			distanceGained *= 1.0 + float64(techBonuses.DistanceCreditPct)/100.0
 		}
+		if distanceGained > 0 && buffs.WalkDistancePct > 0 {
+			distanceGained *= 1.0 + float64(buffs.WalkDistancePct)/100.0
+		}
 		if distanceGained > 0 && ownHomeLevel >= 2 && ownHomeH3 != "" {
 			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= HomeStrideRangeHex {
 				distanceGained *= 1.25
@@ -1198,7 +1206,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 
 			if len(firstList) > 0 {
 				eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
-				scienceBonus := ApplyKinFirstHexScience(len(firstList)*2, playerKin)
+				scienceBonus := ApplyKinFirstHexScience(len(firstList)*(2+buffs.FirstDiscoveryScience), playerKin)
 				if _, err := tx.Exec(ctx, `
 				UPDATE players
 				SET era_score = era_score + $1,
@@ -1230,7 +1238,11 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	techCompletedTitle := ""
 	if movement.accepted {
 		if distanceGained > 0 {
-			if doneTitle, doneEv, rErr := advanceActiveTechResearchTx(ctx, tx, playerID, username, distanceGained, now); rErr != nil {
+			researchDist := distanceGained
+			if buffs.TechWalkPct > 0 {
+				researchDist *= 1.0 + float64(buffs.TechWalkPct)/100.0
+			}
+			if doneTitle, doneEv, rErr := advanceActiveTechResearchTx(ctx, tx, playerID, username, researchDist, now); rErr != nil {
 				return LocationResponse{}, rErr
 			} else if doneTitle != "" {
 				techCompletedTitle = doneTitle
@@ -1538,6 +1550,16 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		return HarvestHexResponse{}, err
 	}
 
+	nowHarvest := time.Now().UTC()
+	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, nowHarvest)
+	if err != nil {
+		return HarvestHexResponse{}, err
+	}
+	effectiveCooldown := harvestCooldown - time.Duration(buffs.NodeCooldownMins)*time.Minute
+	if effectiveCooldown < time.Hour {
+		effectiveCooldown = time.Hour
+	}
+
 	var lastHarvested time.Time
 	err = tx.QueryRow(ctx, `
 		SELECT last_harvested_at
@@ -1545,9 +1567,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		WHERE player_id = $1 AND h3_index = $2
 	`, playerID, h3Index).Scan(&lastHarvested)
 	if err == nil {
-		nextAllowed := lastHarvested.Add(harvestCooldown)
-		if time.Now().UTC().Before(nextAllowed) {
-			minsLeft := int(math.Ceil(time.Until(nextAllowed).Minutes()))
+		nextAllowed := lastHarvested.Add(effectiveCooldown)
+		if nowHarvest.Before(nextAllowed) {
+			minsLeft := int(math.Ceil(nextAllowed.Sub(nowHarvest).Minutes()))
 			return HarvestHexResponse{}, newAppError(
 				http.StatusTooManyRequests,
 				"harvest_cooldown",
@@ -1562,7 +1584,11 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	outcomeTitle := nodeDisplayName(*resourceNode)
 	outcomeMessage := fmt.Sprintf("Harvested %s! (+%d Era Score)", outcomeTitle, eraBonus)
 	if *resourceNode == "food_fish" {
-		yields, eraBonus, outcomeTitle, outcomeMessage = RollFishingCatchForKin(rand.Float64(), playerKin)
+		fishRoll := rand.Float64()
+		if buffs.FishingLuckyOdds {
+			fishRoll = math.Min(0.9999, fishRoll+0.08)
+		}
+		yields, eraBonus, outcomeTitle, outcomeMessage = RollFishingCatchForKin(fishRoll, playerKin)
 	}
 
 	if kinYields, kinApplied := ApplyKinHarvestBonus(*resourceNode, yields, playerKin); kinApplied {
@@ -1578,14 +1604,15 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if stewardCovered {
 		yields, stewardBonus = ApplyStewardHarvestBonus(yields)
 		if stewardBonus {
-			outcomeMessage += " (+20% Steward Bonus!)"
+			if buffs.StewardAuraPct > 0 {
+				yields = ApplyPercentBonus(yields, buffs.StewardAuraPct)
+				outcomeMessage += fmt.Sprintf(" (+%d%% Steward Bonus!)", 20+buffs.StewardAuraPct)
+			} else {
+				outcomeMessage += " (+20% Steward Bonus!)"
+			}
 		}
 	}
 
-	buffs, _, err := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, time.Now().UTC())
-	if err != nil {
-		return HarvestHexResponse{}, err
-	}
 	eraBonus = ApplyBeaconEraBonus(eraBonus, buffs.BeaconActive)
 	relicBonus := false
 	if buffs.HarvestBonus > 0 {
@@ -1597,6 +1624,30 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 			yields.Food += buffs.HarvestBonus
 			relicBonus = true
 		}
+	}
+	if (*resourceNode == "food_wheat" || *resourceNode == "food_cow") && buffs.WheatPastureBonus > 0 {
+		yields.Food += buffs.WheatPastureBonus
+		relicBonus = true
+	}
+	if *resourceNode == "food_berries" && buffs.BerriesFoodBonus > 0 {
+		yields.Food += buffs.BerriesFoodBonus
+		relicBonus = true
+	}
+	if terrainType == "park" && buffs.BerriesParkEraBonus > 0 {
+		eraBonus += buffs.BerriesParkEraBonus
+		relicBonus = true
+	}
+	if (*resourceNode == "tree_oak" || *resourceNode == "tree_pine") && buffs.WoodChopBonus > 0 {
+		yields.Wood += buffs.WoodChopBonus
+		relicBonus = true
+	}
+	if (*resourceNode == "rock_boulder" || *resourceNode == "rock_quarry") && buffs.StoneMineBonus > 0 {
+		yields.Stone += buffs.StoneMineBonus
+		relicBonus = true
+	}
+	if *resourceNode == "food_fish" && buffs.FishingFoodBonus > 0 {
+		yields.Food += buffs.FishingFoodBonus
+		relicBonus = true
 	}
 	if *resourceNode == "civic_study" && buffs.CivicStudyScienceBonus > 0 {
 		yields.Science += buffs.CivicStudyScienceBonus
@@ -1638,7 +1689,7 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		eraBonus, _ = ApplyKinVanguardRewards(eraBonus, 0, playerKin)
 	}
 
-	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID))
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeStructureID)) + buffs.BackpackCapBonus
 	appliedYields, _ := ClampGainToBackpack(playerRes, yields, backpackCap)
 	if PhysicalResourceTotal(yields) > 0 && yields.Science == 0 && PhysicalResourceTotal(appliedYields) == 0 {
 		return HarvestHexResponse{}, newAppError(
@@ -1697,7 +1748,7 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 		RelicBonusApplied:   relicBonus,
 		OutcomeTitle:        outcomeTitle,
 		OutcomeMessage:      outcomeMessage,
-		NextHarvestAt:       harvestedAt.Add(harvestCooldown),
+		NextHarvestAt:       harvestedAt.Add(effectiveCooldown),
 		Player:              profile,
 	}, nil
 }

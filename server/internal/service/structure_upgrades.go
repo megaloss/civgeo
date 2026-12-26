@@ -137,15 +137,29 @@ type CollectStructureResponse struct {
 // SplitPassiveAmount splits a single accrued integer amount into a 25% collector's
 // courier fee and 75% owner pool.
 func SplitPassiveAmount(total int) (courierFee, ownerPool int) {
+	return SplitPassiveAmountWithFee(total, 0.25)
+}
+
+// SplitPassiveAmountWithFee splits total using feeRatio (e.g. 0.25 base, up to 0.40 with Relic).
+func SplitPassiveAmountWithFee(total int, feeRatio float64) (courierFee, ownerPool int) {
 	if total <= 0 {
 		return 0, 0
 	}
 	if total == 1 {
 		return 0, 1
 	}
-	courierFee = int(math.Floor(float64(total) * 0.25))
+	if feeRatio < 0.05 {
+		feeRatio = 0.05
+	}
+	if feeRatio > 0.75 {
+		feeRatio = 0.75
+	}
+	courierFee = int(math.Floor(float64(total) * feeRatio))
 	if courierFee < 1 {
 		courierFee = 1
+	}
+	if courierFee >= total {
+		courierFee = total - 1
 	}
 	return courierFee, total - courierFee
 }
@@ -503,6 +517,9 @@ func (s *StructureService) ContributeUpgrade(ctx context.Context, playerID, stru
 		_, _ = tx.Exec(ctx, `DELETE FROM structure_upgrade_contributions WHERE structure_id = $1`, st.ID)
 		_, _ = recomputeSoleFunded(ctx, tx, st.ID, st.Kind)
 		eraGained = UpgradeEraReward
+		if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, time.Now().UTC()); bErr == nil && buffs.BuildEraPct > 0 {
+			eraGained = applyPctBonus(eraGained, buffs.BuildEraPct)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE players SET era_score = era_score + $1 WHERE id = $2`, eraGained, playerID); err != nil {
 			return ContributeUpgradeResponse{}, err
 		}
@@ -867,8 +884,14 @@ func (s *StructureService) collectStructureOutputWithScale(
 
 	stewardCovered, _ := isPlayerStewardCoveringHex(ctx, tx, playerID, factionID, homeID, st.H3Index)
 	tb, _ := loadPlayerTechBonuses(ctx, tx, playerID, now)
+	buffs, _, _ := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now)
 	if stewardCovered {
-		outRes = ApplyPercentBonus(outRes, tb.StewardHarvestPct)
+		pct := tb.StewardHarvestPct + buffs.StewardAuraPct
+		outRes = ApplyPercentBonus(outRes, pct)
+	}
+	if isOwner && buffs.PassiveCollectPct > 0 {
+		outRes = ApplyPercentBonus(outRes, buffs.PassiveCollectPct)
+		outCoins = applyPctBonus(outCoins, buffs.PassiveCollectPct)
 	}
 	if tb.GoldenAgeActive {
 		outRes = ApplyPercentBonus(outRes, 30)
@@ -885,11 +908,12 @@ func (s *StructureService) collectStructureOutputWithScale(
 
 	if !isSoleOwner {
 		courierFeeApplied = true
-		cFood, oFood := SplitPassiveAmount(outRes.Food)
-		cWood, oWood := SplitPassiveAmount(outRes.Wood)
-		cStone, oStone := SplitPassiveAmount(outRes.Stone)
-		cSci, oSci := SplitPassiveAmount(outRes.Science)
-		cCoins, oCoins := SplitPassiveAmount(outCoins)
+		feeRatio := 0.25 + float64(buffs.CourierFeePct)/100.0
+		cFood, oFood := SplitPassiveAmountWithFee(outRes.Food, feeRatio)
+		cWood, oWood := SplitPassiveAmountWithFee(outRes.Wood, feeRatio)
+		cStone, oStone := SplitPassiveAmountWithFee(outRes.Stone, feeRatio)
+		cSci, oSci := SplitPassiveAmountWithFee(outRes.Science, feeRatio)
+		cCoins, oCoins := SplitPassiveAmountWithFee(outCoins, feeRatio)
 		collectorRes = domain.Resources{Food: cFood, Wood: cWood, Stone: cStone, Science: cSci}
 		collectorCoins = cCoins
 
@@ -936,7 +960,7 @@ func (s *StructureService) collectStructureOutputWithScale(
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
-	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID))
+	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID)) + buffs.BackpackCapBonus
 	appliedCollectorRes, _ := ClampGainToBackpack(playerRes, collectorRes, backpackCap)
 	if PhysicalResourceTotal(collectorRes) > 0 && collectorRes.Science == 0 && collectorCoins <= 0 &&
 		PhysicalResourceTotal(appliedCollectorRes) == 0 && len(ownerResPayouts) == 0 && len(ownerCoinPayouts) == 0 {

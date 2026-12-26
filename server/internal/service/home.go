@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"math"
 	"net/http"
 	"strings"
@@ -19,12 +18,76 @@ import (
 
 const (
 	MaxHomeLevel        = 4
-	RelicSwapCooldown   = 24 * time.Hour
+	RelicSwapCooldown   = 24 * time.Hour // retained only for legacy references; slots now expire daily at 06:00 CET
 	BeaconBuffDuration  = 30 * time.Minute
 	BeaconRangeHexes    = 5
 	HomeStrideRangeHex  = 5
 	HomeUpgradeEraBonus = 25
 )
+
+// relicResetZone is fixed CET (UTC+1, no DST shift) so daily Relic resets happen at 06:00 CET (05:00 UTC) year-round.
+var relicResetZone = time.FixedZone("CET", 3600)
+
+// NextRelicDailyReset returns the next strictly-future 06:00:00 CET instant in UTC.
+func NextRelicDailyReset(now time.Time) time.Time {
+	local := now.In(relicResetZone)
+	target := time.Date(local.Year(), local.Month(), local.Day(), 6, 0, 0, 0, relicResetZone)
+	if !target.After(local) {
+		target = target.AddDate(0, 0, 1)
+	}
+	return target.UTC()
+}
+
+// ExpireStaleRelicSlots releases any slotted relics whose expires_at <= now back to Available
+// (finding_claims.consumed_for = NULL) and removes their slot rows. Pass playerID == "" to sweep all players.
+func ExpireStaleRelicSlots(ctx context.Context, q querier, playerID string, now time.Time) (int64, error) {
+	if playerID != "" {
+		if _, err := q.Exec(ctx, `
+			UPDATE finding_claims
+			SET consumed_for = NULL, consumed_at = NULL
+			WHERE id IN (
+				SELECT finding_claim_id
+				FROM player_relic_slots
+				WHERE player_id = $2
+				  AND expires_at IS NOT NULL
+				  AND expires_at <= $1
+			)
+		`, now, playerID); err != nil {
+			return 0, fmt.Errorf("release expired player relics: %w", err)
+		}
+		tag, err := q.Exec(ctx, `
+			DELETE FROM player_relic_slots
+			WHERE player_id = $2
+			  AND expires_at IS NOT NULL
+			  AND expires_at <= $1
+		`, now, playerID)
+		if err != nil {
+			return 0, fmt.Errorf("delete expired player relic slots: %w", err)
+		}
+		return tag.RowsAffected(), nil
+	}
+	if _, err := q.Exec(ctx, `
+		UPDATE finding_claims
+		SET consumed_for = NULL, consumed_at = NULL
+		WHERE id IN (
+			SELECT finding_claim_id
+			FROM player_relic_slots
+			WHERE expires_at IS NOT NULL
+			  AND expires_at <= $1
+		)
+	`, now); err != nil {
+		return 0, fmt.Errorf("release expired relics: %w", err)
+	}
+	tag, err := q.Exec(ctx, `
+		DELETE FROM player_relic_slots
+		WHERE expires_at IS NOT NULL
+		  AND expires_at <= $1
+	`, now)
+	if err != nil {
+		return 0, fmt.Errorf("delete expired relic slots: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
 
 // HomeTierSpec defines upgrade cost, build radius, and Relic Display slots for each Home Hut tier.
 type HomeTierSpec struct {
@@ -87,156 +150,511 @@ type RelicBuffSpec struct {
 	Value       float64
 }
 
-// DeriveRelicBuff deterministically assigns one of the 4 relic buffs from kind and title/findingID.
-func DeriveRelicBuff(findingID, kind, title string) RelicBuffSpec {
+// DeriveRelicBuffBySprite returns the unique, non-duplicate perk for each of the 31 collectible Relic sprites.
+func DeriveRelicBuffBySprite(spriteKey, kind string) RelicBuffSpec {
 	isRare := kind == "rare_relic"
-	lower := strings.ToLower(title)
-
-	bucket := -1
-	switch {
-	case containsAny(lower, "park", "arboretum", "heempark", "molen", "polder", "dolfijn", "neushoorn", "tuin", "bos", "farm"):
-		bucket = 1
-	case containsAny(lower, "sloot", "brug", "bridge", "canal", "gracht", "paal", "sluis", "kade", "water"):
-		bucket = 2
-	case containsAny(lower, "kerk", "christ", "church", "school", "library", "bibliotheek", "raadhuis", "stadhuis", "museum", "zwang", "jut"):
-		bucket = 3
-	case containsAny(lower, "monument", "toren", "tower", "marken", "tegel"):
-		bucket = 0
-	default:
-		h := fnv.New32a()
-		_, _ = h.Write([]byte(findingID))
-		bucket = int(h.Sum32() % 4)
-	}
-
-	return specForRelicBucket(bucket, isRare)
-}
-
-func specForRelicBucket(bucket int, isRare bool) RelicBuffSpec {
-	switch bucket {
-	case 0:
+	name := RelicDisplayName(spriteKey)
+	switch strings.TrimSpace(spriteKey) {
+	case "relic_bronze_spyglass":
 		if isRare {
 			return RelicBuffSpec{
 				Type:        "fog_radius",
-				Name:        "Cartographer's Lens",
+				Name:        name,
 				Description: "Expands personal fog-clearing disk from k=1 (7 hexes) to k=2 (19 hexes)",
-				Value:       1,
+				Value:       2,
 			}
+		}
+		return RelicBuffSpec{
+			Type:        "fog_radius",
+			Name:        name,
+			Description: "+36h Shroud memory and sharper horizon survey on k=1 fog clears",
+			Value:       1,
+		}
+	case "relic_cartographers_astrolabe":
+		v := 2.0
+		if isRare {
+			v = 4.0
+		}
+		return RelicBuffSpec{
+			Type:        "first_discovery_science",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Science per first-discovered hex", int(v)),
+			Value:       v,
+		}
+	case "relic_silver_wayfarer_lantern":
+		v := 48.0
+		if isRare {
+			v = 96.0
 		}
 		return RelicBuffSpec{
 			Type:        "shroud_memory",
-			Name:        "Cartographer's Lens",
-			Description: "Extends personal Shroud memory from 72h to 120h",
-			Value:       48,
+			Name:        name,
+			Description: fmt.Sprintf("+%dh personal Shroud memory", int(v)),
+			Value:       v,
 		}
-	case 1:
+	case "relic_polder_plowshare":
+		v := 1.0
 		if isRare {
-			return RelicBuffSpec{
-				Type:        "harvest_bonus",
-				Name:        "Polder Plowshare",
-				Description: "+2 bonus Food or Wood on fixed resource node and Farm harvests",
-				Value:       2,
-			}
+			v = 2.0
 		}
 		return RelicBuffSpec{
-			Type:        "harvest_bonus",
-			Name:        "Polder Plowshare",
-			Description: "+1 bonus Food or Wood on fixed resource node and Farm harvests",
-			Value:       1,
+			Type:        "wheat_pasture_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Food on wheat & pasture harvests", int(v)),
+			Value:       v,
 		}
-	case 2:
+	case "relic_golden_sickle":
+		v := 15.0
 		if isRare {
-			return RelicBuffSpec{
-				Type:        "cycling_cap",
-				Name:        "Canal Compass",
-				Description: "Raises cycling 50%-credit speed ceiling from 7.0 m/s to 9.25 m/s",
-				Value:       2.25,
-			}
+			v = 25.0
+		}
+		return RelicBuffSpec{
+			Type:        "farm_silo_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% Food on Polder Farm harvests", int(v)),
+			Value:       v,
+		}
+	case "relic_golden_tulip":
+		v := 2.0
+		era := 3
+		if isRare {
+			v = 3.0
+			era = 5
+		}
+		return RelicBuffSpec{
+			Type:        "berries_park_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Food on berry nodes & +%d Era on park harvests", int(v), era),
+			Value:       v,
+		}
+	case "relic_canal_compass":
+		v := 1.5
+		if isRare {
+			v = 2.5
 		}
 		return RelicBuffSpec{
 			Type:        "cycling_cap",
-			Name:        "Canal Compass",
-			Description: "Raises cycling 50%-credit speed ceiling from 7.0 m/s to 8.5 m/s",
-			Value:       1.5,
+			Name:        name,
+			Description: fmt.Sprintf("Raises cycling 50%%-credit ceiling from 7.0 to %.1f m/s", 7.0+v),
+			Value:       v,
 		}
-	default:
+	case "relic_golden_compass":
+		v := 10.0
 		if isRare {
-			return RelicBuffSpec{
-				Type:        "science_bonus",
-				Name:        "Scholar's Astrolabe",
-				Description: "+2 bonus Science on Civic Study harvests and +8 bonus Science on 2 km Expeditions",
-				Value:       2,
-			}
+			v = 20.0
 		}
 		return RelicBuffSpec{
-			Type:        "science_bonus",
-			Name:        "Scholar's Astrolabe",
-			Description: "+1 bonus Science on Civic Study harvests and +5 bonus Science on 2 km Expeditions",
-			Value:       1,
+			Type:        "walk_distance_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% credited outdoor walk distance", int(v)),
+			Value:       v,
 		}
-	}
-}
-
-func describeBuff(buffType string, buffValue float64, relicKind string) (string, string) {
-	isRare := relicKind == "rare_relic"
-	switch buffType {
-	case "fog_radius":
-		return specForRelicBucket(0, true).Name, specForRelicBucket(0, true).Description
-	case "shroud_memory":
-		return "Cartographer's Lens", fmt.Sprintf("Extends personal Shroud memory by +%.0fh", buffValue)
-	case "harvest_bonus":
-		return "Polder Plowshare", fmt.Sprintf("+%d bonus Food or Wood on fixed resource node and Farm harvests", int(math.Round(buffValue)))
-	case "cycling_cap":
-		return "Canal Compass", fmt.Sprintf("Raises cycling 50%%-credit speed ceiling to %.2f m/s", 7.0+buffValue)
-	case "science_bonus":
-		expBonus := 5
-		if isRare || buffValue >= 2 {
-			expBonus = 8
+	case "relic_wind_vane":
+		v := 10.0
+		if isRare {
+			v = 20.0
 		}
-		return "Scholar's Astrolabe", fmt.Sprintf("+%d bonus Science on Civic Study harvests and +%d bonus Science on 2 km Expeditions", int(math.Round(buffValue)), expBonus)
+		return RelicBuffSpec{
+			Type:        "trail_coins_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Coins on completed 3-Beacon Trails", int(v)),
+			Value:       v,
+		}
+	case "relic_scholars_ancient_scroll":
+		v := 2.0
+		if isRare {
+			v = 3.0
+		}
+		return RelicBuffSpec{
+			Type:        "civic_study_science",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Science on Civic Study harvests", int(v)),
+			Value:       v,
+		}
+	case "relic_leather_grimoire":
+		v := 6.0
+		if isRare {
+			v = 10.0
+		}
+		return RelicBuffSpec{
+			Type:        "expedition_science",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Science on 2 km Expedition milestones", int(v)),
+			Value:       v,
+		}
+	case "relic_quill_and_inkwell":
+		v := 8.0
+		if isRare {
+			v = 15.0
+		}
+		return RelicBuffSpec{
+			Type:        "tech_science_discount_pct",
+			Name:        name,
+			Description: fmt.Sprintf("-%d%% Science cost when starting Tech Research", int(v)),
+			Value:       v,
+		}
+	case "relic_winged_boots":
+		v := 15.0
+		if isRare {
+			v = 25.0
+		}
+		return RelicBuffSpec{
+			Type:        "tech_walk_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% walk credit toward active Tech Research", int(v)),
+			Value:       v,
+		}
+	case "relic_scout_cloak":
+		v := 25.0
+		if isRare {
+			v = 50.0
+		}
+		return RelicBuffSpec{
+			Type:        "wandering_bonus_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% resources & Coins from Wandering Spawns", int(v)),
+			Value:       v,
+		}
+	case "relic_copper_kettle":
+		v := 75.0
+		if isRare {
+			v = 125.0
+		}
+		return RelicBuffSpec{
+			Type:        "backpack_cap_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d total Backpack Capacity", int(v)),
+			Value:       v,
+		}
+	case "relic_pewter_tankard":
+		v := 2.0
+		if isRare {
+			v = 4.0
+		}
+		return RelicBuffSpec{
+			Type:        "granary_coins_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Coins on Granary Food deposits", int(v)),
+			Value:       v,
+		}
+	case "relic_delft_blue_vase":
+		v := 15.0
+		if isRare {
+			v = 25.0
+		}
+		return RelicBuffSpec{
+			Type:        "passive_collect_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% output when collecting your own Mill, School, or Pier", int(v)),
+			Value:       v,
+		}
+	case "relic_ancient_hourglass":
+		v := 15.0
+		if isRare {
+			v = 25.0
+		}
+		return RelicBuffSpec{
+			Type:        "autopilot_yield_pct",
+			Name:        name,
+			Description: fmt.Sprintf("Pocket Autopilot yield raised from 60%% to %d%%", 60+int(v)),
+			Value:       v,
+		}
+	case "relic_mossy_stone_sundial":
+		v := 60.0
+		if isRare {
+			v = 120.0
+		}
+		return RelicBuffSpec{
+			Type:        "node_cooldown_mins",
+			Name:        name,
+			Description: fmt.Sprintf("-%dm fixed resource node harvest cooldown (6h → %dh)", int(v), 6-int(v)/60),
+			Value:       v,
+		}
+	case "relic_cyan_crystal_prism":
+		v := 2.0
+		if isRare {
+			v = 4.0
+		}
+		return RelicBuffSpec{
+			Type:        "autopilot_era_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Era per Autopilot sweep with actions", int(v)),
+			Value:       v,
+		}
+	case "relic_emerald_signet_ring":
+		v := 10.0
+		if isRare {
+			v = 15.0
+		}
+		return RelicBuffSpec{
+			Type:        "courier_fee_pct",
+			Name:        name,
+			Description: fmt.Sprintf("Shared-structure Courier Fee raised from 25%% to %d%%", 25+int(v)),
+			Value:       v,
+		}
+	case "relic_bronze_skeleton_key":
+		v := 25.0
+		if isRare {
+			v = 50.0
+		}
+		return RelicBuffSpec{
+			Type:        "cache_bonus_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% resources from resource cache chests", int(v)),
+			Value:       v,
+		}
+	case "relic_amber_pendant_necklace":
+		v := 2.0
+		buyOff := 2
+		if isRare {
+			v = 4.0
+			buyOff = 3
+		}
+		return RelicBuffSpec{
+			Type:        "npc_market_bonus_coins",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Coins on NPC sells & -%d Coins off NPC buys", int(v), buyOff),
+			Value:       v,
+		}
+	case "relic_viking_horn":
+		v := 10.0
+		if isRare {
+			v = 20.0
+		}
+		return RelicBuffSpec{
+			Type:        "calamity_coins_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Coins when fixing Structure Calamities", int(v)),
+			Value:       v,
+		}
+	case "relic_bronze_bell":
+		v := 10.0
+		if isRare {
+			v = 20.0
+		}
+		return RelicBuffSpec{
+			Type:        "calamity_era_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Era when fixing Structure Calamities", int(v)),
+			Value:       v,
+		}
+	case "relic_carved_oak_shield":
+		v := 1.0
+		if isRare {
+			v = 2.0
+		}
+		return RelicBuffSpec{
+			Type:        "wood_chop_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Wood on oak & pine harvests", int(v)),
+			Value:       v,
+		}
+	case "relic_iron_gauntlet":
+		v := 1.0
+		if isRare {
+			v = 2.0
+		}
+		return RelicBuffSpec{
+			Type:        "stone_mine_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Stone on boulder & quarry harvests", int(v)),
+			Value:       v,
+		}
+	case "relic_obsidian_arrowhead":
+		v := 8.0
+		if isRare {
+			v = 15.0
+		}
+		return RelicBuffSpec{
+			Type:        "contract_coins_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Coins when claiming Daily Contracts", int(v)),
+			Value:       v,
+		}
+	case "relic_polder_windmill_crest":
+		v := 20.0
+		if isRare {
+			v = 35.0
+		}
+		return RelicBuffSpec{
+			Type:        "build_era_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% Era on blueprint & upgrade contributions", int(v)),
+			Value:       v,
+		}
+	case "relic_monk_rosary":
+		v := 10.0
+		if isRare {
+			v = 15.0
+		}
+		return RelicBuffSpec{
+			Type:        "steward_aura_pct",
+			Name:        name,
+			Description: fmt.Sprintf("+%d%% extra Steward harvest bonus", int(v)),
+			Value:       v,
+		}
+	case "relic_golden_river_chalice":
+		v := 2.0
+		if isRare {
+			v = 3.0
+		}
+		return RelicBuffSpec{
+			Type:        "fishing_bonus",
+			Name:        name,
+			Description: fmt.Sprintf("+%d Food on fishing spots & better Golden Koi odds", int(v)),
+			Value:       v,
+		}
 	default:
-		return "Relic Buff", ""
+		key := DeterministicRelicSpriteKey(nil, spriteKey)
+		return DeriveRelicBuffBySprite(key, kind)
 	}
 }
 
-func containsAny(haystack string, needles ...string) bool {
-	for _, n := range needles {
-		if strings.Contains(haystack, n) {
-			return true
-		}
-	}
-	return false
+// DeriveRelicBuff resolves the deterministic sprite key from findingID and delegates to DeriveRelicBuffBySprite.
+func DeriveRelicBuff(findingID, kind, _ string) RelicBuffSpec {
+	return DeriveRelicBuffBySprite(DeterministicRelicSpriteKey(nil, findingID), kind)
+}
+
+func describeBuffForSprite(spriteKey, relicKind string) (string, string) {
+	spec := DeriveRelicBuffBySprite(spriteKey, relicKind)
+	return spec.Name, spec.Description
 }
 
 // PlayerActiveBuffs aggregates active Relic Display Slot modifiers and Wayfarer's Beacon state.
 type PlayerActiveBuffs struct {
 	FogRadiusBonus         int
 	ShroudMemoryHours      int
-	HarvestBonus           int
+	FirstDiscoveryScience  int
+	WheatPastureBonus      int
+	FarmSiloPct            int
+	BerriesFoodBonus       int
+	BerriesParkEraBonus    int
 	CyclingCapBonus        float64
+	WalkDistancePct        int
+	TrailCoinsBonus        int
 	CivicStudyScienceBonus int
 	ExpeditionScienceBonus int
-	BeaconActive           bool
+	TechScienceDiscountPct int
+	TechWalkPct            int
+	WanderingBonusPct      int
+	BackpackCapBonus       int
+	GranaryCoinsBonus      int
+	PassiveCollectPct      int
+	AutopilotYieldPct      int
+	NodeCooldownMins       int
+	AutopilotEraBonus      int
+	CourierFeePct          int
+	CacheBonusPct          int
+	NPCSellBonusCoins      int
+	NPCBuyDiscountCoins    int
+	CalamityCoinsBonus     int
+	CalamityEraBonus       int
+	WoodChopBonus          int
+	StoneMineBonus         int
+	ContractCoinsBonus     int
+	BuildEraPct            int
+	StewardAuraPct         int
+	FishingFoodBonus       int
+	FishingLuckyOdds       bool
+	// Legacy HarvestBonus retained at 0 (replaced by targeted node bonuses above).
+	HarvestBonus int
+	BeaconActive bool
 }
 
-// ComputeActiveBuffs aggregates passive bonuses from slotted relics and active Wayfarer's Beacon state.
+// ComputeActiveBuffs aggregates passive bonuses from non-expired slotted relics and active Wayfarer's Beacon state.
 func ComputeActiveBuffs(slots []domain.SlottedRelicDTO, beaconExpiresAt *time.Time, now time.Time) PlayerActiveBuffs {
 	var out PlayerActiveBuffs
 	for _, sl := range slots {
+		if !sl.ExpiresAt.IsZero() && !sl.ExpiresAt.After(now) {
+			continue
+		}
+		iv := int(math.Round(sl.BuffValue))
 		switch sl.BuffType {
 		case "fog_radius":
-			if int(math.Round(sl.BuffValue)) > out.FogRadiusBonus {
-				out.FogRadiusBonus = int(math.Round(sl.BuffValue))
+			if sl.RelicKind == "rare_relic" || iv >= 2 {
+				if out.FogRadiusBonus < 1 {
+					out.FogRadiusBonus = 1
+				}
+			} else {
+				out.ShroudMemoryHours += 36
 			}
+		case "first_discovery_science":
+			out.FirstDiscoveryScience += iv
 		case "shroud_memory":
-			out.ShroudMemoryHours += int(math.Round(sl.BuffValue))
-		case "harvest_bonus":
-			out.HarvestBonus += int(math.Round(sl.BuffValue))
+			out.ShroudMemoryHours += iv
+		case "wheat_pasture_bonus":
+			out.WheatPastureBonus += iv
+		case "farm_silo_pct":
+			out.FarmSiloPct += iv
+		case "berries_park_bonus":
+			out.BerriesFoodBonus += iv
+			if sl.RelicKind == "rare_relic" || iv >= 3 {
+				out.BerriesParkEraBonus += 5
+			} else {
+				out.BerriesParkEraBonus += 3
+			}
 		case "cycling_cap":
 			out.CyclingCapBonus += sl.BuffValue
+		case "walk_distance_pct":
+			out.WalkDistancePct += iv
+		case "trail_coins_bonus":
+			out.TrailCoinsBonus += iv
+		case "civic_study_science":
+			out.CivicStudyScienceBonus += iv
+		case "expedition_science":
+			out.ExpeditionScienceBonus += iv
+		case "tech_science_discount_pct":
+			out.TechScienceDiscountPct += iv
+		case "tech_walk_pct":
+			out.TechWalkPct += iv
+		case "wandering_bonus_pct":
+			out.WanderingBonusPct += iv
+		case "backpack_cap_bonus":
+			out.BackpackCapBonus += iv
+		case "granary_coins_bonus":
+			out.GranaryCoinsBonus += iv
+		case "passive_collect_pct":
+			out.PassiveCollectPct += iv
+		case "autopilot_yield_pct":
+			out.AutopilotYieldPct += iv
+		case "node_cooldown_mins":
+			out.NodeCooldownMins += iv
+		case "autopilot_era_bonus":
+			out.AutopilotEraBonus += iv
+		case "courier_fee_pct":
+			out.CourierFeePct += iv
+		case "cache_bonus_pct":
+			out.CacheBonusPct += iv
+		case "npc_market_bonus_coins":
+			out.NPCSellBonusCoins += iv
+			if sl.RelicKind == "rare_relic" || iv >= 4 {
+				out.NPCBuyDiscountCoins += 3
+			} else {
+				out.NPCBuyDiscountCoins += 2
+			}
+		case "calamity_coins_bonus":
+			out.CalamityCoinsBonus += iv
+		case "calamity_era_bonus":
+			out.CalamityEraBonus += iv
+		case "wood_chop_bonus":
+			out.WoodChopBonus += iv
+		case "stone_mine_bonus":
+			out.StoneMineBonus += iv
+		case "contract_coins_bonus":
+			out.ContractCoinsBonus += iv
+		case "build_era_pct":
+			out.BuildEraPct += iv
+		case "steward_aura_pct":
+			out.StewardAuraPct += iv
+		case "fishing_bonus":
+			out.FishingFoodBonus += iv
+			out.FishingLuckyOdds = true
+		// Legacy pre-v0.23.0 rows safety mapping:
+		case "harvest_bonus":
+			out.HarvestBonus += iv
 		case "science_bonus":
-			sci := int(math.Round(sl.BuffValue))
-			out.CivicStudyScienceBonus += sci
-			if sl.RelicKind == "rare_relic" || sci >= 2 {
+			out.CivicStudyScienceBonus += iv
+			if sl.RelicKind == "rare_relic" || iv >= 2 {
 				out.ExpeditionScienceBonus += 8
 			} else {
 				out.ExpeditionScienceBonus += 5
@@ -284,7 +702,7 @@ func loadPlayerAvailableRelics(ctx context.Context, q querier, playerID string) 
 		item.SpriteKey = key
 		item.LandmarkName = landmarkName
 		item.Title = FormatRelicTitle(key, landmarkName)
-		spec := DeriveRelicBuff(item.FindingID, item.Kind, landmarkName)
+		spec := DeriveRelicBuffBySprite(key, item.Kind)
 		item.BuffType = spec.Type
 		item.BuffName = spec.Name
 		item.BuffDescription = spec.Description
@@ -295,15 +713,17 @@ func loadPlayerAvailableRelics(ctx context.Context, q querier, playerID string) 
 }
 
 func loadPlayerSlottedRelics(ctx context.Context, q querier, playerID string) ([]domain.SlottedRelicDTO, error) {
+	now := time.Now().UTC()
 	rows, err := q.Query(ctx, `
 		SELECT s.slot_index, s.finding_claim_id::text, s.relic_kind, f.id::text, f.title, f.osm_id, f.sprite_key,
-		       s.buff_type, s.buff_value, s.slotted_at
+		       s.slotted_at, s.expires_at
 		FROM player_relic_slots s
 		JOIN finding_claims fc ON fc.id = s.finding_claim_id
 		JOIN findings f ON f.id = fc.finding_id
 		WHERE s.player_id = $1
+		  AND (s.expires_at IS NULL OR s.expires_at > $2)
 		ORDER BY s.slot_index ASC
-	`, playerID)
+	`, playerID, now)
 	if err != nil {
 		return nil, fmt.Errorf("query slotted relics: %w", err)
 	}
@@ -314,18 +734,28 @@ func loadPlayerSlottedRelics(ctx context.Context, q querier, playerID string) ([
 		var item domain.SlottedRelicDTO
 		var findingID, landmarkName string
 		var osmID, storedKey *string
+		var expiresAt *time.Time
 		if err := rows.Scan(
 			&item.SlotIndex, &item.ClaimID, &item.RelicKind, &findingID, &landmarkName, &osmID, &storedKey,
-			&item.BuffType, &item.BuffValue, &item.SlottedAt,
+			&item.SlottedAt, &expiresAt,
 		); err != nil {
 			return nil, err
 		}
 		key := ResolveFindingSpriteKey(item.RelicKind, storedKey, osmID, findingID)
+		spec := DeriveRelicBuffBySprite(key, item.RelicKind)
 		item.SpriteKey = key
 		item.LandmarkName = landmarkName
 		item.RelicTitle = FormatRelicTitle(key, landmarkName)
-		item.BuffName, item.BuffDescription = describeBuff(item.BuffType, item.BuffValue, item.RelicKind)
-		item.CanSwapAt = item.SlottedAt.Add(RelicSwapCooldown)
+		item.BuffType = spec.Type
+		item.BuffValue = spec.Value
+		item.BuffName = spec.Name
+		item.BuffDescription = spec.Description
+		if expiresAt != nil {
+			item.ExpiresAt = expiresAt.UTC()
+		} else {
+			item.ExpiresAt = NextRelicDailyReset(item.SlottedAt)
+		}
+		item.CanSwapAt = item.ExpiresAt
 		items = append(items, item)
 	}
 	return items, rows.Err()
@@ -359,7 +789,7 @@ func loadPlayerCollectedRelics(ctx context.Context, q querier, playerID string) 
 		item.SpriteKey = key
 		item.LandmarkName = landmarkName
 		item.RelicTitle = FormatRelicTitle(key, landmarkName)
-		spec := DeriveRelicBuff(item.FindingID, item.Kind, landmarkName)
+		spec := DeriveRelicBuffBySprite(key, item.Kind)
 		item.BuffName = spec.Name
 		item.BuffDesc = spec.Description
 		items = append(items, item)
@@ -493,6 +923,11 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 			"insufficient_resources",
 			fmt.Sprintf("need %d Science to upgrade to %s", nextTier.ScienceCost, nextTier.Title),
 		)
+	}
+
+	// Release any relics whose daily 06:00 CET window has expired so they count as available.
+	if _, err := ExpireStaleRelicSlots(ctx, tx, playerID, time.Now().UTC()); err != nil {
+		return UpgradeHomeResponse{}, err
 	}
 
 	// Lock unconsumed relics owned by player.
@@ -702,15 +1137,22 @@ func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotI
 		return SlotRelicResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to your Home Hut to change Relic Display slots")
 	}
 
-	// Check existing slot occupancy & 24h swap cooldown.
+	now := time.Now().UTC()
+	// Release any expired daily relic slots (past 06:00 CET) before checking occupancy.
+	if _, err := ExpireStaleRelicSlots(ctx, tx, playerID, now); err != nil {
+		return SlotRelicResponse{}, err
+	}
+
+	// Check existing slot occupancy & daily 06:00 CET lock.
 	var prevClaimID string
 	var prevSlottedAt time.Time
+	var prevExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT finding_claim_id::text, slotted_at
+		SELECT finding_claim_id::text, slotted_at, expires_at
 		FROM player_relic_slots
 		WHERE player_id = $1 AND slot_index = $2
 		FOR UPDATE
-	`, playerID, slotIndex).Scan(&prevClaimID, &prevSlottedAt)
+	`, playerID, slotIndex).Scan(&prevClaimID, &prevSlottedAt, &prevExpiresAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return SlotRelicResponse{}, fmt.Errorf("check existing relic slot: %w", err)
 	}
@@ -718,26 +1160,32 @@ func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotI
 		if prevClaimID == findingClaimID {
 			return SlotRelicResponse{}, newAppError(http.StatusConflict, "relic_already_slotted", "this Relic is already mounted in that slot")
 		}
-		if time.Now().UTC().Before(prevSlottedAt.Add(RelicSwapCooldown)) {
-			hoursLeft := int(math.Ceil(time.Until(prevSlottedAt.Add(RelicSwapCooldown)).Hours()))
+		lockUntil := NextRelicDailyReset(prevSlottedAt)
+		if prevExpiresAt != nil {
+			lockUntil = prevExpiresAt.UTC()
+		}
+		if now.Before(lockUntil) {
+			minsLeft := int(math.Ceil(lockUntil.Sub(now).Minutes()))
+			hLeft := minsLeft / 60
+			mLeft := minsLeft % 60
 			return SlotRelicResponse{}, newAppError(
 				http.StatusTooManyRequests,
 				"slot_swap_cooldown",
-				fmt.Sprintf("Relic Display Slot #%d can be swapped in %d hour(s)", slotIndex, hoursLeft),
+				fmt.Sprintf("Relic Display Slot #%d is locked until 06:00 CET (%dh %dm)", slotIndex, hLeft, mLeft),
 			)
 		}
 	}
 
 	// Lock and validate target finding_claim.
 	var claimPlayerID, findingID, relicKind, relicTitle string
-	var consumedFor *string
+	var consumedFor, osmID, storedKey *string
 	err = tx.QueryRow(ctx, `
-		SELECT fc.player_id::text, fc.consumed_for, f.id::text, f.kind, f.title
+		SELECT fc.player_id::text, fc.consumed_for, f.id::text, f.kind, f.title, f.osm_id, f.sprite_key
 		FROM finding_claims fc
 		JOIN findings f ON f.id = fc.finding_id
 		WHERE fc.id = $1
 		FOR UPDATE OF fc
-	`, findingClaimID).Scan(&claimPlayerID, &consumedFor, &findingID, &relicKind, &relicTitle)
+	`, findingClaimID).Scan(&claimPlayerID, &consumedFor, &findingID, &relicKind, &relicTitle, &osmID, &storedKey)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return SlotRelicResponse{}, newAppError(http.StatusNotFound, "relic_not_found", "claimed relic does not exist")
@@ -770,18 +1218,20 @@ func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotI
 		}
 	}
 
-	spec := DeriveRelicBuff(findingID, relicKind, relicTitle)
+	spriteKey := ResolveFindingSpriteKey(relicKind, storedKey, osmID, findingID)
+	spec := DeriveRelicBuffBySprite(spriteKey, relicKind)
+	expiresAt := NextRelicDailyReset(now)
 	if _, err := tx.Exec(ctx, `
 		UPDATE finding_claims
-		SET consumed_for = 'relic_slot', consumed_at = now()
+		SET consumed_for = 'relic_slot', consumed_at = $2
 		WHERE id = $1
-	`, findingClaimID); err != nil {
+	`, findingClaimID, now); err != nil {
 		return SlotRelicResponse{}, fmt.Errorf("mark relic slotted: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO player_relic_slots (player_id, slot_index, finding_claim_id, relic_kind, relic_title, buff_type, buff_value)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, playerID, slotIndex, findingClaimID, relicKind, relicTitle, spec.Type, spec.Value); err != nil {
+		INSERT INTO player_relic_slots (player_id, slot_index, finding_claim_id, relic_kind, relic_title, buff_type, buff_value, slotted_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, playerID, slotIndex, findingClaimID, relicKind, relicTitle, spec.Type, spec.Value, now, expiresAt); err != nil {
 		return SlotRelicResponse{}, fmt.Errorf("insert relic slot: %w", err)
 	}
 

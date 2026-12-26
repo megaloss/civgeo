@@ -998,6 +998,10 @@ func (s *WorldService) ClaimWanderingSpawn(ctx context.Context, playerID, spawnI
 	var curRes, gainRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
 	_ = json.Unmarshal(rewardRaw, &gainRes)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil && buffs.WanderingBonusPct > 0 {
+		gainRes = ApplyPercentBonus(gainRes, buffs.WanderingBonusPct)
+		rewardCoins = applyPctBonus(rewardCoins, buffs.WanderingBonusPct)
+	}
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
 		rewardCoins = ApplyKinTrailOrWanderingCoins(rewardCoins, playerKin)
 		if playerKin == "orc" {
@@ -1096,6 +1100,9 @@ func (s *WorldService) ClaimDailyContract(ctx context.Context, playerID, contrac
 	var curRes, gainRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
 	_ = json.Unmarshal(rewardRaw, &gainRes)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, time.Now().UTC()); bErr == nil && buffs.ContractCoinsBonus > 0 {
+		rewardCoins += buffs.ContractCoinsBonus
+	}
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil && playerKin == "orc" {
 		rewardEra, _ = ApplyKinVanguardRewards(rewardEra, 0, playerKin)
 	}
