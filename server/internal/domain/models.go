@@ -637,18 +637,25 @@ type HallOfFameWonderDTO struct {
 	CompletedAt time.Time `json:"completed_at"`
 }
 
-// HallOfFameSettlerDTO summarizes a top player publicly without coordinates or PII.
-type HallOfFameSettlerDTO struct {
-	Username string  `json:"username"`
-	EraScore int     `json:"era_score"`
-	EraName  string  `json:"era_name"`
-	WalkedKM float64 `json:"walked_km"`
+// HallOfFameFactionDTO summarizes aggregate faction progress publicly with no individual player identifiers.
+type HallOfFameFactionDTO struct {
+	FactionName         string  `json:"faction_name"`
+	MemberCount         int     `json:"member_count"`
+	Population          int     `json:"population"`
+	HousingPopulation   int     `json:"housing_population"`
+	TerritoryPopulation int     `json:"territory_population"`
+	TotalWalkedKM       float64 `json:"total_walked_km"`
+	TotalEraScore       int     `json:"total_era_score"`
+	TotalStructures     int     `json:"total_structures"`
+	TotalRelics         int     `json:"total_relics"`
+	WondersCompleted    int     `json:"wonders_completed"`
+	CalamitiesFixed     int     `json:"calamities_fixed"`
 }
 
 // HallOfFameDTO is served publicly at GET /api/v1/hall-of-fame.
 type HallOfFameDTO struct {
 	CompletedWonders []HallOfFameWonderDTO  `json:"completed_wonders"`
-	TopSettlers      []HallOfFameSettlerDTO `json:"top_settlers"`
+	FactionStats     []HallOfFameFactionDTO `json:"faction_stats"`
 }
 
 // MarketDetailsResponse returns active listings, NPC vendor rates/till status, and Steward tax info.

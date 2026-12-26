@@ -776,8 +776,8 @@
           <div id="hof-wonders" style="font-size: 0.94rem; color: var(--umber-muted);">Loading Wonders...</div>
         </article>
         <article class="card">
-          <h3 style="margin: 0 0 8px;">Top Settlers</h3>
-          <div id="hof-settlers" style="font-size: 0.94rem; color: var(--umber-muted);">Loading leaderboard...</div>
+          <h3 style="margin: 0 0 8px;">Faction Stats</h3>
+          <div id="hof-factions" style="font-size: 0.94rem; color: var(--umber-muted);">Loading faction stats...</div>
         </article>
       </div>
     </section>
@@ -787,7 +787,7 @@
         .then(r => r.json())
         .then(d => {
           const wEl = document.getElementById('hof-wonders');
-          const sEl = document.getElementById('hof-settlers');
+          const fEl = document.getElementById('hof-factions');
           if (!d.completed_wonders || d.completed_wonders.length === 0) {
             wEl.textContent = 'No Wonders completed yet — rally the faction!';
           } else {
@@ -795,17 +795,22 @@
               `<div style="margin-bottom:6px;"><strong>${w.title}</strong> — ${w.perk_summary}</div>`
             ).join('');
           }
-          if (!d.top_settlers || d.top_settlers.length === 0) {
-            sEl.textContent = 'No settlers ranked yet.';
+          if (!d.faction_stats || d.faction_stats.length === 0) {
+            fEl.textContent = 'No faction stats yet.';
           } else {
-            sEl.innerHTML = d.top_settlers.slice(0, 5).map((p, i) =>
-              `<div style="margin-bottom:4px;">${i+1}. <strong>${p.username}</strong> — ${p.era_name} (${p.era_score} Era, ${p.walked_km} km)</div>`
+            fEl.innerHTML = d.faction_stats.map(f =>
+              `<div style="margin-bottom:8px;">
+                <div><strong>${f.faction_name}</strong> (${f.member_count} settlers)</div>
+                <div>Pop <strong>${f.population}</strong> (${f.housing_population} Housing + ${f.territory_population} Territory)</div>
+                <div>${f.total_walked_km} km walked &middot; ${f.total_era_score} Era &middot; ${f.total_structures} structures</div>
+                <div>${f.total_relics} Relics &middot; ${f.calamities_fixed} calamities fixed</div>
+              </div>`
             ).join('');
           }
         })
         .catch(() => {
           document.getElementById('hof-wonders').textContent = 'Unavailable';
-          document.getElementById('hof-settlers').textContent = 'Unavailable';
+          document.getElementById('hof-factions').textContent = 'Unavailable';
         });
     </script>
 

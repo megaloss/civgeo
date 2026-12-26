@@ -142,7 +142,7 @@ func TestEndgamePostgresFestivalsSynthesisWondersAndRelicTrade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hall of fame failed: %v", err)
 	}
-	if len(hof.CompletedWonders) == 0 || len(hof.TopSettlers) == 0 {
+	if len(hof.CompletedWonders) == 0 || len(hof.FactionStats) == 0 {
 		t.Fatalf("hall of fame empty: %+v", hof)
 	}
 }

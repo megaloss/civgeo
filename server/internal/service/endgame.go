@@ -496,11 +496,11 @@ func (s *WorldService) ContributeFactionWonder(ctx context.Context, playerID, sl
 	}, nil
 }
 
-// GetHallOfFame returns a public, PII-free summary of completed Wonders and top Settlers.
+// GetHallOfFame returns a public, PII-free summary of completed Wonders and aggregate faction stats.
 func (s *WorldService) GetHallOfFame(ctx context.Context) (domain.HallOfFameDTO, error) {
 	out := domain.HallOfFameDTO{
 		CompletedWonders: []domain.HallOfFameWonderDTO{},
-		TopSettlers:      []domain.HallOfFameSettlerDTO{},
+		FactionStats:     []domain.HallOfFameFactionDTO{},
 	}
 	wRows, err := s.pool.Query(ctx, `
 		SELECT w.title, w.sprite_key, w.perk_summary, f.name, w.completed_at
@@ -523,26 +523,45 @@ func (s *WorldService) GetHallOfFame(ctx context.Context) (domain.HallOfFameDTO,
 	}
 	wRows.Close()
 
-	pRows, err := s.pool.Query(ctx, `
-		SELECT username, era_score, walked_meters
-		FROM players
-		ORDER BY era_score DESC, walked_meters DESC
-		LIMIT 10
-	`)
+	fRows, err := s.pool.Query(ctx, `SELECT id::text, name FROM factions ORDER BY created_at ASC`)
 	if err != nil {
 		return out, err
 	}
-	for pRows.Next() {
-		var sRow domain.HallOfFameSettlerDTO
-		var walkedM float64
-		if err := pRows.Scan(&sRow.Username, &sRow.EraScore, &walkedM); err != nil {
-			pRows.Close()
+	type fRef struct{ id, name string }
+	var factions []fRef
+	for fRows.Next() {
+		var ref fRef
+		if err := fRows.Scan(&ref.id, &ref.name); err != nil {
+			fRows.Close()
 			return out, err
 		}
-		sRow.EraName = BuildEraProgress(sRow.EraScore).Name
-		sRow.WalkedKM = math.Round(walkedM/100.0) / 10.0
-		out.TopSettlers = append(out.TopSettlers, sRow)
+		factions = append(factions, ref)
 	}
-	pRows.Close()
+	fRows.Close()
+
+	for _, f := range factions {
+		fs := domain.HallOfFameFactionDTO{FactionName: f.name}
+		var walkedM float64
+		_ = s.pool.QueryRow(ctx, `
+			SELECT COUNT(*), COALESCE(SUM(walked_meters), 0), COALESCE(SUM(era_score), 0)
+			FROM players WHERE faction_id = $1
+		`, f.id).Scan(&fs.MemberCount, &walkedM, &fs.TotalEraScore)
+		fs.TotalWalkedKM = math.Round(walkedM/100.0) / 10.0
+		_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM structures WHERE faction_id = $1`, f.id).Scan(&fs.TotalStructures)
+		_ = s.pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM finding_claims fc
+			JOIN findings fi ON fi.id = fc.finding_id
+			JOIN players p ON p.id = fc.player_id
+			WHERE p.faction_id = $1 AND fi.kind IN ('ancient_ruin', 'rare_relic')
+		`, f.id).Scan(&fs.TotalRelics)
+		_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM faction_wonders WHERE faction_id = $1 AND completed_at IS NOT NULL`, f.id).Scan(&fs.WondersCompleted)
+		_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM polder_storms WHERE faction_id = $1 AND status = 'resolved'`, f.id).Scan(&fs.CalamitiesFixed)
+		if econ, eErr := LoadFactionEconomy(ctx, s.pool, f.id, nil); eErr == nil {
+			fs.Population = econ.Population
+			fs.HousingPopulation = econ.HousingPopulation
+			fs.TerritoryPopulation = econ.TerritoryPopulation
+		}
+		out.FactionStats = append(out.FactionStats, fs)
+	}
 	return out, nil
 }
