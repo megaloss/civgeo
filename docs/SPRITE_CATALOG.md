@@ -1,7 +1,7 @@
 # CivGeo — Minish Cap Visual Palette & Sprite Catalog
 
-Master reference sheet: **[minish_sprite_catalog.png](art/minish_sprite_catalog.png)**  
 Individual `256×256` RGBA sprites: [docs/art/sprites/](art/sprites/)  
+Relic Vault & finding pin sprites: [docs/art/relics/](art/relics/)  
 Generator script: [tools/generate_sprite_catalog.py](../../tools/generate_sprite_catalog.py)
 
 All sprites follow one unified **Minish Cap Cel-Art Grammar** so map tiles, interactive resource nodes, rare findings, structures, and HUD icons look painted from the same world while remaining impossible to confuse visually:
@@ -109,8 +109,8 @@ The legacy `tile_house_*`, `tile_bldg_*`, and tile greenery entries above are re
 
 ---
 
-## Hand-Crafted Finding Pins & 31 Collectible Relic Vault Sprites (`docs/art/new/`)
+## Hand-Crafted Finding Pins & 31 Collectible Relic Vault Sprites (`docs/art/relics/`)
 
-All 34 `256×256` RGBA sprites under `docs/art/new/` are bundled in `android/app/src/main/res/drawable-nodpi/`:
+All 34 `256×256` RGBA sprites under `docs/art/relics/` are bundled in `android/app/src/main/res/drawable-nodpi/`:
 * **Standardized Category Map Pins (3)**: `relic_treasure_chest` (`resource_cache`), `relic_ancient_ruin_pedestal` (`ancient_ruin` & UI fallback), `relic_golden_crown_pin` (`rare_relic`).
 * **Unique Collectible Relic Vault Sprites (31)**: `relic_amber_pendant_necklace`, `relic_ancient_hourglass`, `relic_bronze_bell`, `relic_bronze_skeleton_key`, `relic_bronze_spyglass`, `relic_canal_compass`, `relic_cartographers_astrolabe`, `relic_carved_oak_shield`, `relic_copper_kettle`, `relic_cyan_crystal_prism`, `relic_delft_blue_vase`, `relic_emerald_signet_ring`, `relic_golden_compass`, `relic_golden_river_chalice`, `relic_golden_sickle`, `relic_golden_tulip`, `relic_iron_gauntlet`, `relic_leather_grimoire`, `relic_monk_rosary`, `relic_mossy_stone_sundial`, `relic_obsidian_arrowhead`, `relic_pewter_tankard`, `relic_polder_plowshare`, `relic_polder_windmill_crest`, `relic_quill_and_inkwell`, `relic_scholars_ancient_scroll`, `relic_scout_cloak`, `relic_silver_wayfarer_lantern`, `relic_viking_horn`, `relic_wind_vane`, `relic_winged_boots`.

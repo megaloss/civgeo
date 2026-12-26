@@ -2890,7 +2890,6 @@ def main(out_root: Path) -> None:
         img.save(sprites_dir / f"{spec.id}.png", format="PNG")
         sprites_by_id[spec.id] = img
 
-    build_contact_sheet(sprites_by_id, out_root / "minish_sprite_catalog.png")
     print(f"Generated {len(SPECS)} sprites in {sprites_dir}")
 
 
