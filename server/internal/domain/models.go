@@ -193,8 +193,9 @@ type PlayerProfile struct {
 	BackpackUsed        int         `json:"backpack_used"`
 	BackpackCap         int         `json:"backpack_cap"`
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
-	UnlockedTechs       []string    `json:"unlocked_techs,omitempty"`
-	GoldenAgeExpiresAt  *time.Time  `json:"golden_age_expires_at,omitempty"`
+	UnlockedTechs       []string               `json:"unlocked_techs,omitempty"`
+	ActiveResearch      *ActiveTechResearchDTO `json:"active_research,omitempty"`
+	GoldenAgeExpiresAt  *time.Time             `json:"golden_age_expires_at,omitempty"`
 	FutureTechRank      int         `json:"future_tech_rank,omitempty"`
 	LastH3              *string     `json:"last_h3,omitempty"`
 	LastLat             *float64    `json:"last_lat,omitempty"`
@@ -446,10 +447,17 @@ type StructureDTO struct {
 	FoodCap           int                 `json:"food_cap,omitempty"`
 	FoodPerHour       float64             `json:"food_per_hour,omitempty"`
 	WarehouseCap      int                 `json:"warehouse_cap,omitempty"`
-	MyStoredResources *Resources          `json:"my_stored_resources,omitempty"`
-	MyStoredTotal     int                 `json:"my_stored_total,omitempty"`
-	HasStoredItems    bool                `json:"has_stored_items,omitempty"`
-	LastProducedAt    *time.Time          `json:"last_produced_at,omitempty"`
+	MyStoredResources   *Resources          `json:"my_stored_resources,omitempty"`
+	MyStoredTotal       int                 `json:"my_stored_total,omitempty"`
+	HasStoredItems      bool                `json:"has_stored_items,omitempty"`
+	UpgradeTargetLevel  *int                `json:"upgrade_target_level,omitempty"`
+	UpgradeCost         *Resources          `json:"upgrade_cost,omitempty"`
+	UpgradeProgress     *Resources          `json:"upgrade_progress,omitempty"`
+	UpgradeCoinCost     int                 `json:"upgrade_coin_cost,omitempty"`
+	UpgradeCoinProgress int                 `json:"upgrade_coin_progress,omitempty"`
+	ActiveCalamityID    *string             `json:"active_calamity_id,omitempty"`
+	ActiveCalamityTitle *string             `json:"active_calamity_title,omitempty"`
+	LastProducedAt      *time.Time          `json:"last_produced_at,omitempty"`
 	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`
 	IsForSale       bool                `json:"is_for_sale,omitempty"`
 	SalePriceCoins  *int                `json:"sale_price_coins,omitempty"`
@@ -742,13 +750,56 @@ type FactionLeaderboardsDTO struct {
 	StewardStructures []LeaderboardEntryDTO `json:"steward_structures"`
 }
 
-// SocialHubResponse powers the 4-tab Daily / Co-op / Chronicle / Ranks sheet.
+// PlayerStatsDTO captures personal progression metrics for the Town Hub Stats tab & share card.
+type PlayerStatsDTO struct {
+	Username              string  `json:"username"`
+	KinName               string  `json:"kin_name,omitempty"`
+	AvatarSpriteKey       string  `json:"avatar_sprite_key,omitempty"`
+	Era                   int     `json:"era"`
+	EraName               string  `json:"era_name"`
+	EraScore              int     `json:"era_score"`
+	WalkedMeters          float64 `json:"walked_meters"`
+	StreakDays            int     `json:"streak_days"`
+	HexesDiscovered       int     `json:"hexes_discovered"`
+	FirstDiscoveries      int     `json:"first_discoveries"`
+	RelicsCollected       int     `json:"relics_collected"`
+	RelicsTotal           int     `json:"relics_total"`
+	RareRelicsCollected   int     `json:"rare_relics_collected"`
+	TechsUnlocked         int     `json:"techs_unlocked"`
+	TechsTotal            int     `json:"techs_total"`
+	StructuresBuilt       int     `json:"structures_built"`
+	StructuresStewarded   int     `json:"structures_stewarded"`
+	CalamitiesFixed       int     `json:"calamities_fixed"`
+	TrailsCompleted       int     `json:"trails_completed"`
+	ContractsCompleted    int     `json:"contracts_completed"`
+}
+
+// FactionStatsDTO captures shared faction metrics for the Town Hub Stats tab.
+type FactionStatsDTO struct {
+	FactionName       string  `json:"faction_name"`
+	MemberCount       int     `json:"member_count"`
+	ActivePlayers72h  int     `json:"active_players_72h"`
+	Population        int     `json:"population"`
+	UniqueVisionHexes int     `json:"unique_vision_hexes"`
+	TotalWalkedMeters float64 `json:"total_walked_meters"`
+	TotalEraScore     int     `json:"total_era_score"`
+	TotalStructures   int     `json:"total_structures"`
+	TotalRelics       int     `json:"total_relics"`
+	WondersCompleted  int     `json:"wonders_completed"`
+	CalamitiesFixed   int     `json:"calamities_fixed"`
+	GranaryFood       float64 `json:"granary_food"`
+	GranaryCap        int     `json:"granary_cap"`
+}
+
+// SocialHubResponse powers the 5-tab Daily / Co-op / Chronicle / Ranks / Stats sheet.
 type SocialHubResponse struct {
 	Streak        WalkStreakDTO          `json:"streak"`
 	Contracts     []DailyContractDTO     `json:"contracts"`
 	WeeklyProject WeeklyProjectDTO       `json:"weekly_project"`
 	Chronicle     []ChronicleEntryDTO    `json:"chronicle"`
 	Leaderboards  FactionLeaderboardsDTO `json:"leaderboards"`
+	PlayerStats   *PlayerStatsDTO        `json:"player_stats,omitempty"`
+	FactionStats  *FactionStatsDTO       `json:"faction_stats,omitempty"`
 }
 
 // TrailWaypointDTO represents one beacon along a 3-beacon Expedition Trail.
@@ -776,12 +827,13 @@ type ExpeditionTrailDTO struct {
 	RewardEra     int                `json:"reward_era"`
 }
 
-// PolderStormDTO represents an active PvE storm event on an active faction Watchtower or Farm.
+// PolderStormDTO represents an active fairy-tale calamity on an active faction structure.
 type PolderStormDTO struct {
 	ID               string    `json:"id"`
 	StructureID      string    `json:"structure_id"`
 	H3Index          string    `json:"h3_index"`
 	Title            string    `json:"title"`
+	CalamityKind     string    `json:"calamity_kind,omitempty"`
 	Status           string    `json:"status"`
 	RewardCoins      int       `json:"reward_coins"`
 	RewardEra        int       `json:"reward_era"`
@@ -792,35 +844,53 @@ type PolderStormDTO struct {
 	ExpiresAt        time.Time `json:"expires_at"`
 }
 
+// ActiveTechResearchDTO describes a player's active walk-to-research technology project.
+type ActiveTechResearchDTO struct {
+	TechID         string    `json:"tech_id"`
+	Title          string    `json:"title"`
+	SpriteKey      string    `json:"sprite_key"`
+	Era            int       `json:"era"`
+	RequiredMeters float64   `json:"required_meters"`
+	WalkedMeters   float64   `json:"walked_meters"`
+	PaidScience    int       `json:"paid_science"`
+	PaidCoins      int       `json:"paid_coins"`
+	PaidFood       int       `json:"paid_food"`
+	StartedAt      time.Time `json:"started_at"`
+}
+
 // TechNodeDTO represents one researchable technology node in the 7-Era Tech Tree.
 type TechNodeDTO struct {
-	ID               string   `json:"id"`
-	Era              int      `json:"era"`
-	EraName          string   `json:"era_name"`
-	Title            string   `json:"title"`
-	Subtitle         string   `json:"subtitle"`
-	Description      string   `json:"description"`
-	SpriteKey        string   `json:"sprite_key"`
-	ScienceCost      int      `json:"science_cost"`
-	CoinCost         int      `json:"coin_cost"`
-	FoodCost         int      `json:"food_cost"`
-	Prereqs          []string `json:"prereqs"`
-	UnlocksStructure string   `json:"unlocks_structure,omitempty"`
-	Repeatable       bool     `json:"repeatable,omitempty"`
-	Unlocked         bool     `json:"unlocked"`
-	EraMet           bool     `json:"era_met"`
-	PrereqsMet       bool     `json:"prereqs_met"`
-	Affordable       bool     `json:"affordable"`
-	CanResearch      bool     `json:"can_research"`
+	ID                 string   `json:"id"`
+	Era                int      `json:"era"`
+	EraName            string   `json:"era_name"`
+	Title              string   `json:"title"`
+	Subtitle           string   `json:"subtitle"`
+	Description        string   `json:"description"`
+	SpriteKey          string   `json:"sprite_key"`
+	ScienceCost        int      `json:"science_cost"`
+	CoinCost           int      `json:"coin_cost"`
+	FoodCost           int      `json:"food_cost"`
+	RequiredWalkMeters float64  `json:"required_walk_meters"`
+	SavedWalkedMeters  float64  `json:"saved_walked_meters,omitempty"`
+	Prereqs            []string `json:"prereqs"`
+	UnlocksStructure   string   `json:"unlocks_structure,omitempty"`
+	Repeatable         bool     `json:"repeatable,omitempty"`
+	Unlocked           bool     `json:"unlocked"`
+	InProgress         bool     `json:"in_progress,omitempty"`
+	EraMet             bool     `json:"era_met"`
+	PrereqsMet         bool     `json:"prereqs_met"`
+	Affordable         bool     `json:"affordable"`
+	CanResearch        bool     `json:"can_research"`
 }
 
 // TechTreeDTO returns the full 7-Era Tech Tree and active endgame boost state.
 type TechTreeDTO struct {
-	CurrentEra         int           `json:"current_era"`
-	CurrentEraName     string        `json:"current_era_name"`
-	GoldenAgeExpiresAt *time.Time    `json:"golden_age_expires_at,omitempty"`
-	FutureTechRank     int           `json:"future_tech_rank,omitempty"`
-	UnlockedCount      int           `json:"unlocked_count"`
-	TotalUniqueCount   int           `json:"total_unique_count"`
-	Techs              []TechNodeDTO `json:"techs"`
+	CurrentEra         int                    `json:"current_era"`
+	CurrentEraName     string                 `json:"current_era_name"`
+	ActiveResearch     *ActiveTechResearchDTO `json:"active_research,omitempty"`
+	GoldenAgeExpiresAt *time.Time             `json:"golden_age_expires_at,omitempty"`
+	FutureTechRank     int                    `json:"future_tech_rank,omitempty"`
+	UnlockedCount      int                    `json:"unlocked_count"`
+	TotalUniqueCount   int                    `json:"total_unique_count"`
+	Techs              []TechNodeDTO          `json:"techs"`
 }

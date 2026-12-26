@@ -2,6 +2,11 @@
 
 ## Open Items
 
+* [ ] **Long-Term Depth & Endgame Expansion (v0.23.0+)**:
+  * **Structure Levels 4 & 5**: Extend Farm, Mill, School, Pier, Market, Watchtower, Outpost, and Warehouse with scaffolding upgrades requiring Era V–VII techs, Relics, heavy Wood/Stone/Coins, and new Minish Cap sprites.
+  * **Era VIII+ & Guild Masteries**: Add late-game specialization branches (*Master Forester*, *Master Architect*, *Master Alchemist*, *Starlight Era VIII* at `20,000+` Era, `40–60 km` each + Relic cost).
+  * **Rotating Monthly Faction Wonders**: Add recurring co-op mega-projects (*Clockwork Lighthouse*, *Royal Botanical Dome*, *Great Canal Aqueduct*) as endless late-game resource sinks.
+  * **Explorer Mastery Badges**: Track lifetime achievements (`100 / 250 / 500 km`, `500 / 1,000` unique hexes, `31/31` Relic Vault).
 * [ ] **Scale Optimization for 100+ Players (Planned)**:
   * **Territory & Location Heartbeat Efficiency**: Cache per-player connected territory polygons / `ST_Union` results (invalidating on structure create/complete/upgrade/demolish/relocate) and spatially filter `UpdateLocation` structure lookups by `parent_h3` instead of scanning all faction structures on every 12s ping.
   * **Fog-Masked Tile Caching**: Add a small in-memory LRU cache plus `ETag` / `304 Not Modified` handling on `GET /api/v1/tiles/{z}/{x}/{y}.png` to avoid redundant PNG decode/mask/re-encode CPU spikes under concurrent map panning.
@@ -13,6 +18,8 @@
 ---
 
 ## Recently Completed
+
+* [x] **v0.22.0 (Build 33) — Walk-to-Research Techs, Scaffolding Upgrades, Fairy-Tale Calamities, Autopilot Alerts & Shareable Stats** (`025_v022_upgrades_calamities_research.sql`, `tech.go`, `structure_extras.go`, `structure_upgrades.go`, `phase3.go`, `autopilot.go`, `engagement.go`, `visibility.go`, `v022_integration_test.go`, `ApiModels.kt`, `CivApiClient.kt`, `AlertNotifier.kt`, `TechTreeSheet.kt`, `SocialHubSheet.kt`, `StatsShareCard.kt`, `ActionSheets.kt`, `GameViewModel.kt`, `WorldMapScreen.kt`, `GeoJsonBuilder.kt`, `V022UiHelpersTest.kt`): Added mandatory walk-to-research (`3–50 km` by Era I–VII + upfront cost + 100% cancel refund keeping walked meters), custom `-5/+5/+25/Max` contribution steppers, owner-only two-step scaffolding upgrades with co-op contributions & 100% cancel refunds, 18h fairy-tale calamities (incl. Academy *Royal Head Lice Outbreak*) pausing output with free walk-to-fix (`+15c, +15 Era`), Autopilot SFX/buzz/OS alerts + Relic proximity alerts + `AutopilotHarvest` feed logs, and Town Hub **Stats** tab with `1080×1350` parchment PNG share card via `FileProvider`.
 
 * [x] **v0.21.0 (Build 32) — Pocket Autopilot, Total Backpack Cap, Per-Player Warehouses & Shared Collection** (`024_autopilot_and_warehouses.sql`, `backpack.go`, `warehouse.go`, `autopilot.go`, `structure_upgrades.go`, `structure_lifecycle.go`, `world_service.go`, `structure_service.go`, `v021_test.go`, `v021_integration_test.go`, `ApiModels.kt`, `CivApiClient.kt`, `GeoJsonBuilder.kt`, `GameViewModel.kt`, `WorldMapScreen.kt`, `ActionSheets.kt`, `FieldGuideDialog.kt`, `V021UiHelpersTest.kt`): Added toggleable Pocket Autopilot (60% yield on accepted movement, skips Relics), shared total Backpack Capacity (`Food + Wood + Stone`: `250/350/450/600` by Home Lv.1–4; Science/Coins/Relics uncapped; soft-overflow on rewards & owner payouts), per-player Warehouse lockers (`warehouse` Lv.1 `600` / Lv.2 Grand Depot `1,200`, `warehouse_not_empty` demolish/sale guard, base + xmas sprites), Shared Passive Collection (`25%` courier / `75%` owners by share; non-owners unlocked at `>= 50%` full / `36h`), and Ready-to-Collect preview cards showing total accrued output, fill %, and exact caller payout.
 

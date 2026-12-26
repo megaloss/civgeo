@@ -184,14 +184,20 @@ func allocateOwnerShares(ownerPool int, owners []domain.StructureShareDTO) map[s
 	return out
 }
 
-// UpgradeStructure upgrades an active non-hut structure to the next level when in range (k <= 1).
+// UpgradeStructure preserves the legacy route by starting two-step upgrade scaffolding.
 func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, structureID string) (UpgradeStructureResponse, error) {
+	return s.StartStructureUpgrade(ctx, playerID, structureID)
+}
+
+// StartStructureUpgrade places an active non-hut structure into 'upgrading' scaffolding.
+// Only an existing owner (share > 0 or builder_id) with the required tech may start it.
+func (s *StructureService) StartStructureUpgrade(ctx context.Context, playerID, structureID string) (UpgradeStructureResponse, error) {
 	if _, err := uuid.Parse(structureID); err != nil {
 		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return UpgradeStructureResponse{}, fmt.Errorf("begin upgrade tx: %w", err)
+		return UpgradeStructureResponse{}, fmt.Errorf("begin start upgrade tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -221,18 +227,19 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "use_home_upgrade", "use Home Hut upgrade for your personal Home")
 	}
 	if st.Status != "active" {
-		return UpgradeStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before upgrading")
+		return UpgradeStructureResponse{}, newAppError(http.StatusConflict, "structure_not_active", "structure must be active to start an upgrade")
+	}
+	if calTitle, hasCal, _ := structureHasActiveCalamity(ctx, tx, st.ID); hasCal {
+		return UpgradeStructureResponse{}, newAppError(http.StatusConflict, "calamity_active", fmt.Sprintf("fix %s before starting an upgrade", calTitle))
 	}
 
 	var factionID, username string
-	var playerResRaw []byte
-	var coins int
 	var lastH3, homeID *string
 	if err := tx.QueryRow(ctx, `
-		SELECT faction_id::text, username, resources, coins, home_structure_id::text,
+		SELECT faction_id::text, username, home_structure_id::text,
 		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
 		FROM players WHERE id = $1 FOR UPDATE
-	`, playerID).Scan(&factionID, &username, &playerResRaw, &coins, &homeID, &lastH3); err != nil {
+	`, playerID).Scan(&factionID, &username, &homeID, &lastH3); err != nil {
 		return UpgradeStructureResponse{}, err
 	}
 	if factionID != st.FactionID {
@@ -243,10 +250,23 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 	}
 	dist, err := geo.GridDistance(*lastH3, st.H3Index)
 	if err != nil || dist > s.cfg.InteractionRadius {
-		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to upgrade this structure")
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to start an upgrade")
 	}
 	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
 		return UpgradeStructureResponse{}, err
+	}
+
+	// Only an existing owner (positive contribution share or original builder) may start upgrade scaffolding.
+	var hasShare bool
+	_ = tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM structure_shares
+			WHERE structure_id = $1 AND player_id = $2
+			  AND (wood + stone + food + granary_food_fed) > 0
+		)
+	`, st.ID, playerID).Scan(&hasShare)
+	if !hasShare && st.BuilderID != playerID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only an existing owner can start upgrading this structure")
 	}
 
 	spec, ok := FindNextStructureUpgrade(st.Kind, st.Level)
@@ -267,61 +287,35 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 		}
 	}
 
-	var playerRes domain.Resources
-	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
+	upgCostRaw, _ := json.Marshal(spec.Cost)
+	emptyProgRaw := []byte(`{"food":0,"wood":0,"stone":0,"science":0}`)
+	targetLv := st.Level + 1
+	if _, err := tx.Exec(ctx, `
+		UPDATE structures
+		SET status = 'upgrading',
+		    upgrade_target_level = $1,
+		    upgrade_cost = $2,
+		    upgrade_progress = $3,
+		    upgrade_coin_cost = $4,
+		    upgrade_coin_progress = 0
+		WHERE id = $5
+	`, targetLv, upgCostRaw, emptyProgRaw, spec.CoinCost, st.ID); err != nil {
 		return UpgradeStructureResponse{}, err
 	}
-	if !playerRes.CanAfford(spec.Cost) || coins < spec.CoinCost {
-		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "insufficient_resources", "not enough resources or Coins to upgrade this structure")
-	}
 
-	newResRaw, err := json.Marshal(playerRes.Sub(spec.Cost))
+	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureUpgradeStarted", map[string]any{
+		"structure_id": st.ID,
+		"h3_index":     st.H3Index,
+		"kind":         st.Kind,
+		"username":     username,
+	})
 	if err != nil {
 		return UpgradeStructureResponse{}, err
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE players SET resources = $1, coins = coins - $2, era_score = era_score + $3 WHERE id = $4
-	`, newResRaw, spec.CoinCost, UpgradeEraReward, playerID); err != nil {
-		return UpgradeStructureResponse{}, err
-	}
-	if spec.CoinCost > 0 {
-		ref := st.ID
-		if err := recordCoinLedger(ctx, tx, playerID, -spec.CoinCost, "structure_upgrade", &ref); err != nil {
-			return UpgradeStructureResponse{}, err
-		}
-	}
-	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
-		return UpgradeStructureResponse{}, err
-	}
-
-	newVision := max(st.VisionRadius, spec.NewVisionRadius)
-	newBuild := max(st.BuildRadius, spec.NewBuildRadius)
-	if _, err := tx.Exec(ctx, `
-		UPDATE structures SET level = $1, vision_radius = $2, build_radius = $3 WHERE id = $4
-	`, spec.NextLevel, newVision, newBuild, st.ID); err != nil {
-		return UpgradeStructureResponse{}, err
-	}
-	if err := upsertStructureShare(ctx, tx, st.ID, playerID, spec.Cost, 0); err != nil {
-		return UpgradeStructureResponse{}, err
-	}
-	st.Level = spec.NextLevel
-	st.VisionRadius = newVision
-	st.BuildRadius = newBuild
+	st.Status = "upgrading"
 	_ = json.Unmarshal(costRaw, &st.Cost)
 	_ = json.Unmarshal(progRaw, &st.Progress)
 	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
-		return UpgradeStructureResponse{}, err
-	}
-
-	ev, err := insertRegionEvent(ctx, tx, parentH3, "StructureUpgraded", map[string]any{
-		"structure_id": st.ID,
-		"h3_index":     st.H3Index,
-		"username":     username,
-		"kind":         st.Kind,
-		"new_level":    spec.NextLevel,
-		"title":        spec.Title,
-	})
-	if err != nil {
 		return UpgradeStructureResponse{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -335,10 +329,395 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 		return UpgradeStructureResponse{}, err
 	}
 	return UpgradeStructureResponse{
+		Structure: st,
+		Title:     spec.Title,
+		Player:    profile,
+	}, nil
+}
+
+// ContributeUpgradeResponse is returned after contributing resources or coins to upgrade scaffolding.
+type ContributeUpgradeResponse struct {
+	Structure      domain.StructureDTO  `json:"structure"`
+	Applied        domain.Resources     `json:"applied"`
+	CoinsApplied   int                  `json:"coins_applied"`
+	Completed      bool                 `json:"completed"`
+	EraScoreGained int                  `json:"era_score_gained"`
+	Player         domain.PlayerProfile `json:"player"`
+}
+
+// ContributeUpgrade accepts partial or full contributions to an 'upgrading' structure.
+func (s *StructureService) ContributeUpgrade(ctx context.Context, playerID, structureID string, offer domain.Resources, offerCoins int) (ContributeUpgradeResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	if offer.HasNegative() || offerCoins < 0 {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusBadRequest, "invalid_amount", "contributions must be non-negative")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var st domain.StructureDTO
+	var costRaw, progRaw, upgCostRaw, upgProgRaw []byte
+	var targetLv *int
+	var upgCoinCost, upgCoinProg int
+	var parentH3 string
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at,
+		       st.upgrade_target_level, st.upgrade_cost, st.upgrade_progress,
+		       COALESCE(st.upgrade_coin_cost, 0), COALESCE(st.upgrade_coin_progress, 0),
+		       h.parent_h3
+		FROM structures st
+		JOIN hexes h ON h.h3_index = st.h3_index
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
+		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt,
+		&targetLv, &upgCostRaw, &upgProgRaw, &upgCoinCost, &upgCoinProg, &parentH3,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ContributeUpgradeResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return ContributeUpgradeResponse{}, err
+	}
+	if st.Status != "upgrading" || targetLv == nil {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusConflict, "not_upgrading", "this structure does not have active upgrade scaffolding")
+	}
+
+	var factionID, username string
+	var playerResRaw []byte
+	var playerCoins int
+	var lastH3, homeID *string
+	if err := tx.QueryRow(ctx, `
+		SELECT faction_id::text, username, resources, coins, home_structure_id::text,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+		FROM players WHERE id = $1 FOR UPDATE
+	`, playerID).Scan(&factionID, &username, &playerResRaw, &playerCoins, &homeID, &lastH3); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	if factionID != st.FactionID {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "you can only upgrade your faction's structures")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before contributing")
+	}
+	dist, err := geo.GridDistance(*lastH3, st.H3Index)
+	if err != nil || dist > s.cfg.InteractionRadius {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to contribute to this upgrade")
+	}
+	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+
+	var playerRes, upgCost, upgProg domain.Resources
+	_ = json.Unmarshal(playerResRaw, &playerRes)
+	_ = json.Unmarshal(upgCostRaw, &upgCost)
+	_ = json.Unmarshal(upgProgRaw, &upgProg)
+
+	applied := offer.ClampToRemaining(upgCost, upgProg)
+	if applied.Food > playerRes.Food {
+		applied.Food = playerRes.Food
+	}
+	if applied.Wood > playerRes.Wood {
+		applied.Wood = playerRes.Wood
+	}
+	if applied.Stone > playerRes.Stone {
+		applied.Stone = playerRes.Stone
+	}
+	if applied.Science > playerRes.Science {
+		applied.Science = playerRes.Science
+	}
+	remCoins := max(0, upgCoinCost-upgCoinProg)
+	coinsApplied := offerCoins
+	if coinsApplied > remCoins {
+		coinsApplied = remCoins
+	}
+	if coinsApplied > playerCoins {
+		coinsApplied = playerCoins
+	}
+	if !applied.HasPositive() && coinsApplied <= 0 {
+		return ContributeUpgradeResponse{}, newAppError(http.StatusBadRequest, "nothing_contributed", "no needed resources or Coins available to contribute")
+	}
+
+	newPlayerResRaw, _ := json.Marshal(playerRes.Sub(applied))
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins - $2 WHERE id = $3`, newPlayerResRaw, coinsApplied, playerID); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	if coinsApplied > 0 {
+		ref := st.ID
+		if err := recordCoinLedger(ctx, tx, playerID, -coinsApplied, "structure_upgrade", &ref); err != nil {
+			return ContributeUpgradeResponse{}, err
+		}
+	}
+	appliedRaw, _ := json.Marshal(applied)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO structure_upgrade_contributions (structure_id, player_id, resources, coins)
+		VALUES ($1, $2, $3, $4)
+	`, st.ID, playerID, appliedRaw, coinsApplied); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	if err := upsertStructureShare(ctx, tx, st.ID, playerID, applied, 0); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+
+	newProg := upgProg.Add(applied)
+	newCoinProg := upgCoinProg + coinsApplied
+	completed := newProg.Meets(upgCost) && newCoinProg >= upgCoinCost
+	eraGained := 0
+	var ev eventbus.Event
+
+	if completed {
+		spec, _ := FindNextStructureUpgrade(st.Kind, st.Level)
+		newVision := st.VisionRadius
+		newBuild := st.BuildRadius
+		if spec.NewVisionRadius > newVision {
+			newVision = spec.NewVisionRadius
+		}
+		if spec.NewBuildRadius > newBuild {
+			newBuild = spec.NewBuildRadius
+		}
+		newLevel := *targetLv
+		if _, err := tx.Exec(ctx, `
+			UPDATE structures
+			SET status = 'active',
+			    level = $1,
+			    vision_radius = $2,
+			    build_radius = $3,
+			    last_produced_at = now(),
+			    upgrade_target_level = NULL,
+			    upgrade_cost = NULL,
+			    upgrade_progress = NULL,
+			    upgrade_coin_cost = 0,
+			    upgrade_coin_progress = 0
+			WHERE id = $4
+		`, newLevel, newVision, newBuild, st.ID); err != nil {
+			return ContributeUpgradeResponse{}, err
+		}
+		_, _ = tx.Exec(ctx, `DELETE FROM structure_upgrade_contributions WHERE structure_id = $1`, st.ID)
+		_, _ = recomputeSoleFunded(ctx, tx, st.ID, st.Kind)
+		eraGained = UpgradeEraReward
+		if _, err := tx.Exec(ctx, `UPDATE players SET era_score = era_score + $1 WHERE id = $2`, eraGained, playerID); err != nil {
+			return ContributeUpgradeResponse{}, err
+		}
+		_, _ = grantEraRewards(ctx, tx, playerID)
+		now := time.Now().UTC()
+		st.Status = "active"
+		st.Level = newLevel
+		st.VisionRadius = newVision
+		st.BuildRadius = newBuild
+		st.LastProducedAt = &now
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureUpgraded", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"new_level":    newLevel,
+			"title":        spec.Title,
+			"username":     username,
+		})
+	} else {
+		newProgRaw, _ := json.Marshal(newProg)
+		if _, err := tx.Exec(ctx, `
+			UPDATE structures
+			SET upgrade_progress = $1, upgrade_coin_progress = $2
+			WHERE id = $3
+		`, newProgRaw, newCoinProg, st.ID); err != nil {
+			return ContributeUpgradeResponse{}, err
+		}
+		ev, err = insertRegionEvent(ctx, tx, parentH3, "StructureContributed", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"username":     username,
+		})
+	}
+	if err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	_ = json.Unmarshal(costRaw, &st.Cost)
+	_ = json.Unmarshal(progRaw, &st.Progress)
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	if s.bus != nil {
+		s.bus.Publish(ctx, ev)
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return ContributeUpgradeResponse{}, err
+	}
+	return ContributeUpgradeResponse{
 		Structure:      st,
-		Title:          spec.Title,
-		EraScoreGained: UpgradeEraReward,
+		Applied:        applied,
+		CoinsApplied:   coinsApplied,
+		Completed:      completed,
+		EraScoreGained: eraGained,
 		Player:         profile,
+	}, nil
+}
+
+// CancelStructureUpgrade cancels active upgrade scaffolding (owner only, k <= 1) and
+// refunds 100% of every contributor's resources and coins.
+func (s *StructureService) CancelStructureUpgrade(ctx context.Context, playerID, structureID string) (UpgradeStructureResponse, error) {
+	if _, err := uuid.Parse(structureID); err != nil {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var st domain.StructureDTO
+	var costRaw, progRaw []byte
+	err = tx.QueryRow(ctx, `
+		SELECT st.id::text, st.h3_index, st.faction_id::text, st.builder_id::text, st.kind, st.status,
+		       st.cost, st.progress, st.vision_radius, st.build_radius, st.level,
+		       st.stored_food, st.last_produced_at, st.created_at, st.completed_at
+		FROM structures st
+		WHERE st.id = $1
+		FOR UPDATE OF st
+	`, structureID).Scan(
+		&st.ID, &st.H3Index, &st.FactionID, &st.BuilderID, &st.Kind, &st.Status,
+		&costRaw, &progRaw, &st.VisionRadius, &st.BuildRadius, &st.Level,
+		&st.StoredFood, &st.LastProducedAt, &st.CreatedAt, &st.CompletedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return UpgradeStructureResponse{}, newAppError(http.StatusNotFound, "structure_not_found", "structure does not exist")
+		}
+		return UpgradeStructureResponse{}, err
+	}
+	if st.Status != "upgrading" {
+		return UpgradeStructureResponse{}, newAppError(http.StatusConflict, "not_upgrading", "this structure does not have active upgrade scaffolding")
+	}
+
+	var factionID string
+	var lastH3, homeID *string
+	if err := tx.QueryRow(ctx, `
+		SELECT faction_id::text, home_structure_id::text,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END
+		FROM players WHERE id = $1 FOR UPDATE
+	`, playerID).Scan(&factionID, &homeID, &lastH3); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if factionID != st.FactionID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "wrong_faction", "wrong faction")
+	}
+	if lastH3 == nil || *lastH3 == "" {
+		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location first")
+	}
+	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to cancel upgrade scaffolding")
+	}
+	var hasShare bool
+	_ = tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM structure_shares
+			WHERE structure_id = $1 AND player_id = $2
+			  AND (wood + stone + food + granary_food_fed) > 0
+		)
+	`, st.ID, playerID).Scan(&hasShare)
+	if !hasShare && st.BuilderID != playerID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only an existing owner can cancel this upgrade")
+	}
+
+	// Refund 100% of every contributor's resources & coins from structure_upgrade_contributions.
+	cRows, err := tx.Query(ctx, `
+		SELECT player_id::text, resources, coins
+		FROM structure_upgrade_contributions
+		WHERE structure_id = $1
+	`, st.ID)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	type refundRow struct {
+		pid   string
+		res   domain.Resources
+		coins int
+	}
+	refunds := map[string]refundRow{}
+	for cRows.Next() {
+		var pid string
+		var raw []byte
+		var c int
+		if sErr := cRows.Scan(&pid, &raw, &c); sErr != nil {
+			cRows.Close()
+			return UpgradeStructureResponse{}, sErr
+		}
+		var r domain.Resources
+		_ = json.Unmarshal(raw, &r)
+		cur := refunds[pid]
+		cur.pid = pid
+		cur.res = cur.res.Add(r)
+		cur.coins += c
+		refunds[pid] = cur
+	}
+	cRows.Close()
+	for pid, ref := range refunds {
+		var pRaw []byte
+		if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, pid).Scan(&pRaw); err != nil {
+			continue
+		}
+		var pr domain.Resources
+		_ = json.Unmarshal(pRaw, &pr)
+		updRaw, _ := json.Marshal(pr.Add(ref.res))
+		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, updRaw, ref.coins, pid); err != nil {
+			return UpgradeStructureResponse{}, err
+		}
+		if ref.coins > 0 {
+			sref := st.ID
+			_ = recordCoinLedger(ctx, tx, pid, ref.coins, "upgrade_refund", &sref)
+		}
+		// Reverse equity shares granted by the cancelled upgrade contributions.
+		_, _ = tx.Exec(ctx, `
+			UPDATE structure_shares
+			SET wood = GREATEST(0, wood - $1),
+			    stone = GREATEST(0, stone - $2),
+			    food = GREATEST(0, food - $3),
+			    updated_at = now()
+			WHERE structure_id = $4 AND player_id = $5
+		`, ref.res.Wood, ref.res.Stone, ref.res.Food, st.ID, pid)
+	}
+	_, _ = tx.Exec(ctx, `DELETE FROM structure_upgrade_contributions WHERE structure_id = $1`, st.ID)
+	if _, err := tx.Exec(ctx, `
+		UPDATE structures
+		SET status = 'active',
+		    upgrade_target_level = NULL,
+		    upgrade_cost = NULL,
+		    upgrade_progress = NULL,
+		    upgrade_coin_cost = 0,
+		    upgrade_coin_progress = 0
+		WHERE id = $1
+	`, st.ID); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	_, _ = recomputeSoleFunded(ctx, tx, st.ID, st.Kind)
+	st.Status = "active"
+	_ = json.Unmarshal(costRaw, &st.Cost)
+	_ = json.Unmarshal(progRaw, &st.Progress)
+	if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	profile, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	return UpgradeStructureResponse{
+		Structure: st,
+		Player:    profile,
 	}, nil
 }
 
@@ -396,6 +775,9 @@ func (s *StructureService) collectStructureOutputWithScale(
 	}
 	if st.Status != "active" {
 		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction before collecting")
+	}
+	if calTitle, hasCal, _ := structureHasActiveCalamity(ctx, tx, st.ID); hasCal {
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusConflict, "calamity_active", fmt.Sprintf("fix %s before collecting output", calTitle))
 	}
 
 	var factionID, username string

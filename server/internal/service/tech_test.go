@@ -110,14 +110,32 @@ func TestTechTreePostgresResearchGatingAndReset(t *testing.T) {
 		requireSecurityErrorCode(t, err, "prereq_required")
 	}
 
+	completeActiveWalk := func(techID string) ResearchTechResponse {
+		t.Helper()
+		r, rErr := world.ResearchTech(ctx, playerID, techID)
+		if rErr != nil {
+			t.Fatalf("start research %s failed: %v", techID, rErr)
+		}
+		if !r.Started || r.Player.ActiveResearch == nil {
+			t.Fatalf("expected active research started for %s, got %+v", techID, r)
+		}
+		tx, tErr := pool.Begin(ctx)
+		if tErr != nil {
+			t.Fatal(tErr)
+		}
+		done, _, aErr := advanceActiveTechResearchTx(ctx, tx, playerID, "tester", r.Player.ActiveResearch.RequiredMeters, time.Now().UTC())
+		if aErr != nil || done == "" {
+			_ = tx.Rollback(ctx)
+			t.Fatalf("advance research %s failed: done=%q err=%v", techID, done, aErr)
+		}
+		if cErr := tx.Commit(ctx); cErr != nil {
+			t.Fatal(cErr)
+		}
+		return r
+	}
+
 	// Research masonry -> duplicate rejected.
-	resp, err := world.ResearchTech(ctx, playerID, "masonry")
-	if err != nil {
-		t.Fatalf("research masonry failed: %v", err)
-	}
-	if resp.EraScoreGained != TechEraReward {
-		t.Fatalf("era gained = %d, want %d", resp.EraScoreGained, TechEraReward)
-	}
+	_ = completeActiveWalk("masonry")
 	if _, err := world.ResearchTech(ctx, playerID, "masonry"); err == nil {
 		t.Fatal("expected duplicate masonry research to fail")
 	} else {
@@ -125,22 +143,17 @@ func TestTechTreePostgresResearchGatingAndReset(t *testing.T) {
 	}
 
 	// Unlock currency_guilds -> deducts coins & logs ledger.
-	if _, err := world.ResearchTech(ctx, playerID, "currency_guilds"); err != nil {
-		t.Fatalf("research currency_guilds failed: %v", err)
-	}
+	_ = completeActiveWalk("currency_guilds")
 	// Research grand_architecture -> antiquities -> repeatable golden_age.
-	if _, err := world.ResearchTech(ctx, playerID, "grand_architecture"); err != nil {
-		t.Fatalf("research grand_architecture failed: %v", err)
-	}
-	if _, err := world.ResearchTech(ctx, playerID, "antiquities"); err != nil {
-		t.Fatalf("research antiquities failed: %v", err)
-	}
-	gaResp, err := world.ResearchTech(ctx, playerID, "golden_age")
+	_ = completeActiveWalk("grand_architecture")
+	_ = completeActiveWalk("antiquities")
+	_ = completeActiveWalk("golden_age")
+	gaPlayer, err := loadPlayerProfile(ctx, pool, playerID)
 	if err != nil {
-		t.Fatalf("research golden_age failed: %v", err)
+		t.Fatal(err)
 	}
-	if gaResp.GoldenAgeUntil == nil || !gaResp.GoldenAgeUntil.After(time.Now().UTC()) {
-		t.Fatalf("expected active golden age after researching golden_age, got %+v", gaResp)
+	if gaPlayer.GoldenAgeExpiresAt == nil || !gaPlayer.GoldenAgeExpiresAt.After(time.Now().UTC()) {
+		t.Fatalf("expected active golden age after completing golden_age walk, got %+v", gaPlayer)
 	}
 
 	// Reset clears techs and golden age.

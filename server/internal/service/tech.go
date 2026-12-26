@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"civ-server/internal/domain"
+	"civ-server/internal/eventbus"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -519,8 +520,71 @@ func sortedUnlockedTechs(unlocked map[string]bool) []string {
 	return out
 }
 
-func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, now time.Time) domain.TechTreeDTO {
+// WalkMetersForTechEra returns the mandatory outdoor walking distance to unlock a tech of the given Era.
+func WalkMetersForTechEra(era int) float64 {
+	switch era {
+	case 1:
+		return 3000
+	case 2:
+		return 6000
+	case 3:
+		return 12000
+	case 4:
+		return 20000
+	case 5:
+		return 30000
+	case 6:
+		return 40000
+	default:
+		return 50000
+	}
+}
+
+func loadActiveTechResearch(ctx context.Context, q querier, playerID string) (*domain.ActiveTechResearchDTO, error) {
+	var a domain.ActiveTechResearchDTO
+	err := q.QueryRow(ctx, `
+		SELECT tech_id, required_meters, walked_meters, paid_science, paid_coins, paid_food, started_at
+		FROM player_tech_research
+		WHERE player_id = $1 AND is_active = TRUE
+		LIMIT 1
+	`, playerID).Scan(&a.TechID, &a.RequiredMeters, &a.WalkedMeters, &a.PaidScience, &a.PaidCoins, &a.PaidFood, &a.StartedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if spec, ok := findTechSpec(a.TechID); ok {
+		a.Title = spec.Title
+		a.SpriteKey = spec.SpriteKey
+		a.Era = spec.Era
+	}
+	return &a, nil
+}
+
+func loadSavedTechWalkMeters(ctx context.Context, q querier, playerID string) map[string]float64 {
+	out := make(map[string]float64)
+	rows, err := q.Query(ctx, `SELECT tech_id, walked_meters FROM player_tech_research WHERE player_id = $1`, playerID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var m float64
+		if rows.Scan(&id, &m) == nil && m > 0 {
+			out[id] = m
+		}
+	}
+	return out
+}
+
+func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, savedMeters map[string]float64, now time.Time) domain.TechTreeDTO {
 	era := player.EraProgress.Era
+	activeID := ""
+	if player.ActiveResearch != nil {
+		activeID = player.ActiveResearch.TechID
+	}
 	nodes := make([]domain.TechNodeDTO, 0, len(TechCatalog))
 	for _, spec := range TechCatalog {
 		prereqs := spec.Prereqs
@@ -528,6 +592,7 @@ func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, now
 			prereqs = []string{}
 		}
 		isUnlocked := !spec.Repeatable && unlocked[spec.ID]
+		inProgress := activeID != "" && activeID == spec.ID
 		prereqsMet := true
 		for _, pre := range prereqs {
 			if !unlocked[pre] {
@@ -540,31 +605,39 @@ func buildTechTreeDTO(player domain.PlayerProfile, unlocked map[string]bool, now
 		affordable := player.Resources.Science >= scienceCost &&
 			player.Coins >= spec.CoinCost &&
 			player.Resources.Food >= spec.FoodCost
-		canResearch := (!isUnlocked) && eraMet && prereqsMet && affordable
+		canResearch := (!isUnlocked) && (!inProgress) && activeID == "" && eraMet && prereqsMet && affordable
+		savedM := 0.0
+		if savedMeters != nil {
+			savedM = savedMeters[spec.ID]
+		}
 		nodes = append(nodes, domain.TechNodeDTO{
-			ID:               spec.ID,
-			Era:              spec.Era,
-			EraName:          spec.EraName,
-			Title:            spec.Title,
-			Subtitle:         spec.Subtitle,
-			Description:      spec.Description,
-			SpriteKey:        spec.SpriteKey,
-			ScienceCost:      scienceCost,
-			CoinCost:         spec.CoinCost,
-			FoodCost:         spec.FoodCost,
-			Prereqs:          prereqs,
-			UnlocksStructure: spec.UnlocksStructure,
-			Repeatable:       spec.Repeatable,
-			Unlocked:         isUnlocked,
-			EraMet:           eraMet,
-			PrereqsMet:       prereqsMet,
-			Affordable:       affordable,
-			CanResearch:      canResearch,
+			ID:                 spec.ID,
+			Era:                spec.Era,
+			EraName:            spec.EraName,
+			Title:              spec.Title,
+			Subtitle:           spec.Subtitle,
+			Description:        spec.Description,
+			SpriteKey:          spec.SpriteKey,
+			ScienceCost:        scienceCost,
+			CoinCost:           spec.CoinCost,
+			FoodCost:           spec.FoodCost,
+			RequiredWalkMeters: WalkMetersForTechEra(spec.Era),
+			SavedWalkedMeters:  savedM,
+			Prereqs:            prereqs,
+			UnlocksStructure:   spec.UnlocksStructure,
+			Repeatable:         spec.Repeatable,
+			Unlocked:           isUnlocked,
+			InProgress:         inProgress,
+			EraMet:             eraMet,
+			PrereqsMet:         prereqsMet,
+			Affordable:         affordable,
+			CanResearch:        canResearch,
 		})
 	}
 	return domain.TechTreeDTO{
 		CurrentEra:         era,
 		CurrentEraName:     player.EraProgress.Name,
+		ActiveResearch:     player.ActiveResearch,
 		GoldenAgeExpiresAt: player.GoldenAgeExpiresAt,
 		FutureTechRank:     player.FutureTechRank,
 		UnlockedCount:      len(unlocked),
@@ -583,9 +656,11 @@ func countNonRepeatableTechs() int {
 	return n
 }
 
-// ResearchTechResponse is returned after researching a technology or activating a repeatable sink.
+// ResearchTechResponse is returned after starting, completing, or cancelling tech research.
 type ResearchTechResponse struct {
 	TechID         string               `json:"tech_id"`
+	Started        bool                 `json:"started,omitempty"`
+	Completed      bool                 `json:"completed,omitempty"`
 	EraScoreGained int                  `json:"era_score_gained"`
 	GoldenAgeUntil *time.Time           `json:"golden_age_expires_at,omitempty"`
 	FutureTechRank int                  `json:"future_tech_rank,omitempty"`
@@ -604,10 +679,114 @@ func (s *WorldService) GetTechTree(ctx context.Context, playerID string) (domain
 	for _, id := range player.UnlockedTechs {
 		unlocked[id] = true
 	}
-	return buildTechTreeDTO(player, unlocked, now), nil
+	saved := loadSavedTechWalkMeters(ctx, s.pool, playerID)
+	return buildTechTreeDTO(player, unlocked, saved, now), nil
 }
 
-// ResearchTech unlocks a technology (or activates repeatable Golden Age / Future Tech) inside a transaction.
+// completeTechResearchTx finalizes a tech unlock (or repeatable Golden Age / Future Tech).
+func completeTechResearchTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	playerID, username string,
+	spec TechSpec,
+	now time.Time,
+) (int, *time.Time, int, eventbus.Event, error) {
+	var goldenUntil *time.Time
+	var futureRank int
+	if err := tx.QueryRow(ctx, `SELECT golden_age_expires_at, future_tech_rank FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&goldenUntil, &futureRank); err != nil {
+		return 0, nil, 0, eventbus.Event{}, err
+	}
+	eraGained := TechEraReward
+	if spec.ID == "future_tech" {
+		eraGained = FutureTechEraReward
+		futureRank++
+	}
+	if spec.ID == "golden_age" || spec.ID == "future_tech" {
+		base := now
+		if goldenUntil != nil && goldenUntil.After(now) {
+			base = *goldenUntil
+		}
+		exp := base.Add(GoldenAgeDuration)
+		goldenUntil = &exp
+	} else {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO player_techs (player_id, tech_id, unlocked_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT DO NOTHING
+		`, playerID, spec.ID, now); err != nil {
+			return 0, nil, 0, eventbus.Event{}, fmt.Errorf("insert player_techs: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM player_tech_research WHERE player_id = $1 AND tech_id = $2`, playerID, spec.ID); err != nil {
+		return 0, nil, 0, eventbus.Event{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE players
+		SET era_score = era_score + $1,
+		    golden_age_expires_at = $2,
+		    future_tech_rank = $3
+		WHERE id = $4
+	`, eraGained, goldenUntil, futureRank, playerID); err != nil {
+		return 0, nil, 0, eventbus.Event{}, fmt.Errorf("update player for completed tech: %w", err)
+	}
+	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
+		return 0, nil, 0, eventbus.Event{}, err
+	}
+	ev, err := insertRegionEvent(ctx, tx, "", "TechResearched", map[string]any{
+		"player_id": playerID,
+		"username":  username,
+		"tech_id":   spec.ID,
+		"title":     spec.Title,
+		"era":       spec.Era,
+	})
+	if err != nil {
+		return 0, nil, 0, eventbus.Event{}, err
+	}
+	return eraGained, goldenUntil, futureRank, ev, nil
+}
+
+// advanceActiveTechResearchTx credits accepted outdoor walking distance to the player's
+// active research project, unlocking it automatically once required_meters is reached.
+func advanceActiveTechResearchTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	playerID, username string,
+	distanceGainedM float64,
+	now time.Time,
+) (completedTitle string, ev *eventbus.Event, err error) {
+	if distanceGainedM <= 0 {
+		return "", nil, nil
+	}
+	var techID string
+	var reqM, curM float64
+	qErr := tx.QueryRow(ctx, `
+		UPDATE player_tech_research
+		SET walked_meters = walked_meters + $2, updated_at = $3
+		WHERE player_id = $1 AND is_active = TRUE
+		RETURNING tech_id, required_meters, walked_meters
+	`, playerID, distanceGainedM, now).Scan(&techID, &reqM, &curM)
+	if qErr != nil {
+		if errors.Is(qErr, pgx.ErrNoRows) {
+			return "", nil, nil
+		}
+		return "", nil, qErr
+	}
+	if curM < reqM {
+		return "", nil, nil
+	}
+	spec, ok := findTechSpec(techID)
+	if !ok {
+		return "", nil, nil
+	}
+	_, _, _, doneEv, cErr := completeTechResearchTx(ctx, tx, playerID, username, spec, now)
+	if cErr != nil {
+		return "", nil, cErr
+	}
+	return spec.Title, &doneEv, nil
+}
+
+// ResearchTech pays upfront resources and starts a mandatory walk-to-research project.
+// If the player already has enough saved walked_meters for that tech, it completes immediately.
 func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string) (ResearchTechResponse, error) {
 	spec, ok := findTechSpec(techID)
 	if !ok {
@@ -621,20 +800,26 @@ func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var username, factionID string
+	var username string
 	var resRaw []byte
-	var coins, eraScore, futureRank int
-	var goldenUntil *time.Time
+	var coins, eraScore int
 	if err := tx.QueryRow(ctx, `
-		SELECT username, faction_id::text, resources, coins, era_score, golden_age_expires_at, future_tech_rank
+		SELECT username, resources, coins, era_score
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&username, &factionID, &resRaw, &coins, &eraScore, &goldenUntil, &futureRank); err != nil {
+	`, playerID).Scan(&username, &resRaw, &coins, &eraScore); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ResearchTechResponse{}, newAppError(http.StatusNotFound, "player_not_found", "player does not exist")
 		}
 		return ResearchTechResponse{}, fmt.Errorf("lock player for tech research: %w", err)
+	}
+
+	var activeTechID string
+	if aErr := tx.QueryRow(ctx, `
+		SELECT tech_id FROM player_tech_research WHERE player_id = $1 AND is_active = TRUE LIMIT 1
+	`, playerID).Scan(&activeTechID); aErr == nil && activeTechID != "" {
+		return ResearchTechResponse{}, newAppError(http.StatusConflict, "research_already_active", "finish or cancel your active research project first")
 	}
 
 	var res domain.Resources
@@ -688,41 +873,13 @@ func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string
 	res.Food -= spec.FoodCost
 	coins -= spec.CoinCost
 
-	eraGained := TechEraReward
-	if spec.ID == "future_tech" {
-		eraGained = FutureTechEraReward
-		futureRank++
-	}
-	if spec.ID == "golden_age" || spec.ID == "future_tech" {
-		base := now
-		if goldenUntil != nil && goldenUntil.After(now) {
-			base = *goldenUntil
-		}
-		exp := base.Add(GoldenAgeDuration)
-		goldenUntil = &exp
-	} else {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO player_techs (player_id, tech_id, unlocked_at)
-			VALUES ($1, $2, $3)
-		`, playerID, spec.ID, now); err != nil {
-			return ResearchTechResponse{}, fmt.Errorf("insert player_techs: %w", err)
-		}
-		unlocked[spec.ID] = true
-	}
-
 	newResRaw, err := json.Marshal(res)
 	if err != nil {
 		return ResearchTechResponse{}, err
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE players
-		SET resources = $1, coins = $2, era_score = era_score + $3,
-		    golden_age_expires_at = $4, future_tech_rank = $5
-		WHERE id = $6
-	`, newResRaw, coins, eraGained, goldenUntil, futureRank, playerID); err != nil {
-		return ResearchTechResponse{}, fmt.Errorf("update player for tech research: %w", err)
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, newResRaw, coins, playerID); err != nil {
+		return ResearchTechResponse{}, fmt.Errorf("deduct player resources for tech research: %w", err)
 	}
-
 	if spec.CoinCost > 0 {
 		ref := spec.ID
 		if err := recordCoinLedger(ctx, tx, playerID, -spec.CoinCost, "tech_research", &ref); err != nil {
@@ -730,39 +887,136 @@ func (s *WorldService) ResearchTech(ctx context.Context, playerID, techID string
 		}
 	}
 
-	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
-		return ResearchTechResponse{}, err
+	reqMeters := WalkMetersForTechEra(spec.Era)
+	var walkedM float64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO player_tech_research (
+			player_id, tech_id, is_active, required_meters, walked_meters,
+			paid_science, paid_coins, paid_food, started_at, updated_at
+		)
+		VALUES ($1, $2, TRUE, $3, 0, $4, $5, $6, $7, $7)
+		ON CONFLICT (player_id, tech_id) DO UPDATE
+		SET is_active = TRUE,
+		    required_meters = EXCLUDED.required_meters,
+		    paid_science = EXCLUDED.paid_science,
+		    paid_coins = EXCLUDED.paid_coins,
+		    paid_food = EXCLUDED.paid_food,
+		    started_at = EXCLUDED.started_at,
+		    updated_at = EXCLUDED.updated_at
+		RETURNING walked_meters
+	`, playerID, spec.ID, reqMeters, scienceCost, spec.CoinCost, spec.FoodCost, now).Scan(&walkedM); err != nil {
+		return ResearchTechResponse{}, fmt.Errorf("start tech research: %w", err)
 	}
 
-	ev, err := insertRegionEvent(ctx, tx, "", "TechResearched", map[string]any{
-		"player_id": playerID,
-		"username":  username,
-		"tech_id":   spec.ID,
-		"title":     spec.Title,
-		"era":       spec.Era,
-	})
-	if err != nil {
-		return ResearchTechResponse{}, err
+	started := true
+	completed := false
+	eraGained := 0
+	var goldenUntil *time.Time
+	futureRank := 0
+	var ev *eventbus.Event
+	if walkedM >= reqMeters {
+		var doneEv eventbus.Event
+		eraGained, goldenUntil, futureRank, doneEv, err = completeTechResearchTx(ctx, tx, playerID, username, spec, now)
+		if err != nil {
+			return ResearchTechResponse{}, err
+		}
+		unlocked[spec.ID] = true
+		ev = &doneEv
+		completed = true
+		started = false
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return ResearchTechResponse{}, fmt.Errorf("commit research tx: %w", err)
 	}
-	if s.bus != nil {
-		s.bus.Publish(ctx, ev)
+	if s.bus != nil && ev != nil {
+		s.bus.Publish(ctx, *ev)
 	}
 
 	player, err := loadPlayerProfile(ctx, s.pool, playerID)
 	if err != nil {
 		return ResearchTechResponse{}, err
 	}
+	saved := loadSavedTechWalkMeters(ctx, s.pool, playerID)
 	return ResearchTechResponse{
 		TechID:         spec.ID,
+		Started:        started,
+		Completed:      completed,
 		EraScoreGained: eraGained,
 		GoldenAgeUntil: goldenUntil,
 		FutureTechRank: futureRank,
-		Tree:           buildTechTreeDTO(player, unlocked, now),
+		Tree:           buildTechTreeDTO(player, unlocked, saved, now),
 		Player:         player,
+	}, nil
+}
+
+// CancelTechResearch cancels the player's active research project, refunding 100% of paid
+// Science, Coins, and Food while preserving walked_meters so progress can be resumed later.
+func (s *WorldService) CancelTechResearch(ctx context.Context, playerID string) (ResearchTechResponse, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ResearchTechResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var resRaw []byte
+	var coins int
+	if err := tx.QueryRow(ctx, `SELECT resources, coins FROM players WHERE id = $1 FOR UPDATE`, playerID).Scan(&resRaw, &coins); err != nil {
+		return ResearchTechResponse{}, err
+	}
+	var techID string
+	var paidSci, paidCoins, paidFood int
+	if err := tx.QueryRow(ctx, `
+		SELECT tech_id, paid_science, paid_coins, paid_food
+		FROM player_tech_research
+		WHERE player_id = $1 AND is_active = TRUE
+		FOR UPDATE
+	`, playerID).Scan(&techID, &paidSci, &paidCoins, &paidFood); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ResearchTechResponse{}, newAppError(http.StatusNotFound, "no_active_research", "no active research project to cancel")
+		}
+		return ResearchTechResponse{}, err
+	}
+
+	var curRes domain.Resources
+	_ = json.Unmarshal(resRaw, &curRes)
+	curRes.Science += paidSci
+	curRes.Food += paidFood
+	coins += paidCoins
+	newResRaw, _ := json.Marshal(curRes)
+	if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = $2 WHERE id = $3`, newResRaw, coins, playerID); err != nil {
+		return ResearchTechResponse{}, err
+	}
+	if paidCoins > 0 {
+		ref := techID
+		if err := recordCoinLedger(ctx, tx, playerID, paidCoins, "tech_refund", &ref); err != nil {
+			return ResearchTechResponse{}, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE player_tech_research
+		SET is_active = FALSE, paid_science = 0, paid_coins = 0, paid_food = 0, updated_at = now()
+		WHERE player_id = $1 AND tech_id = $2
+	`, playerID, techID); err != nil {
+		return ResearchTechResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ResearchTechResponse{}, err
+	}
+
+	player, err := loadPlayerProfile(ctx, s.pool, playerID)
+	if err != nil {
+		return ResearchTechResponse{}, err
+	}
+	unlocked := make(map[string]bool, len(player.UnlockedTechs))
+	for _, id := range player.UnlockedTechs {
+		unlocked[id] = true
+	}
+	saved := loadSavedTechWalkMeters(ctx, s.pool, playerID)
+	return ResearchTechResponse{
+		TechID: techID,
+		Tree:   buildTechTreeDTO(player, unlocked, saved, time.Now().UTC()),
+		Player: player,
 	}, nil
 }
 

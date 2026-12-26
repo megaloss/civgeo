@@ -21,7 +21,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +54,7 @@ fun TechTreeSheet(
     isBusy: Boolean,
     onRefresh: () -> Unit,
     onResearch: (String) -> Unit,
+    onCancelResearch: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -141,6 +144,39 @@ fun TechTreeSheet(
                         }
                     }
                     tree != null -> {
+                        val active = tree.activeResearch
+                        if (active != null) {
+                            val reqKm = active.requiredMeters / 1000.0
+                            val curKm = active.walkedMeters / 1000.0
+                            val frac = (active.walkedMeters / active.requiredMeters.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF0C8)),
+                                border = BorderStroke(1.5.dp, Color(0xFFD4A359)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Active Research: ${active.title} (Era ${active.era})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF3E2A1A),
+                                    )
+                                    Text(
+                                        text = String.format(java.util.Locale.US, "Walked %.2f / %.1f km to unlock", curKm, reqKm),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF6B5038),
+                                    )
+                                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedButton(
+                                        onClick = onCancelResearch,
+                                        enabled = !isBusy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Cancel (100% Refund • Walk Saved)")
+                                    }
+                                }
+                            }
+                        }
                         val grouped = tree.techs.groupBy { it.era }.toSortedMap()
                         val titlesById = tree.techs.associate { it.id to it.title }
                         Column(
@@ -286,6 +322,13 @@ private fun TechNodeCard(
                 if (node.foodCost > 0) {
                     TechCostPill(R.drawable.hud_food, "${node.foodCost}F", Color(0xFFFFF3E0))
                 }
+                val reqKm = kotlin.math.round(node.requiredWalkMeters / 1000.0).toInt()
+                val savedLabel = if (node.savedWalkedMeters > 0.0) {
+                    String.format(java.util.Locale.US, " (%.2f km saved)", node.savedWalkedMeters / 1000.0)
+                } else {
+                    ""
+                }
+                TechCostPill(R.drawable.hud_hub, "Walk $reqKm km$savedLabel", Color(0xFFE8F5E9))
             }
 
             if (node.prereqs.isNotEmpty() && !node.prereqsMet) {
@@ -309,11 +352,13 @@ private fun TechNodeCard(
                 ) {
                     Text(
                         when {
+                            node.inProgress -> "Walking to unlock..."
                             !node.eraMet -> "Reach Era ${node.era} (${node.eraName})"
                             !node.prereqsMet -> "Research prerequisites first"
                             !node.affordable -> "Need more Science / Coins / Food"
-                            node.repeatable -> "Activate ${node.title}"
-                            else -> "Research ${node.title}"
+                            !node.canResearch -> "Finish or cancel active research first"
+                            node.repeatable -> "Start ${node.title}"
+                            else -> "Start Research (Walk ${(node.requiredWalkMeters / 1000.0).toInt()} km)"
                         },
                     )
                 }

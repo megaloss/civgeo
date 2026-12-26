@@ -67,7 +67,7 @@ func EvaluatePlayerTerritory(
 			}
 
 			for _, cand := range factionStructures {
-				if cand.Status != "active" || res.ConnectedIDs[cand.ID] || !res.StakeIDs[cand.ID] {
+				if (cand.Status != "active" && cand.Status != "upgrading") || res.ConnectedIDs[cand.ID] || !res.StakeIDs[cand.ID] {
 					continue
 				}
 				dist, err := geo.GridDistance(cur.H3Index, cand.H3Index)
@@ -85,7 +85,7 @@ func EvaluatePlayerTerritory(
 			continue
 		}
 		connected := res.ConnectedIDs[st.ID]
-		if connected && st.Status == "active" && st.BuildRadius > 0 {
+		if connected && (st.Status == "active" || st.Status == "upgrading") && st.BuildRadius > 0 {
 			res.ConnectedSources = append(res.ConnectedSources, st)
 		}
 		if st.Status != "active" {
@@ -309,6 +309,9 @@ func populateStructureTerritoryAndShares(
 		return err
 	}
 	if err := populateWarehouseLockers(ctx, q, playerID, single); err != nil {
+		return err
+	}
+	if err := populateStructureExtras(ctx, q, single); err != nil {
 		return err
 	}
 	annotateStructuresInHomeRange(playerID, single)

@@ -805,6 +805,8 @@ fun WorldMapScreen(
             onPlaceHome = viewModel::placeHome,
             onCreateStructure = viewModel::createStructure,
             onContributeStructure = viewModel::contributeToStructure,
+            onContributeUpgrade = viewModel::contributeStructureUpgrade,
+            onCancelUpgrade = viewModel::cancelStructureUpgrade,
             onSelectStructure = viewModel::selectStructure,
             onHarvestFarm = viewModel::harvestFarm,
             onDepositFood = viewModel::depositFood,
@@ -843,6 +845,7 @@ fun WorldMapScreen(
                 isBusy = state.isSyncing,
                 onRefresh = viewModel::loadTechTree,
                 onResearch = viewModel::researchTech,
+                onCancelResearch = viewModel::cancelTechResearch,
                 onDismiss = { showTechTree = false },
             )
         }

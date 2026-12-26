@@ -22,12 +22,51 @@ const (
 	TrailRewardScience     = 12
 	TrailRewardEra         = 20
 	TrailRewardEachRes     = 10
-	StormCooldownDuration  = 72 * time.Hour
-	StormTTL               = 24 * time.Hour
-	StormRewardCoins       = 20
+	StormCooldownDuration  = 18 * time.Hour
+	StormTTL               = 48 * time.Hour
+	StormMaxActiveFaction  = 2
+	StormRewardCoins       = 15
 	StormRewardEra         = 15
 	StormStewardBonusFood  = 15
 )
+
+type calamityChoice struct {
+	Kind  string
+	Title string
+}
+
+func PickCalamityForStructure(structureKind string, seed int64) (calamityKind, title string) {
+	choices := map[string][]calamityChoice{
+		"academy": {
+			{Kind: "lice_outbreak", Title: "Royal Head Lice Outbreak"},
+			{Kind: "ink_gremlins", Title: "Runaway Ink Gremlins"},
+		},
+		"farm": {
+			{Kind: "locust_swarm", Title: "Hungry Polder Locusts"},
+			{Kind: "cabbage_gnomes", Title: "Cabbage-Stealing Gnomes"},
+		},
+		"workshop": {
+			{Kind: "beaver_dam", Title: "Beaver Dam in the Waterwheel"},
+			{Kind: "gale_sails", Title: "Gale-Twisted Sails"},
+		},
+		"harbor": {
+			{Kind: "duck_blockade", Title: "Grumpy Duck Blockade"},
+			{Kind: "driftwood_jam", Title: "Driftwood Lock Jam"},
+		},
+		"watchtower": {
+			{Kind: "polder_storm", Title: "Polder Storm"},
+		},
+	}
+	list := choices[structureKind]
+	if len(list) == 0 {
+		return "polder_storm", "Polder Storm"
+	}
+	idx := int(seed % int64(len(list)))
+	if idx < 0 {
+		idx = -idx
+	}
+	return list[idx].Kind, list[idx].Title
+}
 
 type trailCandidate struct {
 	H3Index     string
@@ -724,40 +763,44 @@ func EnsurePolderStorms(ctx context.Context, pool *pgxpool.Pool, now time.Time) 
 
 	cutoff := now.Add(-StormCooldownDuration)
 	for _, fid := range factionIDs {
-		var recent bool
+		var activeCount int
+		var startedRecently bool
 		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS(
-				SELECT 1 FROM polder_storms
-				WHERE faction_id = $1 AND (status = 'active' OR started_at >= $2)
-			)
-		`, fid, cutoff).Scan(&recent); err != nil {
+			SELECT COUNT(*) FILTER (WHERE status = 'active' AND expires_at > $2),
+			       COALESCE(BOOL_OR(started_at >= $3), FALSE)
+			FROM polder_storms
+			WHERE faction_id = $1
+		`, fid, now, cutoff).Scan(&activeCount, &startedRecently); err != nil {
 			return err
 		}
-		if recent {
+		if activeCount >= StormMaxActiveFaction || startedRecently {
 			continue
 		}
 		var sid, h3Idx, kind string
 		err := tx.QueryRow(ctx, `
-			SELECT id::text, h3_index, kind
-			FROM structures
-			WHERE faction_id = $1 AND status = 'active' AND kind IN ('watchtower', 'farm')
+			SELECT s.id::text, s.h3_index, s.kind
+			FROM structures s
+			WHERE s.faction_id = $1
+			  AND s.status = 'active'
+			  AND s.kind IN ('watchtower', 'farm', 'workshop', 'academy', 'harbor')
+			  AND NOT EXISTS (
+			      SELECT 1 FROM polder_storms ps
+			      WHERE ps.structure_id = s.id AND ps.status = 'active' AND ps.expires_at > $2
+			  )
 			ORDER BY random()
 			LIMIT 1
-		`, fid).Scan(&sid, &h3Idx, &kind)
+		`, fid, now).Scan(&sid, &h3Idx, &kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		title := "Polder Storm at Watchtower"
-		if kind == "farm" {
-			title = "Polder Storm at Farm"
-		}
+		calKind, title := PickCalamityForStructure(kind, now.UnixNano())
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO polder_storms (faction_id, structure_id, h3_index, title, status, reward_coins, reward_era, steward_bonus_food, started_at, expires_at)
-			VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8, $9)
-		`, fid, sid, h3Idx, title, StormRewardCoins, StormRewardEra, StormStewardBonusFood, now, now.Add(StormTTL)); err != nil {
+			INSERT INTO polder_storms (faction_id, structure_id, h3_index, title, calamity_kind, status, reward_coins, reward_era, steward_bonus_food, started_at, expires_at)
+			VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $9, $10)
+		`, fid, sid, h3Idx, title, calKind, StormRewardCoins, StormRewardEra, StormStewardBonusFood, now, now.Add(StormTTL)); err != nil {
 			return err
 		}
 		parentH3, _ := geo.ParentCell(h3Idx)
@@ -779,7 +822,7 @@ func queryVisiblePolderStorms(ctx context.Context, q querier, factionID string, 
 		cells = append(cells, c)
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id::text, structure_id::text, h3_index, title, status,
+		SELECT id::text, structure_id::text, h3_index, title, COALESCE(calamity_kind, 'polder_storm'), status,
 		       reward_coins, reward_era, steward_bonus_food, started_at, expires_at
 		FROM polder_storms
 		WHERE faction_id = $1 AND status = 'active' AND expires_at > now() AND h3_index = ANY($2)
@@ -792,7 +835,7 @@ func queryVisiblePolderStorms(ctx context.Context, q querier, factionID string, 
 	out := make([]domain.PolderStormDTO, 0)
 	for rows.Next() {
 		var d domain.PolderStormDTO
-		if err := rows.Scan(&d.ID, &d.StructureID, &d.H3Index, &d.Title, &d.Status, &d.RewardCoins, &d.RewardEra, &d.StewardBonusFood, &d.StartedAt, &d.ExpiresAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.StructureID, &d.H3Index, &d.Title, &d.CalamityKind, &d.Status, &d.RewardCoins, &d.RewardEra, &d.StewardBonusFood, &d.StartedAt, &d.ExpiresAt); err != nil {
 			return nil, err
 		}
 		if c, cErr := geo.CellCenter(d.H3Index); cErr == nil {
@@ -867,6 +910,10 @@ func (s *WorldService) ResolvePolderStorm(ctx context.Context, playerID, stormID
 	`, playerID, now, stormID); err != nil {
 		return ResolveStormResponse{}, err
 	}
+	// Resume passive production cleanly if last_produced_at was unset.
+	_, _ = tx.Exec(ctx, `
+		UPDATE structures SET last_produced_at = COALESCE(last_produced_at, $2) WHERE id = $1
+	`, structID, now)
 	if _, err := tx.Exec(ctx, `
 		UPDATE players SET coins = coins + $1, era_score = era_score + $2 WHERE id = $3
 	`, rCoins, rEra, playerID); err != nil {

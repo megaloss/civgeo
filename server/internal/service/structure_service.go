@@ -914,6 +914,9 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if st.Status != "active" {
 		return HarvestFarmResponse{}, newAppError(http.StatusConflict, "structure_not_active", "complete construction on this farm before harvesting")
 	}
+	if calTitle, hasCal, _ := structureHasActiveCalamity(ctx, tx, st.ID); hasCal {
+		return HarvestFarmResponse{}, newAppError(http.StatusConflict, "calamity_active", fmt.Sprintf("fix %s before harvesting this farm", calTitle))
+	}
 	if lastH3 == nil || *lastH3 == "" {
 		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before harvesting farms")
 	}

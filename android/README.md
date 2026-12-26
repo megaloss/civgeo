@@ -29,7 +29,7 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
   * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, wandering-event, lifecycle, Home, Relic, Granary, **Ready to Collect** passive output preview (25%/75% split & 50% non-owner gate), and private per-player **Warehouse Locker** deposit/withdraw controls.
   * `WorldMapScreen.kt` — Also houses the top-bar **Auto** Pocket Autopilot toggle pill and **`Pack X/Y`** total backpack capacity counter.
-  * `SocialHubSheet.kt` — 4-tab **Town Hub** bottom sheet (**Daily** 3-beacon trail starter, streak & 3 contracts, **Co-op** weekly faction project + resource contributions, **Feed** Town Chronicle, **Ranks** 4-category faction leaderboards).
+  * `SocialHubSheet.kt` & `StatsShareCard.kt` — 5-tab **Town Hub** bottom sheet (**Daily**, **Co-op**, **Feed**, **Ranks**, **Stats** with player/faction stats & `1080×1350` parchment PNG share card via `FileProvider`).
 
 ## Protected Minish Cap map stack (bottom → top)
 

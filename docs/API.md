@@ -458,6 +458,18 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+## v0.22.0 — Walk-to-Research Techs, Scaffolding Upgrades, Calamities & Stats
+* **`POST /api/v1/tech/{id}/research`** — Deducts full Science/Coins/Food upfront and starts a single active walk-to-research project (`3 / 6 / 12 / 20 / 30 / 40 / 50 km` by Era I–VII). Automatically unlocks via `UpdateLocation` once credited walking completes.
+* **`POST /api/v1/tech/cancel`** — Cancels active research with 100% resource/coin refund while preserving accumulated `walked_meters` for that tech.
+* **`POST /api/v1/structures/{id}/upgrade/start`** *(also legacy `/upgrade`)* — Owner-only (`share > 0` or `builder_id`) at `k <= 1`; moves structure to `upgrading` scaffolding (pauses output; keeps territory connected). Blocked by `409 calamity_active`.
+* **`POST /api/v1/structures/{id}/upgrade/contribute`** — Body: `{ "resources": {...}, "coins": n }`. Accepts partial or full co-op contributions toward scaffolding; completes at target level (`+25 Era`).
+* **`POST /api/v1/structures/{id}/upgrade/cancel`** — Owner-only at `k <= 1`; refunds 100% of all contributors' resources & coins and restores previous active level.
+* **`GET /api/v1/social/hub`** — Now includes `player_stats` and `faction_stats` (Era, `km`, hexes, Relics, Techs, structures, calamities fixed, trails, contracts, Wonders, Granary).
+* **Calamities (`POST /api/v1/storms/{id}/resolve`)** — `18h` cooldown, max `2` active, `48h` TTL across `farm`/`workshop`/`academy`/`harbor`/`watchtower`; pauses output (`409 calamity_active`); free walk-to-fix awards `+15 Coins, +15 Era`.
+* **Events**: Added `AutopilotHarvest` (`{"count"}`) and `StructureUpgradeStarted` (`{"kind"}`) to `region_events` public whitelist and Town Chronicle.
+
+---
+
 ## Domain Events (`region_events`)
 * `HarvestFestivalStarted`
 * `RelicSynthesized`

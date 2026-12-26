@@ -275,8 +275,23 @@ class CivApiClient(
     suspend fun researchTech(baseUrl: String, token: String, techId: String): ResearchTechResponse =
         postEmpty(baseUrl, "/api/v1/tech/$techId/research", token)
 
+    suspend fun cancelTechResearch(baseUrl: String, token: String): ResearchTechResponse =
+        postEmpty(baseUrl, "/api/v1/tech/cancel", token)
+
     suspend fun upgradeStructure(baseUrl: String, token: String, structureId: String): UpgradeStructureResponse =
-        postEmpty(baseUrl, "/api/v1/structures/$structureId/upgrade", token)
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/upgrade/start", token)
+
+    suspend fun contributeStructureUpgrade(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resources: Resources,
+        coins: Int,
+    ): ContributeUpgradeResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/upgrade/contribute", ContributeUpgradeRequest(resources, coins), token)
+
+    suspend fun cancelStructureUpgrade(baseUrl: String, token: String, structureId: String): UpgradeStructureResponse =
+        postEmpty(baseUrl, "/api/v1/structures/$structureId/upgrade/cancel", token)
 
     suspend fun collectStructure(baseUrl: String, token: String, structureId: String): CollectStructureResponse =
         postEmpty(baseUrl, "/api/v1/structures/$structureId/collect", token)

@@ -67,6 +67,7 @@ type LocationResponse struct {
 	BeaconActivated     bool                     `json:"beacon_activated"`
 	MovementAccepted    bool                     `json:"movement_accepted"`
 	LocationRevalidated bool                     `json:"location_revalidated"`
+	TechCompletedTitle  string                   `json:"tech_completed_title,omitempty"`
 	Autopilot           *AutopilotSummary        `json:"autopilot,omitempty"`
 	Hexes               []domain.HexDTO          `json:"hexes"`
 	Findings           []domain.FindingDTO        `json:"findings"`
@@ -340,6 +341,9 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err := populateWarehouseLockers(ctx, s.pool, playerID, visibleStructures); err != nil {
 		return BootstrapResponse{}, err
 	}
+	if err := populateStructureExtras(ctx, s.pool, visibleStructures); err != nil {
+		return BootstrapResponse{}, err
+	}
 	annotateStructuresInHomeRange(playerID, visibleStructures)
 
 	return BootstrapResponse{
@@ -432,6 +436,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM player_techs WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete player techs: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM player_tech_research WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete player tech research: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM warehouse_lockers WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete warehouse lockers on reset: %w", err)
@@ -1220,7 +1227,18 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	}
 
 	// Grant after both milestone and discovery updates so no later inventory write can overwrite Era rewards.
+	techCompletedTitle := ""
 	if movement.accepted {
+		if distanceGained > 0 {
+			if doneTitle, doneEv, rErr := advanceActiveTechResearchTx(ctx, tx, playerID, username, distanceGained, now); rErr != nil {
+				return LocationResponse{}, rErr
+			} else if doneTitle != "" {
+				techCompletedTitle = doneTitle
+				if doneEv != nil {
+					eventsToPublish = append(eventsToPublish, *doneEv)
+				}
+			}
+		}
 		if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
 			return LocationResponse{}, err
 		}
@@ -1374,6 +1392,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err := populateWarehouseLockers(ctx, s.pool, playerID, structures); err != nil {
 		return LocationResponse{}, err
 	}
+	if err := populateStructureExtras(ctx, s.pool, structures); err != nil {
+		return LocationResponse{}, err
+	}
 	annotateStructuresInHomeRange(playerID, structures)
 
 	var locHomePlaceH3 []string
@@ -1395,6 +1416,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		BeaconActivated:     beaconActivated,
 		MovementAccepted:    movement.accepted,
 		LocationRevalidated: revalidated,
+		TechCompletedTitle:  techCompletedTitle,
 		Autopilot:           autopilotSummary,
 		Hexes:              hexes,
 		Findings:           findings,

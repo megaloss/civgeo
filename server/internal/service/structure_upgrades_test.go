@@ -134,16 +134,22 @@ func TestStructureUpgradesPostgresTerrainCollectAndUpgrade(t *testing.T) {
 			col.Structure.Connected, col.Structure.InTerritory, col.Structure.StewardID, col.Structure.MyShareScore)
 	}
 
-	upg, err := svc.UpgradeStructure(ctx, playerID, wsID)
+	upgStart, err := svc.UpgradeStructure(ctx, playerID, wsID)
 	if err != nil {
-		t.Fatalf("upgrade workshop failed: %v", err)
+		t.Fatalf("start upgrade workshop failed: %v", err)
 	}
-	if upg.Structure.Level != 2 || upg.Title != "Steam Factory" || upg.EraScoreGained != UpgradeEraReward {
+	if upgStart.Structure.Status != "upgrading" || upgStart.Title != "Steam Factory" {
+		t.Fatalf("unexpected upgrade start response: %+v", upgStart)
+	}
+	upg, err := svc.ContributeUpgrade(ctx, playerID, wsID, domain.Resources{Wood: 60, Stone: 50}, 20)
+	if err != nil {
+		t.Fatalf("contribute upgrade workshop failed: %v", err)
+	}
+	if !upg.Completed || upg.Structure.Level != 2 || upg.EraScoreGained != UpgradeEraReward {
 		t.Fatalf("unexpected upgrade response: %+v", upg)
 	}
 	if !upg.Structure.Connected || !upg.Structure.InTerritory || upg.Structure.StewardID == nil || upg.Structure.MyShareScore <= 0 {
 		t.Fatalf("upgrade workshop missing territory/share metadata: connected=%v inTerr=%v steward=%v share=%v",
 			upg.Structure.Connected, upg.Structure.InTerritory, upg.Structure.StewardID, upg.Structure.MyShareScore)
 	}
-	_ = domain.Resources{}
 }

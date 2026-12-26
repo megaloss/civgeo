@@ -132,6 +132,7 @@ data class PlayerProfile(
     @SerialName("backpack_cap") val backpackCap: Int = 250,
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
     @SerialName("unlocked_techs") val unlockedTechs: List<String> = emptyList(),
+    @SerialName("active_research") val activeResearch: ActiveTechResearchDto? = null,
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     @SerialName("last_h3") val lastH3: String? = null,
@@ -312,6 +313,13 @@ data class StructureDto(
     @SerialName("my_stored_resources") val myStoredResources: Resources? = null,
     @SerialName("my_stored_total") val myStoredTotal: Int = 0,
     @SerialName("has_stored_items") val hasStoredItems: Boolean = false,
+    @SerialName("upgrade_target_level") val upgradeTargetLevel: Int? = null,
+    @SerialName("upgrade_cost") val upgradeCost: Resources? = null,
+    @SerialName("upgrade_progress") val upgradeProgress: Resources? = null,
+    @SerialName("upgrade_coin_cost") val upgradeCoinCost: Int = 0,
+    @SerialName("upgrade_coin_progress") val upgradeCoinProgress: Int = 0,
+    @SerialName("active_calamity_id") val activeCalamityId: String? = null,
+    @SerialName("active_calamity_title") val activeCalamityTitle: String? = null,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
     @SerialName("is_for_sale") val isForSale: Boolean = false,
@@ -468,6 +476,7 @@ data class LocationResponse(
     @SerialName("coins_gained") val coinsGained: Int = 0,
     @SerialName("beacon_activated") val beaconActivated: Boolean = false,
     @SerialName("movement_accepted") val movementAccepted: Boolean = false,
+    @SerialName("tech_completed_title") val techCompletedTitle: String = "",
     val autopilot: AutopilotSummaryDto? = null,
     val hexes: List<HexDto>,
     val findings: List<FindingDto>,
@@ -889,12 +898,55 @@ data class FactionLeaderboardsDto(
 )
 
 @Serializable
+data class PlayerStatsDto(
+    val username: String = "",
+    @SerialName("kin_name") val kinName: String = "",
+    @SerialName("avatar_sprite_key") val avatarSpriteKey: String = "",
+    val era: Int = 1,
+    @SerialName("era_name") val eraName: String = "Settler",
+    @SerialName("era_score") val eraScore: Int = 0,
+    @SerialName("walked_meters") val walkedMeters: Double = 0.0,
+    @SerialName("streak_days") val streakDays: Int = 0,
+    @SerialName("hexes_discovered") val hexesDiscovered: Int = 0,
+    @SerialName("first_discoveries") val firstDiscoveries: Int = 0,
+    @SerialName("relics_collected") val relicsCollected: Int = 0,
+    @SerialName("relics_total") val relicsTotal: Int = 31,
+    @SerialName("rare_relics_collected") val rareRelicsCollected: Int = 0,
+    @SerialName("techs_unlocked") val techsUnlocked: Int = 0,
+    @SerialName("techs_total") val techsTotal: Int = 0,
+    @SerialName("structures_built") val structuresBuilt: Int = 0,
+    @SerialName("structures_stewarded") val structuresStewarded: Int = 0,
+    @SerialName("calamities_fixed") val calamitiesFixed: Int = 0,
+    @SerialName("trails_completed") val trailsCompleted: Int = 0,
+    @SerialName("contracts_completed") val contractsCompleted: Int = 0,
+)
+
+@Serializable
+data class FactionStatsDto(
+    @SerialName("faction_name") val factionName: String = "",
+    @SerialName("member_count") val memberCount: Int = 0,
+    @SerialName("active_players_72h") val activePlayers72h: Int = 0,
+    val population: Int = 0,
+    @SerialName("unique_vision_hexes") val uniqueVisionHexes: Int = 0,
+    @SerialName("total_walked_meters") val totalWalkedMeters: Double = 0.0,
+    @SerialName("total_era_score") val totalEraScore: Int = 0,
+    @SerialName("total_structures") val totalStructures: Int = 0,
+    @SerialName("total_relics") val totalRelics: Int = 0,
+    @SerialName("wonders_completed") val wondersCompleted: Int = 0,
+    @SerialName("calamities_fixed") val calamitiesFixed: Int = 0,
+    @SerialName("granary_food") val granaryFood: Double = 0.0,
+    @SerialName("granary_cap") val granaryCap: Int = 0,
+)
+
+@Serializable
 data class SocialHubResponse(
     val streak: WalkStreakDto = WalkStreakDto(),
     val contracts: List<DailyContractDto> = emptyList(),
     @SerialName("weekly_project") val weeklyProject: WeeklyProjectDto,
     val chronicle: List<ChronicleEntryDto> = emptyList(),
     val leaderboards: FactionLeaderboardsDto = FactionLeaderboardsDto(),
+    @SerialName("player_stats") val playerStats: PlayerStatsDto? = null,
+    @SerialName("faction_stats") val factionStats: FactionStatsDto? = null,
 )
 
 @Serializable
@@ -971,6 +1023,7 @@ data class PolderStormDto(
     @SerialName("structure_id") val structureId: String,
     @SerialName("h3_index") val h3Index: String,
     val title: String,
+    @SerialName("calamity_kind") val calamityKind: String = "polder_storm",
     val status: String = "active",
     @SerialName("reward_coins") val rewardCoins: Int = 20,
     @SerialName("reward_era") val rewardEra: Int = 15,
@@ -999,6 +1052,20 @@ data class ResolveStormResponse(
 )
 
 @Serializable
+data class ActiveTechResearchDto(
+    @SerialName("tech_id") val techId: String,
+    val title: String = "",
+    @SerialName("sprite_key") val spriteKey: String = "hud_tech",
+    val era: Int = 1,
+    @SerialName("required_meters") val requiredMeters: Double = 3000.0,
+    @SerialName("walked_meters") val walkedMeters: Double = 0.0,
+    @SerialName("paid_science") val paidScience: Int = 0,
+    @SerialName("paid_coins") val paidCoins: Int = 0,
+    @SerialName("paid_food") val paidFood: Int = 0,
+    @SerialName("started_at") val startedAt: String = "",
+)
+
+@Serializable
 data class TechNodeDto(
     val id: String,
     val era: Int,
@@ -1010,10 +1077,13 @@ data class TechNodeDto(
     @SerialName("science_cost") val scienceCost: Int = 0,
     @SerialName("coin_cost") val coinCost: Int = 0,
     @SerialName("food_cost") val foodCost: Int = 0,
+    @SerialName("required_walk_meters") val requiredWalkMeters: Double = 3000.0,
+    @SerialName("saved_walked_meters") val savedWalkedMeters: Double = 0.0,
     val prereqs: List<String> = emptyList(),
     @SerialName("unlocks_structure") val unlocksStructure: String = "",
     val repeatable: Boolean = false,
     val unlocked: Boolean = false,
+    @SerialName("in_progress") val inProgress: Boolean = false,
     @SerialName("era_met") val eraMet: Boolean = false,
     @SerialName("prereqs_met") val prereqsMet: Boolean = false,
     val affordable: Boolean = false,
@@ -1024,6 +1094,7 @@ data class TechNodeDto(
 data class TechTreeDto(
     @SerialName("current_era") val currentEra: Int = 1,
     @SerialName("current_era_name") val currentEraName: String = "Settler",
+    @SerialName("active_research") val activeResearch: ActiveTechResearchDto? = null,
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     @SerialName("unlocked_count") val unlockedCount: Int = 0,
@@ -1034,10 +1105,28 @@ data class TechTreeDto(
 @Serializable
 data class ResearchTechResponse(
     @SerialName("tech_id") val techId: String,
+    val started: Boolean = false,
+    val completed: Boolean = false,
     @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     val tree: TechTreeDto,
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ContributeUpgradeRequest(
+    val resources: Resources = Resources(),
+    val coins: Int = 0,
+)
+
+@Serializable
+data class ContributeUpgradeResponse(
+    val structure: StructureDto,
+    val applied: Resources = Resources(),
+    @SerialName("coins_applied") val coinsApplied: Int = 0,
+    val completed: Boolean = false,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
     val player: PlayerProfile,
 )
 

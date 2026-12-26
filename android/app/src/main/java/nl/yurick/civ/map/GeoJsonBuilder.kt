@@ -140,6 +140,7 @@ object GeoJsonBuilder {
             else -> kind.replaceFirstChar { it.uppercase() }
         }
         val base = when {
+            status == "upgrading" -> "$name (Upgrading…)"
             status != "active" -> "$name (Building)"
             kind == "farm" && storedFood.toInt() >= 1 -> "$name (${storedFood.toInt()}F)"
             else -> name
@@ -545,7 +546,7 @@ object GeoJsonBuilder {
                         lon += 0.00010 * cos(angle)
                         lat += 0.00007 * sin(angle)
                     }
-                    val collectReady = s.hasCollectibleOutput(nowEpochMs, viewerPlayerId)
+                    val collectReady = s.activeCalamityId == null && s.hasCollectibleOutput(nowEpochMs, viewerPlayerId)
                     val collectIcon = when (s.kind) {
                         "farm" -> "hud_food"
                         "workshop" -> "hud_wood"

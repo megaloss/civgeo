@@ -106,6 +106,28 @@ object AlertNotifier {
         triggerVibration(context, settings)
     }
 
+    fun notifyAutopilotSummary(context: Context, title: String, text: String, settings: GameSettings) {
+        ensureChannels(context)
+        postNotification(
+            context = context,
+            id = 3100,
+            title = title,
+            text = text,
+        )
+        triggerVibration(context, settings)
+    }
+
+    fun notifyTechUnlocked(context: Context, techTitle: String, settings: GameSettings) {
+        ensureChannels(context)
+        postNotification(
+            context = context,
+            id = 3200 + (techTitle.hashCode() and 0x7FF),
+            title = "Research Complete!",
+            text = "$techTitle unlocked after your walk!",
+        )
+        triggerVibration(context, settings)
+    }
+
     fun notifyMilestone(context: Context, milestoneCode: String, settings: GameSettings) {
         if (!settings.alertMilestones) return
         ensureChannels(context)

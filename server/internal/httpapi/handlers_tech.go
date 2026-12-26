@@ -38,3 +38,18 @@ func handleResearchTech(world *service.WorldService, logger *slog.Logger) http.H
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
+
+func handleCancelTechResearch(world *service.WorldService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		resp, err := world.CancelTechResearch(r.Context(), playerID)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}

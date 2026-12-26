@@ -41,6 +41,7 @@ import nl.yurick.civ.data.RemoteMarketListingDto
 import nl.yurick.civ.data.ContributeWonderRequest
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import nl.yurick.civ.R
 
@@ -66,7 +67,7 @@ fun SocialHubSheet(
     onDismiss: () -> Unit,
 ) {
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Daily", "Co-op", "Feed", "Ranks")
+    val tabs = listOf("Daily", "Co-op", "Feed", "Ranks", "Stats")
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -122,7 +123,8 @@ fun SocialHubSheet(
                             onContributeWonder = onContributeWonder,
                         )
                         2 -> ChronicleTab(hub)
-                        else -> LeaderboardsTab(hub)
+                        3 -> LeaderboardsTab(hub)
+                        else -> StatsTab(hub, player?.factionName ?: "Settlers")
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -425,4 +427,56 @@ private fun LeaderboardSection(title: String, rows: List<LeaderboardEntryDto>, s
         }
     }
     HorizontalDivider()
+}
+
+@Composable
+private fun StatsTab(hub: SocialHubResponse, factionName: String) {
+    val context = LocalContext.current
+    val ps = hub.playerStats
+    val fs = hub.factionStats
+    if (ps == null && fs == null) {
+        Text("Stats unavailable right now.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    if (ps != null) {
+        val km = String.format(java.util.Locale.US, "%.2f", ps.walkedMeters / 1000.0)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("My Stats — ${ps.username}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Era ${ps.era} (${ps.eraName}) • ${ps.eraScore} Era Score", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Text("Walked: $km km • Streak: ${ps.streakDays} day(s)", style = MaterialTheme.typography.bodySmall)
+                Text("Hexes: ${ps.hexesDiscovered} (${ps.firstDiscoveries} first discoveries)", style = MaterialTheme.typography.bodySmall)
+                Text("Relics: ${ps.relicsCollected}/${ps.relicsTotal} (${ps.rareRelicsCollected} rare)", style = MaterialTheme.typography.bodySmall)
+                Text("Techs: ${ps.techsUnlocked}/${ps.techsTotal}", style = MaterialTheme.typography.bodySmall)
+                Text("Built: ${ps.structuresBuilt} • Stewarded: ${ps.structuresStewarded}", style = MaterialTheme.typography.bodySmall)
+                Text("Calamities Fixed: ${ps.calamitiesFixed} • Trails: ${ps.trailsCompleted} • Contracts: ${ps.contractsCompleted}", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = { StatsShareCard.sharePlayerStatsCard(context, ps, factionName) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Share My Stats Card")
+                }
+            }
+        }
+    }
+    if (fs != null) {
+        val fKm = String.format(java.util.Locale.US, "%.2f", fs.totalWalkedMeters / 1000.0)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFF1EBDC)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Faction Stats — ${fs.factionName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Members: ${fs.memberCount} (${fs.activePlayers72h} active 72h) • Pop: ${fs.population}", style = MaterialTheme.typography.bodySmall)
+                Text("Total Walked: $fKm km • Total Era: ${fs.totalEraScore}", style = MaterialTheme.typography.bodySmall)
+                Text("Vision Hexes: ${fs.uniqueVisionHexes} • Structures: ${fs.totalStructures}", style = MaterialTheme.typography.bodySmall)
+                Text("Relics: ${fs.totalRelics} • Wonders: ${fs.wondersCompleted} • Calamities Fixed: ${fs.calamitiesFixed}", style = MaterialTheme.typography.bodySmall)
+                Text("Granary: ${fs.granaryFood.toInt()} / ${fs.granaryCap} Food", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }

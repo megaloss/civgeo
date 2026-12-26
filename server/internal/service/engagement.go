@@ -567,10 +567,14 @@ func FormatChronicleEntry(eventType string, payload map[string]any) string {
 		return fmt.Sprintf("%s researched %s (Era %d)", who, str("title"), num("era"))
 	case "StructureCompleted":
 		return fmt.Sprintf("%s completed a %s", who, str("kind"))
+	case "StructureUpgradeStarted":
+		return fmt.Sprintf("%s started upgrading a %s", who, str("kind"))
 	case "StructureUpgraded":
 		return fmt.Sprintf("%s upgraded %s to Lv.%d %s", who, str("kind"), num("new_level"), str("title"))
 	case "StructureCollected":
 		return fmt.Sprintf("%s collected output from a %s", who, str("kind"))
+	case "AutopilotHarvest":
+		return fmt.Sprintf("%s's Autopilot harvested %d node(s)", who, num("count"))
 	case "HarvestFestivalStarted":
 		return fmt.Sprintf("%s launched a 24h Harvest Festival! (+25%% Era & Coins)", who)
 	case "RelicSynthesized":
@@ -736,13 +740,86 @@ func (s *WorldService) GetSocialHub(ctx context.Context, playerID string) (domai
 		return domain.SocialHubResponse{}, err
 	}
 
+	pStats, fStats := loadPlayerAndFactionStats(ctx, s.pool, playerID, factionID)
+
 	return domain.SocialHubResponse{
 		Streak:        streak,
 		Contracts:     contracts,
 		WeeklyProject: wp,
 		Chronicle:     chronicle,
 		Leaderboards:  lbs,
+		PlayerStats:   pStats,
+		FactionStats:  fStats,
 	}, nil
+}
+
+func loadPlayerAndFactionStats(ctx context.Context, q querier, playerID, factionID string) (*domain.PlayerStatsDTO, *domain.FactionStatsDTO) {
+	ps := &domain.PlayerStatsDTO{
+		RelicsTotal: len(RelicCatalog),
+		TechsTotal:  countNonRepeatableTechs(),
+	}
+	var kin string
+	if err := q.QueryRow(ctx, `
+		SELECT username, COALESCE(kin, ''), era_score, walked_meters, streak_days
+		FROM players WHERE id = $1
+	`, playerID).Scan(&ps.Username, &kin, &ps.EraScore, &ps.WalkedMeters, &ps.StreakDays); err != nil {
+		return nil, nil
+	}
+	ep := BuildEraProgress(ps.EraScore)
+	ps.Era = ep.Era
+	ps.EraName = ep.Name
+	if spec, ok := GetKinSpec(kin); ok {
+		ps.KinName = spec.Name
+		ps.AvatarSpriteKey = AvatarSpriteKey(kin, ep.Era)
+	}
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM hex_discoveries WHERE player_id = $1`, playerID).Scan(&ps.HexesDiscovered)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM hexes WHERE first_discovered_by = $1`, playerID).Scan(&ps.FirstDiscoveries)
+	_ = q.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE f.kind = 'rare_relic')
+		FROM finding_claims fc
+		JOIN findings f ON f.id = fc.finding_id
+		WHERE fc.player_id = $1 AND f.kind IN ('ancient_ruin', 'rare_relic')
+	`, playerID).Scan(&ps.RelicsCollected, &ps.RareRelicsCollected)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM player_techs WHERE player_id = $1`, playerID).Scan(&ps.TechsUnlocked)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM structures WHERE builder_id = $1`, playerID).Scan(&ps.StructuresBuilt)
+	_ = q.QueryRow(ctx, `
+		WITH ranked AS (
+			SELECT s.id AS sid, ss.player_id,
+			       ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY (ss.wood + ss.stone + ss.food + ss.granary_food_fed * 1.5) DESC, ss.updated_at ASC, ss.player_id ASC) AS rn
+			FROM structures s
+			JOIN structure_shares ss ON ss.structure_id = s.id
+			WHERE s.faction_id = $1 AND s.status IN ('active', 'upgrading') AND (ss.wood + ss.stone + ss.food + ss.granary_food_fed) > 0
+		)
+		SELECT COUNT(*) FROM ranked WHERE player_id = $2 AND rn = 1
+	`, factionID, playerID).Scan(&ps.StructuresStewarded)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM polder_storms WHERE resolved_by = $1`, playerID).Scan(&ps.CalamitiesFixed)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM expedition_trails WHERE player_id = $1 AND status = 'completed'`, playerID).Scan(&ps.TrailsCompleted)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM player_daily_contracts WHERE player_id = $1 AND claimed_at IS NOT NULL`, playerID).Scan(&ps.ContractsCompleted)
+
+	fs := &domain.FactionStatsDTO{}
+	_ = q.QueryRow(ctx, `SELECT name, granary_food FROM factions WHERE id = $1`, factionID).Scan(&fs.FactionName, &fs.GranaryFood)
+	_ = q.QueryRow(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE last_location_at >= now() - interval '72 hours'),
+		       COALESCE(SUM(walked_meters), 0),
+		       COALESCE(SUM(era_score), 0)
+		FROM players WHERE faction_id = $1
+	`, factionID).Scan(&fs.MemberCount, &fs.ActivePlayers72h, &fs.TotalWalkedMeters, &fs.TotalEraScore)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM structures WHERE faction_id = $1`, factionID).Scan(&fs.TotalStructures)
+	_ = q.QueryRow(ctx, `
+		SELECT COUNT(*) FROM finding_claims fc
+		JOIN findings f ON f.id = fc.finding_id
+		JOIN players p ON p.id = fc.player_id
+		WHERE p.faction_id = $1 AND f.kind IN ('ancient_ruin', 'rare_relic')
+	`, factionID).Scan(&fs.TotalRelics)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM faction_wonders WHERE faction_id = $1 AND completed_at IS NOT NULL`, factionID).Scan(&fs.WondersCompleted)
+	_ = q.QueryRow(ctx, `SELECT COUNT(*) FROM polder_storms WHERE faction_id = $1 AND status = 'resolved'`, factionID).Scan(&fs.CalamitiesFixed)
+	if econ, eErr := LoadFactionEconomy(ctx, q, factionID, nil); eErr == nil {
+		fs.Population = econ.Population
+		fs.UniqueVisionHexes = econ.UniqueVisionHexes
+		fs.GranaryCap = econ.GranaryCap
+	}
+	return ps, fs
 }
 
 func loadWeeklyProjectDTO(ctx context.Context, q querier, projectID, playerID string, now time.Time) (domain.WeeklyProjectDTO, error) {

@@ -423,6 +423,17 @@ func (s *WorldService) runAutopilotSweep(
 			return nil, nil
 		}
 	}
+	if summary.HarvestedNodes > 0 {
+		parentH3, _ := geo.ParentCell(currentH3)
+		if ev, eErr := insertRegionEvent(ctx, tx, parentH3, "AutopilotHarvest", map[string]any{
+			"h3_index":  currentH3,
+			"count":     summary.HarvestedNodes,
+			"player_id": playerID,
+			"username":  username,
+		}); eErr == nil {
+			events = append(events, ev)
+		}
+	}
 	if totalEra > 0 {
 		_, _ = grantEraRewards(ctx, tx, playerID)
 	}

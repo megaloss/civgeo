@@ -26,6 +26,61 @@ type warehouseTransferRequest struct {
 	Resources domain.Resources `json:"resources"`
 }
 
+type contributeUpgradeRequest struct {
+	Resources domain.Resources `json:"resources"`
+	Coins     int              `json:"coins"`
+}
+
+func handleStartStructureUpgrade(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		res, err := svc.StartStructureUpgrade(r.Context(), playerID, chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleContributeStructureUpgrade(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req contributeUpgradeRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.ContributeUpgrade(r.Context(), playerID, chi.URLParam(r, "id"), req.Resources, req.Coins)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleCancelStructureUpgrade(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		res, err := svc.CancelStructureUpgrade(r.Context(), playerID, chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 func handleDepositWarehouse(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		playerID, ok := mustPlayerID(w, r)

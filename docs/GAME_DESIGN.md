@@ -493,5 +493,43 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
   * Owner deliveries credit straight to each owner's inventory (soft-overflowing backpack cap) and `coins` (`harbor_income` ledger entry).
 * **Ready-to-Collect Visibility**: Structure sheets always display total accrued output, fill percentage (`Xh/72h`), and the caller's exact payout preview (`100%` sole owner, `25% + share%` co-owner, or `25%` courier / locked countdown for non-owners).
 
+## 16. Walk-to-Research Techs, Scaffolding Upgrades, Calamities, Autopilot Alerts & Stats (v0.22.0)
+
+### Pure Walk-to-Research Techs
+* Starting a technology (`POST /api/v1/tech/{id}/research`) still requires and deducts the full **Science / Coins / Food** cost upfront (with Arcankin `-5%` Science discount), and occupies the player's single active research slot (`player_tech_research`).
+* **Walking is mandatory to complete research** (no passive time-only unlock):
+  * Era I (Settler): **`3 km`**
+  * Era II (Classical): **`6 km`**
+  * Era III (Medieval): **`12 km`**
+  * Era IV (Governor): **`20 km`**
+  * Era V (Industrial): **`30 km`**
+  * Era VI (Modern): **`40 km`**
+  * Era VII (Future): **`50 km`**
+* Cancelling an active project (`POST /api/v1/tech/cancel`) refunds **100%** of paid Science, Coins, and Food while preserving accumulated `walked_meters` for that tech so progress is never lost if switched or resumed later.
+
+### Custom Contribution Amounts & Two-Step Scaffolding Upgrades
+* Unfinished blueprints (`under_construction`) and active upgrade scaffolding (`upgrading`) let players choose exact per-resource amounts (`+5` / `+25` / `Max` steppers).
+* **Only an existing owner** (`share > 0` or `builder_id`) with the required tech may start a structure upgrade (`POST /api/v1/structures/{id}/upgrade/start`), placing the structure into **`upgrading`** scaffolding (territory stays connected; passive production pauses until complete).
+* Any same-faction player within `k <= 1` (or Home Remote Logistics) may contribute resources and Coins (`POST /api/v1/structures/{id}/upgrade/contribute`). Completing the target upgrades the structure to `level + 1` (`+25 Era` and share equity).
+* An owner may cancel an unfinished upgrade (`POST /api/v1/structures/{id}/upgrade/cancel`) for a **100%** refund to every contributor, restoring the previous active level.
+
+### Fairy-Tale Structure Calamities (Free Walk-to-Fix)
+* Replaces the old 72h-cooldown Polder Storm cadence with an **`18h` cooldown**, max **`2` active** per faction, and **`48h` auto-expiry**.
+* Targets active **Farms**, **Workshops**, **Academies**, **Harbors**, and **Watchtowers** with playful fairy-tale events:
+  * **Academy / School:** *Royal Head Lice Outbreak* (`lice_outbreak`), *Runaway Ink Gremlins* (`ink_gremlins`)
+  * **Farm:** *Hungry Polder Locusts* (`locust_swarm`), *Cabbage-Stealing Gnomes* (`cabbage_gnomes`)
+  * **Workshop / Mill:** *Beaver Dam in the Waterwheel* (`beaver_dam`), *Gale-Twisted Sails* (`gale_sails`)
+  * **Harbor / Pier:** *Grumpy Duck Blockade* (`duck_blockade`), *Driftwood Lock Jam* (`driftwood_jam`)
+  * **Watchtower:** *Polder Storm* (`polder_storm`)
+* While a calamity is active, **passive production pauses** on that structure (and Autopilot skips it). Any same-faction player walking to `k <= 1` fixes it **for free** (`+15 Coins, +15 Era`) and resumes production.
+
+### Autopilot Notifications, Relic Buzz & Chronicle Feed
+* Accepted Autopilot sweeps log `AutopilotHarvest` events to `region_events` (visible in Town Chronicle) alongside cache/wandering/structure events.
+* Android plays SFX + buzz + OS notifications when Autopilot collects in the background, and fires a distinct chime + double-pulse buzz + notification when a **Relic** (`ancient_ruin`/`rare_relic`) or **Chest** enters `k <= 1` (reminding walkers to take their phone out to claim skipped Relics).
+
+### Player & Faction Stats + Shareable Card
+* `GET /api/v1/social/hub` includes `player_stats` and `faction_stats` (Era, `km` walked, streak, hexes, first discoveries, Relics, Techs, structures, calamities fixed, trails, contracts, Wonders, Granary).
+* Town Hub's **Stats** tab renders a `1080×1350` Minish Cap parchment PNG card and shares it via Android's built-in `FileProvider` share sheet.
+
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.22.0",
+    "build": 33,
+    "date": "2026-12-26",
+    "title": "Walk-to-Research Techs, Scaffolding Upgrades, Calamities & Shareable Stats",
+    "highlights": [
+      "Tech research now requires paying full Science/Coins/Food upfront AND walking 3–50 km outdoors by Era I–VII (1 active slot; cancel refunds 100% while keeping walked meters saved).",
+      "Added custom -5/+5/+25/Max contribution steppers on unfinished blueprints and upgrade scaffolding.",
+      "Upgrades are now two-step co-op scaffolding builds: only an existing owner can start an upgrade, then any teammate can contribute resources/Coins, and owners can cancel for a 100% refund.",
+      "Replaced 72h-cooldown Polder Storms with 18h fairy-tale Structure Calamities across Farms, Mills, Schools (including Royal Head Lice Outbreak!), Piers, and Watchtowers — production pauses until any teammate walks up and fixes it for free (+15 Coins, +15 Era).",
+      "Added Autopilot SFX/buzz/OS notifications, nearby Relic/Chest buzz alerts, and Town Chronicle feed logs for Autopilot harvests.",
+      "Added a new Stats tab in Town Hub showing personal & faction stats plus a Share My Stats Card button exporting a 1080×1350 parchment PNG via Android's share sheet."
+    ]
+  },
+  {
     "version": "0.21.0",
     "build": 32,
     "date": "2026-12-25",

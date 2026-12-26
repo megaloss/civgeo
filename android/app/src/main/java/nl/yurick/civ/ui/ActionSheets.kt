@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,7 +95,9 @@ fun ActionSheetHost(
     onHarvestHex: (String) -> Unit,
     onPlaceHome: (h3Index: String) -> Unit,
     onCreateStructure: (h3Index: String, kind: String) -> Unit,
-    onContributeStructure: (String) -> Unit,
+    onContributeStructure: (String, Resources?) -> Unit,
+    onContributeUpgrade: (String, Resources, Int) -> Unit = { _, _, _ -> },
+    onCancelUpgrade: (String) -> Unit = {},
     onSelectStructure: (String) -> Unit,
     onHarvestFarm: (String) -> Unit,
     onDepositFood: (String, Int) -> Unit,
@@ -212,7 +215,10 @@ fun ActionSheetHost(
                     marketError = marketError,
                     isInRange = sheet.structure.h3Index in inRangeH3,
                     isBusy = isBusy,
-                    onContribute = { onContributeStructure(sheet.structure.id) },
+                    onContribute = { offer -> onContributeStructure(sheet.structure.id, offer) },
+                    onContributeUpgrade = { res, coins -> onContributeUpgrade(sheet.structure.id, res, coins) },
+                    onCancelUpgrade = { onCancelUpgrade(sheet.structure.id) },
+                    onResolveCalamity = { stormId -> onResolveStorm(stormId) },
                     onHarvestFarm = { onHarvestFarm(sheet.structure.id) },
                     onDepositFood = { amt -> onDepositFood(sheet.structure.id, amt) },
                     onUpgradeHome = onUpgradeHome,
@@ -337,7 +343,10 @@ private fun StructureSheetContent(
     marketError: String?,
     isInRange: Boolean,
     isBusy: Boolean,
-    onContribute: () -> Unit,
+    onContribute: (Resources?) -> Unit,
+    onContributeUpgrade: (Resources, Int) -> Unit = { _, _ -> },
+    onCancelUpgrade: () -> Unit = {},
+    onResolveCalamity: (String) -> Unit = {},
     onHarvestFarm: () -> Unit,
     onDepositFood: (Int) -> Unit,
     onUpgradeHome: () -> Unit,
@@ -466,6 +475,40 @@ private fun StructureSheetContent(
     }
 
     ResourceIconRow(label = "Cost:", resources = structure.cost)
+    if (!structure.activeCalamityId.isNullOrBlank() && !structure.activeCalamityTitle.isNullOrBlank()) {
+        val calId = structure.activeCalamityId
+        val calTitle = structure.activeCalamityTitle
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFF3E5F5)),
+            border = BorderStroke(1.5.dp, Color(0xFF7B1FA2)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Calamity: $calTitle",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF4A148C),
+                )
+                Text(
+                    text = "Production paused until fixed! Any teammate can help for free (+15 Coins, +15 Era).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF4A148C),
+                )
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onResolveCalamity(calId)
+                    },
+                    enabled = !isBusy && isInRange,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (isInRange) "Fix Calamity (Free → +15c, +15 Era)" else "Walk closer (k <= 1) to fix")
+                }
+            }
+        }
+    }
     if (structure.status == "under_construction") {
         val totalCost = (structure.cost.food + structure.cost.wood + structure.cost.stone + structure.cost.science).coerceAtLeast(1)
         val totalProg = (structure.progress.food + structure.progress.wood + structure.progress.stone + structure.progress.science).coerceIn(0, totalCost)
@@ -734,11 +777,86 @@ private fun StructureSheetContent(
         }
     }
 
+    if (structure.status == "upgrading" && player != null) {
+        val targetLv = structure.upgradeTargetLevel ?: (structure.level + 1)
+        val upgCost = structure.upgradeCost ?: Resources()
+        val upgProg = structure.upgradeProgress ?: Resources()
+        val coinCost = structure.upgradeCoinCost
+        val coinProg = structure.upgradeCoinProgress
+        val remFood = (upgCost.food - upgProg.food).coerceAtLeast(0).coerceAtMost(player.resources.food)
+        val remWood = (upgCost.wood - upgProg.wood).coerceAtLeast(0).coerceAtMost(player.resources.wood)
+        val remStone = (upgCost.stone - upgProg.stone).coerceAtLeast(0).coerceAtMost(player.resources.stone)
+        val remCoins = (coinCost - coinProg).coerceAtLeast(0).coerceAtMost(player.coins)
+        var selFood by remember(structure.id, upgProg) { mutableIntStateOf(remFood) }
+        var selWood by remember(structure.id, upgProg) { mutableIntStateOf(remWood) }
+        var selStone by remember(structure.id, upgProg) { mutableIntStateOf(remStone) }
+        var selCoins by remember(structure.id, coinProg) { mutableIntStateOf(remCoins) }
+        val isOwner = player.id == structure.builderId || structure.myShareScore > 0.0
+        val totalCost = (upgCost.food + upgCost.wood + upgCost.stone + coinCost).coerceAtLeast(1)
+        val totalProg = (upgProg.food + upgProg.wood + upgProg.stone + coinProg).coerceIn(0, totalCost)
+        val chosen = Resources(food = selFood, wood = selWood, stone = selStone)
+        val hasSelection = chosen.hasPositive() || selCoins > 0
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4DC)),
+            border = BorderStroke(1.5.dp, Color(0xFFD4A359)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Upgrade Scaffolding → Lv.$targetLv (${(totalProg * 100) / totalCost}%)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                LinearProgressIndicator(
+                    progress = { (totalProg.toFloat() / totalCost.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Remaining: F ${(upgCost.food - upgProg.food).coerceAtLeast(0)} • W ${(upgCost.wood - upgProg.wood).coerceAtLeast(0)} • S ${(upgCost.stone - upgProg.stone).coerceAtLeast(0)}" +
+                        if (coinCost > 0) " • ${(coinCost - coinProg).coerceAtLeast(0)}c" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                if (remFood > 0) AmountStepperRow("Food", selFood, remFood) { selFood = it }
+                if (remWood > 0) AmountStepperRow("Wood", selWood, remWood) { selWood = it }
+                if (remStone > 0) AmountStepperRow("Stone", selStone, remStone) { selStone = it }
+                if (remCoins > 0) AmountStepperRow("Coins", selCoins, remCoins) { selCoins = it }
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onContributeUpgrade(chosen, selCoins)
+                    },
+                    enabled = !isBusy && isInRange && hasSelection,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        when {
+                            !isInRange -> "Walk closer (k <= 1) to contribute"
+                            !hasSelection -> "Choose amount to contribute"
+                            else -> "Contribute to Upgrade"
+                        },
+                    )
+                }
+                if (isOwner && isInRange) {
+                    OutlinedButton(
+                        onClick = onCancelUpgrade,
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Cancel Upgrade (100% Refund)")
+                    }
+                }
+            }
+        }
+    }
+
     if (structure.status == "active" && structure.kind != "hut" && player != null) {
         val upgradeSpec = nextStructureUpgradeSpec(structure.kind, structure.level)
         if (upgradeSpec != null) {
             val hasTech = upgradeSpec.requiredTech in player.unlockedTechs
-            val canAfford = player.resources.canAfford(upgradeSpec.cost) && player.coins >= upgradeSpec.coinCost
+            val isOwner = player.id == structure.builderId || structure.myShareScore > 0.0
+            val hasCalamity = !structure.activeCalamityId.isNullOrBlank()
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
@@ -773,31 +891,39 @@ private fun StructureSheetContent(
                             )
                         }
                     }
-                    if (!hasTech) {
-                        Text(
-                            text = "Requires Tech: ${upgradeSpec.requiredTechTitle}",
+                    when {
+                        !isOwner -> Text(
+                            text = "Only an existing owner can start upgrade scaffolding.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        )
+                        hasCalamity -> Text(
+                            text = "Fix the active calamity before starting an upgrade.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.SemiBold,
                         )
-                        Button(onClick = onOpenTechTree, modifier = Modifier.fillMaxWidth()) {
-                            Text("Open Tech Tree")
+                        !hasTech -> {
+                            Text(
+                                text = "Requires Tech: ${upgradeSpec.requiredTechTitle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Button(onClick = onOpenTechTree, modifier = Modifier.fillMaxWidth()) {
+                                Text("Open Tech Tree")
+                            }
                         }
-                    } else {
-                        Button(
+                        else -> Button(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onUpgradeStructure()
                             },
-                            enabled = !isBusy && isInRange && canAfford,
+                            enabled = !isBusy && isInRange,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                when {
-                                    !isInRange -> "Walk closer (k <= 1) to upgrade"
-                                    !canAfford -> "Need more resources / Coins"
-                                    else -> "Upgrade to ${upgradeSpec.title} (+25 Era)"
-                                },
+                                if (!isInRange) "Walk closer (k <= 1) to start upgrade"
+                                else "Start Upgrade (Place Scaffolding)",
                             )
                         }
                     }
@@ -1127,7 +1253,11 @@ private fun StructureSheetContent(
     }
 
     if (structure.status == "under_construction" && player != null) {
-        val offer = player.resources.clampToRemaining(structure.cost, structure.progress)
+        val maxOffer = player.resources.clampToRemaining(structure.cost, structure.progress)
+        var selFood by remember(structure.id, structure.progress) { mutableIntStateOf(maxOffer.food) }
+        var selWood by remember(structure.id, structure.progress) { mutableIntStateOf(maxOffer.wood) }
+        var selStone by remember(structure.id, structure.progress) { mutableIntStateOf(maxOffer.stone) }
+        val offer = Resources(food = selFood, wood = selWood, stone = selStone)
         val inTerritory = territory.hasHome && structure.inTerritory
         val remoteLogistics = player.homeLevel >= 2 && structure.inHomeRange
         val canReach = isInRange || remoteLogistics
@@ -1139,6 +1269,9 @@ private fun StructureSheetContent(
                 fontWeight = FontWeight.SemiBold,
             )
         }
+        if (maxOffer.food > 0) AmountStepperRow("Food", selFood, maxOffer.food) { selFood = it }
+        if (maxOffer.wood > 0) AmountStepperRow("Wood", selWood, maxOffer.wood) { selWood = it }
+        if (maxOffer.stone > 0) AmountStepperRow("Stone", selStone, maxOffer.stone) { selStone = it }
         val buttonLabel = when {
             !territory.hasHome -> "Build your Home Hut first"
             !structure.inTerritory -> "Outside your territory"
@@ -1146,12 +1279,13 @@ private fun StructureSheetContent(
             offer.hasPositive() ->
                 if (!isInRange && remoteLogistics) "Remote Contribute (${formatResources(offer)})"
                 else "Contribute (${formatResources(offer)})"
+            maxOffer.hasPositive() -> "Choose amount to contribute"
             else -> "Need more Wood / Stone / Food"
         }
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onContribute()
+                onContribute(offer)
             },
             enabled = !isBusy && inTerritory && canReach && offer.hasPositive(),
             modifier = Modifier.fillMaxWidth(),
@@ -1994,6 +2128,49 @@ internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String 
         "market" -> if (nextLevel == 2) "Vision k=3, Reach k=6" else "Vision k=3, Reach k=8"
         "monument" -> if (nextLevel == 2) "Vision k=3, Reach k=28" else "Vision k=5, Reach k=32"
         else -> "Improved perks & wider reach"
+    }
+}
+
+@Composable
+private fun AmountStepperRow(
+    label: String,
+    value: Int,
+    max: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$label: $value / $max",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                onClick = { onChange((value - 5).coerceAtLeast(0)) },
+                enabled = value > 0,
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+            ) { Text("-5", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = { onChange((value + 5).coerceAtMost(max)) },
+                enabled = value < max,
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+            ) { Text("+5", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = { onChange((value + 25).coerceAtMost(max)) },
+                enabled = value < max,
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+            ) { Text("+25", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = { onChange(max) },
+                enabled = value < max,
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+            ) { Text("Max", style = MaterialTheme.typography.labelSmall) }
+        }
     }
 }
 

@@ -90,6 +90,9 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	if err := json.Unmarshal(techsRaw, &p.UnlockedTechs); err != nil {
 		return p, fmt.Errorf("decode unlocked techs: %w", err)
 	}
+	if active, aErr := loadActiveTechResearch(ctx, q, playerID); aErr == nil {
+		p.ActiveResearch = active
+	}
 	return p, nil
 }
 

@@ -425,14 +425,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 var alertedAny = false
                 for (f in res.findings) {
                     if (f.h3Index in visibleHexIds &&
+                        f.h3Index in res.inRangeH3 &&
                         alertedFindingIds.add(f.id) &&
                         AlertNotifier.shouldAlertFinding(f.kind, curSettings)
                     ) {
                         alertedAny = true
+                        AlertNotifier.notifyFindingInRange(getApplication(), f, curSettings)
                     }
                 }
                 if (alertedAny || (res.milestonesUnlocked.isNotEmpty() && curSettings.alertMilestones)) {
                     AlertNotifier.triggerVibration(getApplication(), curSettings)
+                }
+                if (res.techCompletedTitle.isNotBlank()) {
+                    SoundEffects.play(getApplication(), CivSound.MILESTONE_FANFARE, curSettings.soundEffectsEnabled, curSettings.sfxVolume)
+                    AlertNotifier.notifyTechUnlocked(getApplication(), res.techCompletedTitle, curSettings)
                 }
                 val updated = applyLocationSync(_state.value, lat, lon, res, accuracyM)
                 _state.update { prev ->
@@ -447,6 +453,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 res.autopilot?.takeIf { it.totalActions > 0 }?.let { ap ->
                     emitFloatingResources(ap.resourcesGained, ap.coinsGained, ap.eraScoreGained)
+                    val cue = if (ap.claimedCaches > 0 || ap.claimedWandering > 0 || ap.collectedStructs > 0) {
+                        CivSound.TREASURE_SPARKLE
+                    } else {
+                        CivSound.WOOD_CHOP
+                    }
+                    SoundEffects.play(getApplication(), cue, curSettings.soundEffectsEnabled, curSettings.sfxVolume)
+                    AlertNotifier.triggerVibration(getApplication(), curSettings)
+                    if (_state.value.isBackgroundRunning) {
+                        val g = ap.resourcesGained
+                        val summary = buildList {
+                            if (g.food > 0) add("+${g.food}F")
+                            if (g.wood > 0) add("+${g.wood}W")
+                            if (g.stone > 0) add("+${g.stone}S")
+                            if (g.science > 0) add("+${g.science} Sci")
+                            if (ap.coinsGained > 0) add("+${ap.coinsGained}c")
+                        }.joinToString(" ")
+                        AlertNotifier.notifyAutopilotSummary(
+                            getApplication(),
+                            "Autopilot: ${ap.totalActions} action(s)",
+                            summary.ifBlank { "Collected supplies during your walk!" },
+                            curSettings,
+                        )
+                    }
                 }
             } catch (err: Exception) {
                 _state.update { prev ->
@@ -521,6 +550,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val expandedDir = expandedEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val chartingDir = chartingEv?.payload?.get("direction")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 val banner = when {
+                    res.techCompletedTitle.isNotBlank() ->
+                        "Research complete: ${res.techCompletedTitle} unlocked! (+15 Era)"
                     res.autopilot != null && res.autopilot.totalActions > 0 -> {
                         val a = res.autopilot
                         val g = a.resourcesGained
@@ -716,12 +747,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun contributeToStructure(structureId: String) {
+    fun contributeToStructure(structureId: String, customOffer: Resources? = null) {
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl
         val st = _state.value.structuresById[structureId] ?: return
         val player = _state.value.player ?: return
-        val offer = player.resources.clampToRemaining(st.cost, st.progress)
+        val offer = (customOffer ?: player.resources).clampToRemaining(st.cost, st.progress)
         if (!offer.hasPositive()) {
             _state.update { it.copy(bannerMessage = "No matching resources available to contribute") }
             return
@@ -1748,12 +1779,94 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val res = api.researchTech(url, token, techId)
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 val title = res.tree.techs.firstOrNull { it.id == techId }?.title ?: techId
+                val msg = if (res.completed) {
+                    "Researched $title! (+${res.eraScoreGained} Era)"
+                } else {
+                    val reqKm = ((res.player.activeResearch?.requiredMeters ?: 3000.0) / 1000.0).toInt()
+                    "Started researching $title — walk $reqKm km to unlock!"
+                }
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
                         techTree = res.tree,
-                        bannerMessage = "Researched $title! (+${res.eraScoreGained} Era)",
+                        bannerMessage = msg,
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelTechResearch() {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.cancelTechResearch(url, token)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        techTree = res.tree,
+                        bannerMessage = "Research cancelled — 100% refunded (walk progress saved!)",
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun contributeStructureUpgrade(structureId: String, resources: Resources, coins: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.contributeStructureUpgrade(url, token, structureId, resources, coins)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val msg = if (res.completed) {
+                    "Upgrade complete! Lv.${res.structure.level} (+${res.eraScoreGained} Era)"
+                } else {
+                    "Contributed to upgrade scaffolding!"
+                }
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = msg,
+                    )
+                }
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelStructureUpgrade(structureId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.cancelStructureUpgrade(url, token, structureId)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = SelectedSheet.Structure(res.structure),
+                        bannerMessage = "Upgrade cancelled — 100% refunded to all contributors!",
                     )
                 }
             } catch (err: Exception) {
@@ -1777,7 +1890,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         player = res.player,
                         structuresById = prev.structuresById + (res.structure.id to res.structure),
                         selectedSheet = SelectedSheet.Structure(res.structure),
-                        bannerMessage = "Upgraded to Lv.${res.structure.level} ${res.title}! (+${res.eraScoreGained} Era)",
+                        bannerMessage = "Placed scaffolding for Lv.${res.structure.upgradeTargetLevel ?: (res.structure.level + 1)} ${res.title} — contribute to finish!",
                     )
                 }
                 refreshBootstrap()
