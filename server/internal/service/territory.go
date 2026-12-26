@@ -19,6 +19,10 @@ type TerritoryResult struct {
 	Zones            []domain.TerritoryZoneDTO
 }
 
+func isWatchtowerStormDisabled(st domain.StructureDTO) bool {
+	return st.Kind == "watchtower" && st.ActiveCalamityID != nil && *st.ActiveCalamityID != ""
+}
+
 // EvaluatePlayerTerritory computes which structures belong to the player's connected
 // build network starting from their active Home Hut.
 func EvaluatePlayerTerritory(
@@ -68,6 +72,9 @@ func EvaluatePlayerTerritory(
 
 			for _, cand := range factionStructures {
 				if (cand.Status != "active" && cand.Status != "upgrading") || res.ConnectedIDs[cand.ID] || !res.StakeIDs[cand.ID] {
+					continue
+				}
+				if isWatchtowerStormDisabled(cand) {
 					continue
 				}
 				dist, err := geo.GridDistance(cur.H3Index, cand.H3Index)
@@ -167,6 +174,12 @@ func loadPlayerTerritory(
 	structures, err := scanStructureRows(structRows)
 	structRows.Close()
 	if err != nil {
+		return TerritoryResult{}, nil, domain.TerritoryDTO{}, err
+	}
+
+	// Attach active calamities before BFS so a Watchtower under Polder Storm
+	// breaks downstream territory connectivity and faction vision until fixed.
+	if err := populateStructureExtras(ctx, q, structures); err != nil {
 		return TerritoryResult{}, nil, domain.TerritoryDTO{}, err
 	}
 

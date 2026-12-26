@@ -2,7 +2,6 @@
 
 ## Open Items
 
-* [ ] **Watchtower Storm Disrupts Territory Chain & Vision**: While a `polder_storm` calamity is active on a Watchtower, temporarily exclude it from BFS territory connectivity (`territory.go`) and faction vision (`visibility.go`) until fixed by a player (or auto-expired after 48h).
 * [ ] **Long-Term Depth & Endgame Expansion (v0.23.0+)**:
   * **Structure Levels 4 & 5**: Extend Farm, Mill, School, Pier, Market, Watchtower, Outpost, and Warehouse with scaffolding upgrades requiring Era V–VII techs, Relics, heavy Wood/Stone/Coins, and new Minish Cap sprites.
   * **Era VIII+ & Guild Masteries**: Add late-game specialization branches (*Master Forester*, *Master Architect*, *Master Alchemist*, *Starlight Era VIII* at `20,000+` Era, `40–60 km` each + Relic cost).
@@ -19,6 +18,8 @@
 ---
 
 ## Recently Completed
+
+* [x] **v0.23.1 (Build 36) — Consistent Calamity Overlay & Watchtower Storm Territory Disruption** (`territory.go`, `world_service.go`, `territory_test.go`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`): Fixed `UpdateLocation` to return `activeStorms` and `wanderingSpawns` across `authorizedCells` (instead of tiny `activeRespSet` delta), added `storm-calamity-icon` tap handling and structure calamity fallback in `buildPolderStormsGeoJson`, and excluded Watchtowers with an active `polder_storm` from BFS territory connectivity and faction vision until fixed.
 
 * [x] **v0.23.0 (Build 35) — Daily 06:00 CET Relic Loadouts & 31 Unique Relic Perks** (`026_relic_slot_expiry.sql`, `home.go`, `models.go`, `world_service.go`, `autopilot.go`, `structure_service.go`, `structure_upgrades.go`, `tech.go`, `engagement.go`, `phase3.go`, `markets.go`, `finding_service.go`, `common.go`, `warehouse.go`, `economy_service.go`, `home_test.go`, `v023_relics_test.go`, `ApiModels.kt`, `ActionSheets.kt`, `ApiModelsTest.kt`): Replaced rolling 24h swap cooldown with fixed `06:00:00 CET` (`05:00:00 UTC` year-round, no DST) daily expiration auto-releasing Relics back to `Available`, replaced the 4 generic buff buckets with 31 unique 1-to-1 `sprite_key` perks (`ancient_ruin` vs `rare_relic`), wired all 31 hooks across services, and updated Android slot UI to `"Active until 06:00 CET"`.
 

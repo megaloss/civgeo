@@ -448,10 +448,13 @@ object GeoJsonBuilder {
     fun buildPolderStormsGeoJson(
         storms: Collection<PolderStormDto>,
         hexesById: Map<String, HexDto>? = null,
+        structures: Collection<StructureDto> = emptyList(),
     ): String {
+        val seenStructureIds = mutableSetOf<String>()
         val features = buildJsonArray {
             for (s in storms) {
                 if (hexesById != null && hexesById[s.h3Index]?.isActive != true) continue
+                seenStructureIds += s.structureId
                 add(
                     pointFeature(
                         lon = s.lon,
@@ -461,6 +464,25 @@ object GeoJsonBuilder {
                             put("h3_index", s.h3Index)
                             put("title", s.title)
                             put("icon", nl.yurick.civ.data.calamityIconKey(s.calamityKind))
+                        },
+                    ),
+                )
+            }
+            for (st in structures) {
+                val calId = st.activeCalamityId?.takeIf { it.isNotBlank() } ?: continue
+                if (st.id in seenStructureIds) continue
+                val hex = hexesById?.get(st.h3Index) ?: continue
+                if (!hex.isActive) continue
+                val center = hex.center ?: continue
+                add(
+                    pointFeature(
+                        lon = center.lon,
+                        lat = center.lat,
+                        properties = buildJsonObject {
+                            put("id", calId)
+                            put("h3_index", st.h3Index)
+                            put("title", st.activeCalamityTitle ?: "Calamity")
+                            put("icon", nl.yurick.civ.data.calamityIconKey(st.activeCalamityKind))
                         },
                     ),
                 )

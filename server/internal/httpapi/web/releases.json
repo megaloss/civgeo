@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.23.1",
+    "build": 36,
+    "date": "2026-12-26",
+    "title": "Consistent Calamity Map Badges & Watchtower Storm Chain Disruption",
+    "highlights": [
+      "Fixed calamity overlays disappearing between GPS heartbeats — location syncs now return all active-visible calamities and wandering spawns instead of only the movement delta.",
+      "Tapping a floating calamity badge icon on the map now opens the repair card directly, and structure calamity metadata backs up the overlay if a storm entry is momentarily absent.",
+      "Watchtowers under Polder Storm now break downstream territory connectivity and vision chains until repaired (or auto-expired after 48h)."
+    ]
+  },
+  {
     "version": "0.23.0",
     "build": 35,
     "date": "2026-12-26",

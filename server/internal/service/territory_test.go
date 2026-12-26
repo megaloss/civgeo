@@ -191,3 +191,51 @@ func TestEvaluatePlayerTerritoryChainAndOrphanRegression(t *testing.T) {
 		t.Fatal("expected orphaned outpost to appear in Zones so UI can draw dashed ring")
 	}
 }
+
+func TestEvaluatePlayerTerritoryWatchtowerStormBreaksChain(t *testing.T) {
+	origin := "8a196bb062cffff"
+	wtHex := pickHexAlongRay(t, origin, 7)
+	outpostHex := pickOuterHexAlong(t, origin, wtHex, 7, 12)
+	farmHex := pickHexAlongRay(t, origin, 5)
+	targetHex := pickOuterHexAlong(t, origin, outpostHex, 10, 18)
+
+	homeID := "home-1"
+	stormID := "storm-1"
+	farmCalamityID := "cal-farm-1"
+	contributed := map[string]bool{
+		"wt-1":   true,
+		"out-1":  true,
+		"farm-1": true,
+	}
+
+	structs := []domain.StructureDTO{
+		{ID: homeID, H3Index: origin, BuilderID: "p-1", Kind: "hut", Status: "active", BuildRadius: 8},
+		{ID: "wt-1", H3Index: wtHex, BuilderID: "p-1", Kind: "watchtower", Status: "active", BuildRadius: 8},
+		{ID: "out-1", H3Index: outpostHex, BuilderID: "p-1", Kind: "outpost", Status: "active", BuildRadius: 12},
+		{ID: "farm-1", H3Index: farmHex, BuilderID: "p-1", Kind: "farm", Status: "active", BuildRadius: 4, ActiveCalamityID: &farmCalamityID},
+	}
+
+	normal := EvaluatePlayerTerritory("p-1", &homeID, structs, contributed)
+	if !normal.ConnectedIDs["wt-1"] || !normal.ConnectedIDs["out-1"] || !normal.ConnectedIDs["farm-1"] {
+		t.Fatalf("expected all structures connected normally: %+v", normal.ConnectedIDs)
+	}
+	if !normal.ContainsHex(targetHex) {
+		t.Fatalf("expected %s inside territory before storm", targetHex)
+	}
+
+	// Put Watchtower under storm: breaks downstream chain, while Farm calamity does NOT disconnect Farm.
+	structs[1].ActiveCalamityID = &stormID
+	stormed := EvaluatePlayerTerritory("p-1", &homeID, structs, contributed)
+	if stormed.ConnectedIDs["wt-1"] {
+		t.Fatal("expected stormed watchtower to be excluded from ConnectedIDs")
+	}
+	if stormed.ConnectedIDs["out-1"] {
+		t.Fatal("expected downstream outpost to become orphaned while bridge watchtower is under storm")
+	}
+	if !stormed.ConnectedIDs["farm-1"] {
+		t.Fatal("expected farm with non-watchtower calamity to stay connected")
+	}
+	if stormed.ContainsHex(targetHex) {
+		t.Fatalf("expected %s outside territory during watchtower storm", targetHex)
+	}
+}

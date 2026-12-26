@@ -1354,11 +1354,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
-	activeRespSet := make(map[string]struct{}, len(activeResponseCells))
-	for _, c := range activeResponseCells {
-		activeRespSet[c] = struct{}{}
-	}
-	wanderingSpawns, err := queryVisibleWanderingSpawns(ctx, s.pool, playerID, activeRespSet)
+	wanderingSpawns, err := queryVisibleWanderingSpawns(ctx, s.pool, playerID, authorizedCells)
 	if err != nil {
 		return LocationResponse{}, err
 	}
@@ -1366,7 +1362,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err != nil {
 		return LocationResponse{}, err
 	}
-	activeStorms, err := queryVisiblePolderStorms(ctx, s.pool, player.FactionID, activeRespSet)
+	activeStorms, err := queryVisiblePolderStorms(ctx, s.pool, player.FactionID, authorizedCells)
 	if err != nil {
 		return LocationResponse{}, err
 	}

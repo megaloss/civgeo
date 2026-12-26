@@ -1914,7 +1914,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addSource(GeoJsonSource(SRC_WANDERING, GeoJsonBuilder.buildWanderingSpawnsGeoJson(state.wanderingSpawnsById.values, state.hexesById)))
     style.addSource(GeoJsonSource(SRC_TRAIL_LINE, GeoJsonBuilder.buildTrailRouteGeoJson(state.activeTrail)))
     style.addSource(GeoJsonSource(SRC_TRAIL_POINTS, GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail)))
-    style.addSource(GeoJsonSource(SRC_STORMS, GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById)))
+    style.addSource(GeoJsonSource(SRC_STORMS, GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById, state.structuresById.values)))
     style.addSource(GeoJsonSource(SRC_PLAYERS, GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById, selfH3 = state.currentH3)))
     val initHasCoLocatedAlly = state.currentH3 != null && state.nearbyPlayers.any { it.h3Index == state.currentH3 }
     style.addSource(
@@ -2606,7 +2606,7 @@ private fun syncWorldSources(style: Style, state: GameUiState) {
     style.getSourceAs<GeoJsonSource>(SRC_TRAIL_POINTS)
         ?.setGeoJson(GeoJsonBuilder.buildTrailWaypointsGeoJson(state.activeTrail))
     style.getSourceAs<GeoJsonSource>(SRC_STORMS)
-        ?.setGeoJson(GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById))
+        ?.setGeoJson(GeoJsonBuilder.buildPolderStormsGeoJson(state.activeStormsById.values, state.hexesById, state.structuresById.values))
     style.getSourceAs<GeoJsonSource>(SRC_PLAYERS)
         ?.setGeoJson(GeoJsonBuilder.buildNearbyPlayersGeoJson(state.nearbyPlayers, state.hexesById, selfH3 = state.currentH3))
 }
@@ -2618,7 +2618,7 @@ private fun handleMapFeatureTap(
 ) {
     val pt = map.projection.toScreenLocation(latLng)
 
-    val storm = map.queryRenderedFeatures(pt, "storm-halo-layer").firstOrNull()
+    val storm = map.queryRenderedFeatures(pt, "storm-calamity-icon", "storm-halo-layer").firstOrNull()
     if (storm != null && storm.hasProperty("id")) {
         viewModel.selectStorm(storm.getStringProperty("id"))
         return

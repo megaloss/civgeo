@@ -10,6 +10,7 @@ import (
 
 	"civ-server/internal/config"
 	"civ-server/internal/eventbus"
+	"civ-server/internal/geo"
 )
 
 func TestV023RelicDailyExpiryCET(t *testing.T) {
@@ -146,5 +147,105 @@ func TestV023RelicDailyExpiryCET(t *testing.T) {
 	}
 	if consumed1 != nil {
 		t.Fatalf("expected relic 1 released back to Available (NULL), got %v", *consumed1)
+	}
+}
+
+func TestV023WatchtowerStormBreaksChainDB(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+
+	authSvc := NewAuthService(pool, "test-secret")
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	const lat = 52.1950
+	const lon = 4.6450
+	homeH3 := insertEraLocationHex(t, ctx, pool, "v023-wt-region", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	wtH3 := pickHexAlongRay(t, homeH3, 6)
+	outH3 := pickOuterHexAlong(t, homeH3, wtH3, 6, 10)
+	for _, cell := range []string{wtH3, outH3} {
+		ctr, _ := geo.CellCenter(cell)
+		insertEraLocationHex(t, ctx, pool, "v023-wt-region", ctr.Lat, ctr.Lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	}
+
+	reg, err := authSvc.Register(ctx, "v023_wt_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	playerID := reg.Player.ID
+	factionID := reg.Player.FactionID
+
+	var hutID, wtID, outID, stormID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, completed_at)
+		VALUES ($1, $2, $3, 'hut', 'active', 1, 5, 8, '{}'::jsonb, '{}'::jsonb, now())
+		RETURNING id::text
+	`, homeH3, factionID, playerID).Scan(&hutID); err != nil {
+		t.Fatalf("insert hut: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, completed_at)
+		VALUES ($1, $2, $3, 'watchtower', 'active', 1, 2, 8, '{}'::jsonb, '{}'::jsonb, now())
+		RETURNING id::text
+	`, wtH3, factionID, playerID).Scan(&wtID); err != nil {
+		t.Fatalf("insert watchtower: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, completed_at)
+		VALUES ($1, $2, $3, 'outpost', 'active', 1, 3, 12, '{}'::jsonb, '{}'::jsonb, now())
+		RETURNING id::text
+	`, outH3, factionID, playerID).Scan(&outID); err != nil {
+		t.Fatalf("insert outpost: %v", err)
+	}
+	for _, sid := range []string{wtID, outID} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO structure_shares (structure_id, player_id, wood, stone, food, granary_food_fed)
+			VALUES ($1, $2, 10, 10, 0, 0)
+		`, sid, playerID); err != nil {
+			t.Fatalf("insert share for %s: %v", sid, err)
+		}
+	}
+
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM polder_storms WHERE structure_id = $1`, wtID)
+		_, _ = pool.Exec(bg, `DELETE FROM structure_shares WHERE player_id = $1`, playerID)
+		_, _ = pool.Exec(bg, `DELETE FROM structures WHERE id = ANY($1)`, []string{hutID, wtID, outID})
+		_, _ = pool.Exec(bg, `DELETE FROM players WHERE id = $1`, playerID)
+	})
+
+	// Before storm: both watchtower and outpost are connected.
+	terr1, _, _, err := loadPlayerTerritory(ctx, pool, playerID, factionID, &hutID, false)
+	if err != nil {
+		t.Fatalf("loadPlayerTerritory before storm: %v", err)
+	}
+	if !terr1.ConnectedIDs[wtID] || !terr1.ConnectedIDs[outID] {
+		t.Fatalf("expected wt and outpost connected before storm: %+v", terr1.ConnectedIDs)
+	}
+
+	// Activate Polder Storm on watchtower: both watchtower and downstream outpost disconnect.
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO polder_storms (faction_id, structure_id, h3_index, title, calamity_kind, status, reward_coins, reward_era, steward_bonus_food, started_at, expires_at)
+		VALUES ($1, $2, $3, 'Polder Storm', 'polder_storm', 'active', 15, 15, 10, now(), now() + interval '48 hours')
+		RETURNING id::text
+	`, factionID, wtID, wtH3).Scan(&stormID); err != nil {
+		t.Fatalf("insert storm: %v", err)
+	}
+	terr2, _, _, err := loadPlayerTerritory(ctx, pool, playerID, factionID, &hutID, false)
+	if err != nil {
+		t.Fatalf("loadPlayerTerritory during storm: %v", err)
+	}
+	if terr2.ConnectedIDs[wtID] || terr2.ConnectedIDs[outID] {
+		t.Fatalf("expected wt and downstream outpost disconnected during storm: %+v", terr2.ConnectedIDs)
+	}
+
+	// Resolve storm: chain reconnects immediately.
+	if _, err := pool.Exec(ctx, `UPDATE polder_storms SET status = 'resolved', resolved_at = now() WHERE id = $1`, stormID); err != nil {
+		t.Fatalf("resolve storm: %v", err)
+	}
+	terr3, _, _, err := loadPlayerTerritory(ctx, pool, playerID, factionID, &hutID, false)
+	if err != nil {
+		t.Fatalf("loadPlayerTerritory after storm: %v", err)
+	}
+	if !terr3.ConnectedIDs[wtID] || !terr3.ConnectedIDs[outID] {
+		t.Fatalf("expected wt and outpost reconnected after storm resolved: %+v", terr3.ConnectedIDs)
 	}
 }
