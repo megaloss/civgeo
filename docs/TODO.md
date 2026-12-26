@@ -2,6 +2,7 @@
 
 ## Open Items
 
+* [ ] **Watchtower Storm Disrupts Territory Chain & Vision**: While a `polder_storm` calamity is active on a Watchtower, temporarily exclude it from BFS territory connectivity (`territory.go`) and faction vision (`visibility.go`) until fixed by a player (or auto-expired after 48h).
 * [ ] **Long-Term Depth & Endgame Expansion (v0.23.0+)**:
   * **Structure Levels 4 & 5**: Extend Farm, Mill, School, Pier, Market, Watchtower, Outpost, and Warehouse with scaffolding upgrades requiring Era V–VII techs, Relics, heavy Wood/Stone/Coins, and new Minish Cap sprites.
   * **Era VIII+ & Guild Masteries**: Add late-game specialization branches (*Master Forester*, *Master Architect*, *Master Alchemist*, *Starlight Era VIII* at `20,000+` Era, `40–60 km` each + Relic cost).
