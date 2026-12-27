@@ -148,12 +148,13 @@ Only hexes with a DB-assigned `resource_node` (~1 in 8–9 hexes; **340** across
 * **Range**: Current or adjacent hex (`GridDistance <= 1`, surfaced via `in_range_h3`), allowing **Canal Fishing Spots** on water hexes to be fished from the adjacent riverbank!
 * **Cooldown**: Once every **6 hours** per `(player, hex)` pair (`429 harvest_cooldown` if still on cooldown).
 * **Science Rule**: Normal terrain nodes give **0 Science** — Science comes only from Exploration (`+2` per first-discovered hex), 2 km Expeditions (`+10`), Ancient Ruins / Rare Relics, Golden Koi jackpots, and **Civic Study Spots** (`civic_study`, `Science 4`) placed at real libraries, schools, universities, and churches.
-* **Fishing Spot Random Luck (`food_fish`)**: Casting a line rolls server-side on a weighted luck table:
+* **Fishing Spot Random Luck (`food_fish`) & Daily Rotation (`05:00 CET`)**: Fish move overnight — ~**65** bank-adjacent `food_fish` spots (preferring banks with `has_public_path`) are re-rolled daily at **`05:00 CET` (`04:00 UTC`)**. Casting a line rolls server-side on a weighted luck table:
   * **15%**: *Old Leather Boot* (`+1 Food`, `+1 Era`)
   * **40%**: *Canal Perch* (`+4 Food`, `+2 Era`)
   * **25%**: *Big Dutch Pike* (`+7 Food`, `+3 Era`)
   * **13%**: *Sunken Driftwood & Stones* (`+3 Food, +4 Wood, +2 Stone`, `+4 Era`)
   * **7%**: *Golden Koi & Canal Relic* (`+8 Food, +5 Science`, `+8 Era`)
+* **Weekly Natural Resource Rotation (Sunday `05:00 CET`)**: Natural nodes (`tree_oak`, `tree_pine`, `rock_boulder`, `rock_quarry`, `food_wheat`, `food_cow`, `food_berries`) re-roll every **Sunday at `05:00 CET`** across eligible `has_public_path` hexes following biome probabilities and `k >= 2` spacing (skipping structures and findings). **Civic Study Spots (`civic_study`)**, **Rare Relics (`rare_relic`)**, and **Ancient Ruins (`ancient_ruin`)** stay permanently anchored to real OSM landmarks.
 * **Visual Clarity & Interactive Overlays**:
   * Unoccupied explored node hexes render `res_tree_{oak,pine}`, `res_rock_{boulder,quarry}`, `res_food_{wheat,berries,cow,fish}`, and `res_science_study` via `resource-nodes-symbol`.
   * Plain hexes render no resource node sprite and no corner pip; their sheet shows `"Open terrain - explore or build a co-op structure here."`.
@@ -383,10 +384,14 @@ The current rules remain: explored hexes shroud after **72 hours** without visio
 ### Daily Pull, Streaks & Co-Op Engagement (Iteration 8)
 To keep familiar neighborhoods fresh between major expansions (tuned for ~10 co-op testers):
 
-* **Timed Wandering Spawns (`wandering_spawns`)**: Up to **3 active spawns** rotate across non-water, non-occupied **public-path hexes** (`hexes.has_public_path = TRUE`, preferring discovered hexes so players actually encounter them safely from public roads/paths) with a **5-hour TTL**. Types:
+* **Timed Wandering Spawns (`wandering_spawns`)**: Up to **15 active spawns** rotate across non-water, non-occupied **public-path hexes** (`hexes.has_public_path = TRUE`, prioritizing hexes visited within the last 7 days, then older discoveries, then frontier) with a **5-hour TTL**. Mix of classic and luck-rolled fairy-tale events (Common / *Lucky!* / *Jackpot!* tiers):
   * **Stranded Merchant Cart (`merchant_cart`)**: `+15 Coins, +5 Food, +5 Era`.
   * **Storm Driftwood (`storm_driftwood`)**: `+18 Wood, +10 Stone, +5 Era`.
   * **Wandering Scholar (`wandering_scholar`)**: `+8 Science, +6 Coins, +6 Era`.
+  * **Lucky Leprechaun (`lucky_leprechaun`)**: Luck roll — Common `+15c/+2 Sci/+6 Era`, *Lucky!* `+30c/+5 Sci/+10 Era`, *Jackpot!* `+50c/+10 Sci/+15 Era`.
+  * **Golden Goose (`golden_goose`)**: Luck roll — Common `+12F/+12c/+6 Era`, *Lucky!* `+22F/+26c/+10 Era`, *Jackpot!* `+35F/+45c/+15 Era`.
+  * **Lost Supply Caravan (`lost_caravan`)**: Luck roll — Common `+15W/+12S/+10F/+10c/+6 Era`, *Lucky!* `+25W/+20S/+18F/+4 Sci/+18c/+10 Era`, *Jackpot!* `+40W/+35S/+25F/+8 Sci/+30c/+15 Era`.
+  * **Mysterious Peddler (`mysterious_peddler`)**: Luck roll — Common `+8 Sci/+10c/+6 Era`, *Lucky!* `+16 Sci/+20c/+10 Era`, *Jackpot!* `+28 Sci/+35c/+15 Era`.
   * Per-player claimable within **`k <= 1`** on an **active-visible** cell with a fresh verified location (`POST /api/v1/wandering/{id}/claim`). Shown on the map only when active for the viewer (strict-fog safe).
 * **Daily Contracts (`daily_contracts`)**: **3 deterministic mini-goals per UTC day**:
   1. Walk **`3,000 m`** (`walk_meters`) → `+15 Coins, +8 Wood, +10 Era`.

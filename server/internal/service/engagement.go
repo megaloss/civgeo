@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand"
 	"net/http"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	MaxActiveWanderingSpawns = 3
+	MaxActiveWanderingSpawns = 15
 	WanderingSpawnTTL        = 5 * time.Hour
 
 	MaxWalkStreakBonusPct = 50
@@ -60,6 +61,72 @@ var wanderingTemplates = []wanderingTemplate{
 		Coins:     6,
 		Era:       6,
 	},
+}
+
+func rollWanderingSpawn(rng *rand.Rand) wanderingTemplate {
+	// Weighted pick: ~45% classic events, ~55% luck-rolled fairy-tale events.
+	roll := rng.Intn(100)
+	if roll < 15 {
+		return wanderingTemplates[0]
+	}
+	if roll < 30 {
+		return wanderingTemplates[1]
+	}
+	if roll < 45 {
+		return wanderingTemplates[2]
+	}
+
+	// Luck tier: 55% common, 35% Lucky!, 10% Jackpot!
+	tierRoll := rng.Intn(100)
+	suffix := ""
+	tier := 0
+	if tierRoll >= 90 {
+		tier = 2
+		suffix = " (Jackpot!)"
+	} else if tierRoll >= 55 {
+		tier = 1
+		suffix = " (Lucky!)"
+	}
+
+	kindRoll := rng.Intn(4)
+	switch kindRoll {
+	case 0:
+		switch tier {
+		case 2:
+			return wanderingTemplate{Kind: "lucky_leprechaun", Title: "Lucky Leprechaun" + suffix, Resources: domain.Resources{Science: 10}, Coins: 50, Era: 15}
+		case 1:
+			return wanderingTemplate{Kind: "lucky_leprechaun", Title: "Lucky Leprechaun" + suffix, Resources: domain.Resources{Science: 5}, Coins: 30, Era: 10}
+		default:
+			return wanderingTemplate{Kind: "lucky_leprechaun", Title: "Lucky Leprechaun", Resources: domain.Resources{Science: 2}, Coins: 15, Era: 6}
+		}
+	case 1:
+		switch tier {
+		case 2:
+			return wanderingTemplate{Kind: "golden_goose", Title: "Golden Goose" + suffix, Resources: domain.Resources{Food: 35}, Coins: 45, Era: 15}
+		case 1:
+			return wanderingTemplate{Kind: "golden_goose", Title: "Golden Goose" + suffix, Resources: domain.Resources{Food: 22}, Coins: 26, Era: 10}
+		default:
+			return wanderingTemplate{Kind: "golden_goose", Title: "Golden Goose", Resources: domain.Resources{Food: 12}, Coins: 12, Era: 6}
+		}
+	case 2:
+		switch tier {
+		case 2:
+			return wanderingTemplate{Kind: "lost_caravan", Title: "Lost Supply Caravan" + suffix, Resources: domain.Resources{Wood: 40, Stone: 35, Food: 25, Science: 8}, Coins: 30, Era: 15}
+		case 1:
+			return wanderingTemplate{Kind: "lost_caravan", Title: "Lost Supply Caravan" + suffix, Resources: domain.Resources{Wood: 25, Stone: 20, Food: 18, Science: 4}, Coins: 18, Era: 10}
+		default:
+			return wanderingTemplate{Kind: "lost_caravan", Title: "Lost Supply Caravan", Resources: domain.Resources{Wood: 15, Stone: 12, Food: 10}, Coins: 10, Era: 6}
+		}
+	default:
+		switch tier {
+		case 2:
+			return wanderingTemplate{Kind: "mysterious_peddler", Title: "Mysterious Peddler" + suffix, Resources: domain.Resources{Science: 28}, Coins: 35, Era: 15}
+		case 1:
+			return wanderingTemplate{Kind: "mysterious_peddler", Title: "Mysterious Peddler" + suffix, Resources: domain.Resources{Science: 16}, Coins: 20, Era: 10}
+		default:
+			return wanderingTemplate{Kind: "mysterious_peddler", Title: "Mysterious Peddler", Resources: domain.Resources{Science: 8}, Coins: 10, Era: 6}
+		}
+	}
 }
 
 type dailyContractSpec struct {
@@ -247,7 +314,7 @@ func EnsureWanderingSpawns(ctx context.Context, pool *pgxpool.Pool, now time.Tim
 		return fmt.Errorf("check public paths for wandering spawns: %w", err)
 	}
 
-	// Pick non-water, unoccupied hexes without existing spawns, preferring recently discovered or frontier hexes.
+	// Pick non-water, unoccupied hexes without existing spawns, prioritizing hexes visited in the last 7 days.
 	rows, err := tx.Query(ctx, `
 		SELECT h.h3_index
 		FROM hexes h
@@ -257,9 +324,10 @@ func EnsureWanderingSpawns(ctx context.Context, pool *pgxpool.Pool, now time.Tim
 		  AND NOT EXISTS (SELECT 1 FROM wandering_spawns w WHERE w.h3_index = h.h3_index)
 		ORDER BY
 		  CASE
-		    WHEN EXISTS (SELECT 1 FROM hex_discoveries hd WHERE hd.h3_index = h.h3_index) THEN 0
-		    WHEN h.is_frontier THEN 1
-		    ELSE 2
+		    WHEN EXISTS (SELECT 1 FROM hex_discoveries hd WHERE hd.h3_index = h.h3_index AND hd.last_visited_at >= now() - interval '7 days') THEN 0
+		    WHEN EXISTS (SELECT 1 FROM hex_discoveries hd WHERE hd.h3_index = h.h3_index) THEN 1
+		    WHEN h.is_frontier THEN 2
+		    ELSE 3
 		  END,
 		  random()
 		LIMIT $1
@@ -281,8 +349,9 @@ func EnsureWanderingSpawns(ctx context.Context, pool *pgxpool.Pool, now time.Tim
 		return err
 	}
 
-	for i, cell := range cells {
-		tpl := wanderingTemplates[(activeCount+i)%len(wanderingTemplates)]
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	for _, cell := range cells {
+		tpl := rollWanderingSpawn(rng)
 		rawRes, _ := json.Marshal(tpl.Resources)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO wandering_spawns (h3_index, kind, title, reward_resources, reward_coins, reward_era, spawned_at, expires_at)

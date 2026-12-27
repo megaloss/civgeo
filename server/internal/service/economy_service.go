@@ -398,6 +398,9 @@ func (s *EconomyService) ProcessDueTicks(ctx context.Context, now time.Time) err
 			return fmt.Errorf("process faction %s: %w", id, err)
 		}
 	}
+	if err := EnsureSpawnRotations(ctx, s.pool, now); err != nil {
+		return fmt.Errorf("ensure spawn rotations: %w", err)
+	}
 	if err := EnsureWanderingSpawns(ctx, s.pool, now); err != nil {
 		return fmt.Errorf("ensure wandering spawns: %w", err)
 	}
