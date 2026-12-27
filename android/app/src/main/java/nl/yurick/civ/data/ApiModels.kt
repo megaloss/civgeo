@@ -134,6 +134,7 @@ data class PlayerProfile(
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
     @SerialName("unlocked_techs") val unlockedTechs: List<String> = emptyList(),
     @SerialName("active_research") val activeResearch: ActiveTechResearchDto? = null,
+    @SerialName("active_boosts") val activeBoosts: List<PlayerMarketBoostDto> = emptyList(),
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     @SerialName("last_h3") val lastH3: String? = null,
@@ -623,8 +624,83 @@ data class MarketListingDto(
 }
 
 @Serializable
+data class PlayerMarketBoostDto(
+    val id: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val description: String = "",
+    @SerialName("expires_at") val expiresAt: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+) {
+    fun remainingMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+}
+
+@Serializable
+data class MarketBoostOfferDto(
+    val kind: String,
+    val title: String,
+    val description: String = "",
+    @SerialName("min_level") val minLevel: Int = 1,
+    @SerialName("price_coins") val priceCoins: Int = 20,
+    @SerialName("duration_minutes") val durationMinutes: Int = 120,
+    val unlocked: Boolean = true,
+    val active: Boolean = false,
+    @SerialName("expires_at") val expiresAt: String? = null,
+) {
+    fun remainingMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val raw = expiresAt ?: return 0L
+        val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 59_999L) / 60_000L
+    }
+}
+
+@Serializable
+data class MarketSpecialOfferDto(
+    @SerialName("offer_id") val offerId: String,
+    val kind: String,
+    val title: String,
+    val description: String = "",
+    @SerialName("price_coins") val priceCoins: Int = 0,
+    val resource: String = "",
+    val qty: Int = 0,
+    @SerialName("min_level") val minLevel: Int = 1,
+    val unlocked: Boolean = true,
+    @SerialName("claimed_today") val claimedToday: Boolean = false,
+)
+
+@Serializable
+data class MarketBuyOrderDto(
+    val id: Long,
+    @SerialName("structure_id") val structureId: String = "",
+    @SerialName("buyer_id") val buyerId: String = "",
+    @SerialName("buyer_username") val buyerUsername: String = "",
+    val resource: String,
+    val qty: Int,
+    @SerialName("price_coins") val priceCoins: Int,
+    val status: String = "active",
+    @SerialName("is_mine") val isMine: Boolean = false,
+    @SerialName("expires_at") val expiresAt: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+) {
+    fun remainingHours(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val targetMs = runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return 0L
+        val diffMs = targetMs - nowEpochMs
+        if (diffMs <= 0L) return 0L
+        return (diffMs + 3_599_999L) / 3_600_000L
+    }
+}
+
+@Serializable
 data class MarketDetailsResponse(
     @SerialName("structure_id") val structureId: String,
+    @SerialName("market_level") val marketLevel: Int = 1,
     @SerialName("steward_username") val stewardUsername: String? = null,
     @SerialName("is_steward") val isSteward: Boolean = false,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
@@ -634,7 +710,55 @@ data class MarketDetailsResponse(
     @SerialName("npc_buy_rate") val npcBuyRate: Int = 15,
     @SerialName("npc_daily_till_cap") val npcDailyTillCap: Int = 60,
     @SerialName("npc_till_remaining") val npcTillRemaining: Int = 0,
+    @SerialName("hot_demand_resource") val hotDemandResource: String = "",
+    @SerialName("hot_demand_sell_rate") val hotDemandSellRate: Int = 0,
+    @SerialName("daily_boosts_used") val dailyBoostsUsed: Int = 0,
+    @SerialName("daily_boosts_cap") val dailyBoostsCap: Int = 2,
+    @SerialName("boost_offers") val boostOffers: List<MarketBoostOfferDto> = emptyList(),
+    @SerialName("special_offers") val specialOffers: List<MarketSpecialOfferDto> = emptyList(),
     val listings: List<MarketListingDto> = emptyList(),
+    @SerialName("buy_orders") val buyOrders: List<MarketBuyOrderDto> = emptyList(),
+)
+
+@Serializable
+data class BuyMarketBoostRequest(@SerialName("boost_kind") val boostKind: String)
+
+@Serializable
+data class BuyMarketBoostResponse(
+    val boost: PlayerMarketBoostDto,
+    @SerialName("tax_paid") val taxPaid: Int = 0,
+    @SerialName("price_paid") val pricePaid: Int = 0,
+    val message: String = "",
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class ClaimMarketSpecialRequest(@SerialName("offer_id") val offerId: String)
+
+@Serializable
+data class ClaimMarketSpecialResponse(
+    @SerialName("offer_id") val offerId: String,
+    val summary: String = "",
+    @SerialName("resources_gained") val resourcesGained: Resources = Resources(),
+    @SerialName("coins_paid") val coinsPaid: Int = 0,
+    @SerialName("coins_bonus") val coinsBonus: Int = 0,
+    @SerialName("relic_title") val relicTitle: String = "",
+    @SerialName("boost_granted") val boostGranted: String = "",
+    val player: PlayerProfile,
+)
+
+@Serializable
+data class CreateBuyOrderRequest(
+    val resource: String,
+    val qty: Int,
+    @SerialName("price_coins") val priceCoins: Int,
+)
+
+@Serializable
+data class BuyOrderResponse(
+    val order: MarketBuyOrderDto,
+    @SerialName("tax_paid") val taxPaid: Int = 0,
+    val player: PlayerProfile,
 )
 
 @Serializable

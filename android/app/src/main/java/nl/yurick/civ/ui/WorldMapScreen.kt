@@ -825,6 +825,11 @@ fun WorldMapScreen(
             onCollectMarketTax = viewModel::collectMarketTax,
             onNpcSell = viewModel::npcSell,
             onNpcBuy = viewModel::npcBuy,
+            onBuyMarketBoost = viewModel::buyMarketBoost,
+            onClaimMarketSpecial = viewModel::claimMarketSpecial,
+            onCreateBuyOrder = viewModel::createBuyOrder,
+            onFulfillBuyOrder = viewModel::fulfillBuyOrder,
+            onCancelBuyOrder = viewModel::cancelBuyOrder,
             onOpenTechTree = {
                 viewModel.dismissSheet()
                 showTechTree = true
@@ -1077,10 +1082,10 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "3-Beacon Trails now pick a fresh route every time you start one, even from the same spot.",
-    "Dropping Food into the Granary at a teammate's building still grants Era, Coins, and contract progress without changing who owns it.",
-    "Only a building's major owner can start or cancel upgrade scaffolding (everyone nearby can still chip in!).",
-    "Authorized testers can now report bugs or share ideas directly from Settings.",
+    "Markets now sell timed Boosts (Boots, Bait, Tonic, Lantern, Satchel, Compass & Mystery Draught) with discounts at higher Market levels.",
+    "Each Market rolls daily Hot Demand (+50% NPC sell), discounted Daily Bargains, and a Lv.2+ Lucky Mystery Crate (resetting at 06:00 CET).",
+    "All faction Markets now share one order board — buy listings or post & fulfill Wanted Buy Orders from any Market!",
+    "Remote Market browsing in Town Hub is now open to all players.",
 )
 
 @Composable
@@ -1694,11 +1699,28 @@ private fun HudCard(
                         }
 
                         val beaconMins = player.remainingBeaconMinutes()
-                        if (state.slottedRelics.isNotEmpty() || beaconMins > 0L) {
+                        val activeBoosts = player.activeBoosts.filter { it.remainingMinutes() > 0L }
+                        if (state.slottedRelics.isNotEmpty() || beaconMins > 0L || activeBoosts.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
+                                for (boost in activeBoosts) {
+                                    val mins = boost.remainingMinutes()
+                                    val label = if (mins >= 60L) "${mins / 60}h ${mins % 60}m" else "${mins}m"
+                                    Surface(
+                                        color = Color(0xFFEDE7F6),
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                    ) {
+                                        Text(
+                                            text = "${boost.title} ($label)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF4A148C),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 for (relic in state.slottedRelics) {
                                     Surface(
                                         color = Color(0xFFE0F2F1),

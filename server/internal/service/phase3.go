@@ -795,8 +795,14 @@ func advanceExpeditionTrailTx(ctx context.Context, tx pgx.Tx, playerID, username
 			trailEra = applyPctBonus(trailEra, 30)
 		}
 	}
-	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil && buffs.TrailCoinsBonus > 0 {
-		trailCoins += buffs.TrailCoinsBonus
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil {
+		if buffs.TrailCoinsBonus > 0 {
+			trailCoins += buffs.TrailCoinsBonus
+		}
+		if buffs.TrailWanderingEraPct > 0 {
+			trailCoins = applyPctBonus(trailCoins, buffs.TrailWanderingEraPct)
+			trailEra = applyPctBonus(trailEra, buffs.TrailWanderingEraPct)
+		}
 	}
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
 		trailCoins = ApplyKinTrailOrWanderingCoins(trailCoins, playerKin)

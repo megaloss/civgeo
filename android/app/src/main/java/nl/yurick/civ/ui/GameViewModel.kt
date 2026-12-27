@@ -1287,6 +1287,116 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun buyMarketBoost(structureId: String, boostKind: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.buyMarketBoost(url, token, structureId, boostKind)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = res.message.ifBlank { "Activated ${res.boost.title}!" },
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun claimMarketSpecial(structureId: String, offerId: String) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.claimMarketSpecial(url, token, structureId, offerId)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = res.summary.ifBlank { "Daily deal claimed!" },
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun createBuyOrder(structureId: String, resource: String, qty: Int, priceCoins: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.createBuyOrder(url, token, structureId, resource, qty, priceCoins)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Posted Wanted: ${res.order.qty} ${res.order.resource} for ${res.order.priceCoins}c.",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun fulfillBuyOrder(structureId: String, orderId: Long) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.fulfillBuyOrder(url, token, structureId, orderId)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Delivered ${res.order.qty} ${res.order.resource} (+${res.order.priceCoins - res.taxPaid}c).",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
+    fun cancelBuyOrder(structureId: String, orderId: Long) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.cancelBuyOrder(url, token, structureId, orderId)
+                _state.update { prev ->
+                    if (prev.token != token || prev.serverUrl != url) return@update prev
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        bannerMessage = "Cancelled Wanted order (${res.order.priceCoins}c refunded).",
+                    )
+                }
+                loadMarket(structureId)
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     fun selectStructure(id: String) {
         _state.value.structuresById[id]?.let { s ->
             val inRange = s.h3Index in _state.value.inRangeH3

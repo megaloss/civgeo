@@ -367,7 +367,7 @@ private fun CoopProjectTab(
 
     if (remoteListings.isNotEmpty()) {
         HorizontalDivider()
-        Text("Remote Market Deals (Banking)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Shared Faction Market Board", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         for (item in remoteListings) {
             val label = if (item.resource == "relic") item.relicTitle.ifBlank { "Ancient Relic" } else "${item.qty} ${item.resource}"
             Text("• $label — ${item.priceCoins}c (${item.sellerUsername})", style = MaterialTheme.typography.bodySmall)

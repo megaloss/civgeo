@@ -306,6 +306,20 @@ Each player's personal **Home Hut (`kind = 'hut'`)** upgrades across 4 tiers pow
 * **Town Vendor (NPC, `k <= 1` proximity)**:
   * **Buy full batches of 10 units** of `wood`, `stone`, or `food` for **`15 Coins` per batch**, clamped to the buyer's affordable batch count (spread burns coins from the economy). Batch multiplication, costs, payouts, and resulting balances are checked for overflow; unreasonable numeric inputs return `400 invalid_trade_size` without changes.
   * **Sell full batches of 10 units** for **`8 Coins` per batch**, clamped to complete inventory batches and the player's remaining **`npc_daily_till_cap` (`60 Coins/day`)** in `daily_coin_mint` (`source = 'npc_sell'`). When empty, returns `200 OK` with diegetic copy (*"The merchant's till is empty—more carts arrive at dawn"*).
+* **Market Revival Phase 1 (`v0.25.0` — Boosts, Daily Specials & Shared Faction Board)**:
+  * **Market Boosts (Potions & Scrolls, `player_market_boosts`)**: Purchased with Coins while standing within `k <= 1` of an active Market (`15%` Steward tax cut into `tax_coins_pending`). Max **2 different boosts active** at once; daily buy cap **`2`/day at Lv.1** and **`3`/day at Lv.2+** (resets `06:00 CET`). Lv.2 *Guild Exchange* grants **`-10%` cost**; Lv.3 *World Exchange* grants **`-20%` cost & `+25%` duration**:
+    * **Wayfarer's Boots** (`wayfarers_boots`, Lv.1, `25c`, `2h`): `+25%` credited walk distance.
+    * **Lucky Angler's Bait** (`lucky_bait`, Lv.1, `20c`, `6h`): `+2` Food per fish catch + doubled Golden Koi odds (`7% → 14%`).
+    * **Harvester's Tonic** (`harvesters_tonic`, Lv.1, `30c`, `2h`): `+35%` natural node harvest yield.
+    * **Scholar's Lantern** (`scholars_lantern`, Lv.2, `35c`, `3h`): `+50%` Science on `civic_study` & first-hex discoveries.
+    * **Courier's Satchel** (`couriers_satchel`, Lv.2, `20c`, `4h`): `+150` temporary Backpack capacity + `+10%` Autopilot yield (`60% → 70%`).
+    * **Herald's Compass** (`heralds_compass`, Lv.3, `25c`, `2h`): `+30%` Coins & Era on 3-Beacon Trails & Wandering Spawns.
+    * **Mystery Draught** (`mystery_draught`, Lv.1+, `20c`): Random brew from the list above, with a luck chance of **Double Duration** or **Golden Hour** (`golden_hour`, `+25%` all yields & walk distance for `2h`).
+  * **Daily Market Specials (`market_daily_claims`, rotates `06:00 CET`, unique per Market)**:
+    * **Hot Demand (Lv.1+)**: 1 random resource (`food`, `wood`, or `stone`) pays **`+50%` Coins** on NPC sell (`8c → 12c` per 10) all day.
+    * **Daily Bargains (1/2/3 offers by Market level)**: 1×/player/day discounted bundles (`20W/12c`, `20S/12c`, `20F/12c`, `10 Sci/35c`, `15W+15S/18c`).
+    * **Lucky Mystery Crate (Lv.2+, `25c`, 1×/player/day)**: Weighted luck roll — `20W/15S/15F` bundle (45%), `12 Science` (25%), free 2h Market Boost (15%), or unowned `ancient_ruin` Relic (15%, fallback `30 Sci + 15c`).
+  * **Shared Faction Market Board & Wanted Buy Orders (`market_buy_orders`)**: All active faction Markets share one P2P order book — players can buy or cancel active listings and fulfill or cancel Wanted Buy Orders (`72h` Coin-escrow TTL, `food`/`wood`/`stone`) from **any** active faction Market (`k <= 1`). Tax credits to the executing Market's Steward. Remote Browse in Town Hub is open to all players (`Banking` retains its NPC till & tax perks).
 
 ---
 

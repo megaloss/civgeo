@@ -196,6 +196,7 @@ type PlayerProfile struct {
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
 	UnlockedTechs       []string               `json:"unlocked_techs,omitempty"`
 	ActiveResearch      *ActiveTechResearchDTO `json:"active_research,omitempty"`
+	ActiveBoosts        []PlayerMarketBoostDTO `json:"active_boosts,omitempty"`
 	GoldenAgeExpiresAt  *time.Time             `json:"golden_age_expires_at,omitempty"`
 	FutureTechRank      int         `json:"future_tech_rank,omitempty"`
 	LastH3              *string     `json:"last_h3,omitempty"`
@@ -659,19 +660,79 @@ type HallOfFameDTO struct {
 	FactionStats     []HallOfFameFactionDTO `json:"faction_stats"`
 }
 
-// MarketDetailsResponse returns active listings, NPC vendor rates/till status, and Steward tax info.
+// PlayerMarketBoostDTO represents a timed buff bought at a Market.
+type PlayerMarketBoostDTO struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// MarketBoostOfferDTO describes a Market Boost available for purchase at a Market.
+type MarketBoostOfferDTO struct {
+	Kind            string     `json:"kind"`
+	Title           string     `json:"title"`
+	Description     string     `json:"description"`
+	MinLevel        int        `json:"min_level"`
+	PriceCoins      int        `json:"price_coins"`
+	DurationMinutes int        `json:"duration_minutes"`
+	Unlocked        bool       `json:"unlocked"`
+	Active          bool       `json:"active"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+}
+
+// MarketSpecialOfferDTO describes a daily Market deal or Lucky Mystery Crate.
+type MarketSpecialOfferDTO struct {
+	OfferID      string `json:"offer_id"`
+	Kind         string `json:"kind"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	PriceCoins   int    `json:"price_coins"`
+	Resource     string `json:"resource,omitempty"`
+	Qty          int    `json:"qty,omitempty"`
+	MinLevel     int    `json:"min_level"`
+	Unlocked     bool   `json:"unlocked"`
+	ClaimedToday bool   `json:"claimed_today"`
+}
+
+// MarketBuyOrderDTO describes a faction-wide Wanted Buy Order with escrowed Coins.
+type MarketBuyOrderDTO struct {
+	ID            int64     `json:"id"`
+	StructureID   string    `json:"structure_id"`
+	BuyerID       string    `json:"buyer_id"`
+	BuyerUsername string    `json:"buyer_username"`
+	Resource      string    `json:"resource"`
+	Qty           int       `json:"qty"`
+	PriceCoins    int       `json:"price_coins"`
+	Status        string    `json:"status"`
+	IsMine        bool      `json:"is_mine"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// MarketDetailsResponse returns active listings, boosts, daily specials, buy orders, NPC vendor rates/till status, and Steward tax info.
 type MarketDetailsResponse struct {
-	StructureID      string             `json:"structure_id"`
-	StewardUsername  *string            `json:"steward_username,omitempty"`
-	IsSteward        bool               `json:"is_steward"`
-	TaxCoinsPending  int                `json:"tax_coins_pending"`
-	MarketTaxPct     float64            `json:"market_tax_pct"`
-	ListingTTLHours  int                `json:"listing_ttl_hours"`
-	NPCSellRate      int                `json:"npc_sell_rate"`
-	NPCBuyRate       int                `json:"npc_buy_rate"`
-	NPCDailyTillCap  int                `json:"npc_daily_till_cap"`
-	NPCTillRemaining int                `json:"npc_till_remaining"`
-	Listings         []MarketListingDTO `json:"listings"`
+	StructureID       string                  `json:"structure_id"`
+	MarketLevel       int                     `json:"market_level"`
+	StewardUsername   *string                 `json:"steward_username,omitempty"`
+	IsSteward         bool                    `json:"is_steward"`
+	TaxCoinsPending   int                     `json:"tax_coins_pending"`
+	MarketTaxPct      float64                 `json:"market_tax_pct"`
+	ListingTTLHours   int                     `json:"listing_ttl_hours"`
+	NPCSellRate       int                     `json:"npc_sell_rate"`
+	NPCBuyRate        int                     `json:"npc_buy_rate"`
+	NPCDailyTillCap   int                     `json:"npc_daily_till_cap"`
+	NPCTillRemaining  int                     `json:"npc_till_remaining"`
+	HotDemandResource string                  `json:"hot_demand_resource,omitempty"`
+	HotDemandSellRate int                     `json:"hot_demand_sell_rate,omitempty"`
+	DailyBoostsUsed   int                     `json:"daily_boosts_used"`
+	DailyBoostsCap    int                     `json:"daily_boosts_cap"`
+	BoostOffers       []MarketBoostOfferDTO   `json:"boost_offers,omitempty"`
+	SpecialOffers     []MarketSpecialOfferDTO `json:"special_offers,omitempty"`
+	Listings          []MarketListingDTO      `json:"listings"`
+	BuyOrders         []MarketBuyOrderDTO     `json:"buy_orders,omitempty"`
 }
 
 // WanderingSpawnDTO exposes a timed rotating event on an active-visible hex.

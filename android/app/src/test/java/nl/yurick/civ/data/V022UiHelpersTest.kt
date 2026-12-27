@@ -159,4 +159,36 @@ class V022UiHelpersTest {
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..6)
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.all { it.isNotBlank() })
     }
+
+    @Test
+    fun marketPhase1ModelsDeserialize() {
+        val raw = """
+            {
+              "structure_id": "mkt-1",
+              "market_level": 2,
+              "hot_demand_resource": "stone",
+              "hot_demand_sell_rate": 12,
+              "daily_boosts_used": 1,
+              "daily_boosts_cap": 3,
+              "boost_offers": [
+                {"kind": "wayfarers_boots", "title": "Wayfarer's Boots", "price_coins": 23, "duration_minutes": 120, "unlocked": true, "active": false}
+              ],
+              "special_offers": [
+                {"offer_id": "mystery_crate", "kind": "mystery_crate", "title": "Lucky Mystery Crate", "price_coins": 25, "min_level": 2, "unlocked": true, "claimed_today": false}
+              ],
+              "listings": [],
+              "buy_orders": [
+                {"id": 7, "resource": "stone", "qty": 20, "price_coins": 25, "buyer_username": "yurick"}
+              ]
+            }
+        """.trimIndent()
+        val m = json.decodeFromString<MarketDetailsResponse>(raw)
+        assertEquals(2, m.marketLevel)
+        assertEquals("stone", m.hotDemandResource)
+        assertEquals(12, m.hotDemandSellRate)
+        assertEquals(1, m.boostOffers.size)
+        assertEquals(1, m.specialOffers.size)
+        assertEquals(1, m.buyOrders.size)
+        assertEquals(7L, m.buyOrders.first().id)
+    }
 }

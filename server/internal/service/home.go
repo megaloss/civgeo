@@ -556,6 +556,9 @@ type PlayerActiveBuffs struct {
 	StewardAuraPct         int
 	FishingFoodBonus       int
 	FishingLuckyOdds       bool
+	NodeHarvestPct         int
+	ScienceBoostPct        int
+	TrailWanderingEraPct   int
 	// Legacy HarvestBonus retained at 0 (replaced by targeted node bonuses above).
 	HarvestBonus int
 	BeaconActive bool
@@ -802,7 +805,11 @@ func loadPlayerActiveBuffs(ctx context.Context, q querier, playerID string, beac
 	if err != nil {
 		return PlayerActiveBuffs{}, nil, err
 	}
-	return ComputeActiveBuffs(slots, beaconExpiresAt, now), slots, nil
+	buffs := ComputeActiveBuffs(slots, beaconExpiresAt, now)
+	if boosts, bErr := loadPlayerActiveBoosts(ctx, q, playerID, now); bErr == nil && len(boosts) > 0 {
+		applyMarketBoostsToBuffs(&buffs, boosts)
+	}
+	return buffs, slots, nil
 }
 
 func annotateStructuresInHomeRange(playerID string, structures []domain.StructureDTO) {

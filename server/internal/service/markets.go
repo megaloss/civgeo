@@ -528,9 +528,10 @@ func (s *MarketService) loadMarketAndCheckAccess(
 	return st, playerFactionID, lastH3, nil
 }
 
-// GetMarket returns active P2P listings, NPC vendor rates & remaining till, and Steward tax status.
+// GetMarket returns faction-wide P2P listings & Wanted Buy Orders, local Market Boosts & Daily Specials,
+// NPC vendor rates & remaining till, and Steward tax status.
 func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID string) (domain.MarketDetailsResponse, error) {
-	st, _, _, err := s.loadMarketAndCheckAccess(ctx, s.pool, playerID, structureID, false)
+	st, factionID, _, err := s.loadMarketAndCheckAccess(ctx, s.pool, playerID, structureID, false)
 	if err != nil {
 		return domain.MarketDetailsResponse{}, err
 	}
@@ -540,9 +541,14 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 	}
 	st = single[0]
 
+	now := time.Now().UTC()
+	dayKey := MarketDayKey(now)
 	econCfg, err := LoadEconomyConfig(ctx, s.pool)
 	if err != nil {
 		return domain.MarketDetailsResponse{}, err
+	}
+	if tb, tbErr := loadPlayerTechBonuses(ctx, s.pool, playerID, now); tbErr == nil {
+		econCfg.NPCDailyTillCap += tb.NPCTillCapBonus
 	}
 	mintedToday, err := getDailyCoinMint(ctx, s.pool, playerID, "npc_sell")
 	if err != nil {
@@ -553,18 +559,22 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 		tillRem = econCfg.NPCDailyTillCap - mintedToday
 	}
 
+	// Shared faction-wide active P2P listings.
 	rows, err := s.pool.Query(ctx, `
 		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, p.username,
 		       ml.resource, ml.qty, ml.price_coins, ml.finding_claim_id::text,
 		       COALESCE(ml.relic_title, ''), COALESCE(ml.relic_sprite_key, ''),
 		       ml.status, ml.expires_at, ml.created_at
 		FROM market_listings ml
+		JOIN structures lst ON lst.id = ml.structure_id
 		JOIN players p ON p.id = ml.seller_id
-		WHERE ml.structure_id = $1
+		WHERE lst.faction_id = $1
+		  AND lst.status = 'active'
+		  AND lst.kind = 'market'
 		  AND ml.status = 'active'
 		  AND ml.expires_at > now()
 		ORDER BY ml.created_at DESC
-	`, structureID)
+	`, factionID)
 	if err != nil {
 		return domain.MarketDetailsResponse{}, fmt.Errorf("query market listings: %w", err)
 	}
@@ -588,6 +598,84 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 		return domain.MarketDetailsResponse{}, err
 	}
 
+	// Shared faction-wide active Wanted Buy Orders.
+	buyOrders := []domain.MarketBuyOrderDTO{}
+	oRows, oErr := s.pool.Query(ctx, `
+		SELECT o.id, o.structure_id::text, o.buyer_id::text, p.username,
+		       o.resource, o.qty, o.price_coins, o.status, o.expires_at, o.created_at
+		FROM market_buy_orders o
+		JOIN players p ON p.id = o.buyer_id
+		WHERE o.faction_id = $1 AND o.status = 'active' AND o.expires_at > now()
+		ORDER BY o.created_at DESC
+		LIMIT 50
+	`, factionID)
+	if oErr == nil {
+		for oRows.Next() {
+			var o domain.MarketBuyOrderDTO
+			if err := oRows.Scan(
+				&o.ID, &o.StructureID, &o.BuyerID, &o.BuyerUsername,
+				&o.Resource, &o.Qty, &o.PriceCoins, &o.Status, &o.ExpiresAt, &o.CreatedAt,
+			); err != nil {
+				oRows.Close()
+				return domain.MarketDetailsResponse{}, err
+			}
+			o.IsMine = o.BuyerID == playerID
+			buyOrders = append(buyOrders, o)
+		}
+		oRows.Close()
+	}
+
+	// Daily Specials + claimed state for this Market.
+	hotRes, hotRate, specialOffers := ComputeMarketDailySpecials(st.ID, st.Level, dayKey, econCfg.NPCSellRate)
+	claimedMap := make(map[string]bool)
+	cRows, cErr := s.pool.Query(ctx, `
+		SELECT offer_id FROM market_daily_claims
+		WHERE player_id = $1 AND market_id = $2 AND day_key = $3
+	`, playerID, st.ID, dayKey)
+	if cErr == nil {
+		for cRows.Next() {
+			var oid string
+			if err := cRows.Scan(&oid); err == nil {
+				claimedMap[oid] = true
+			}
+		}
+		cRows.Close()
+	}
+	for i := range specialOffers {
+		specialOffers[i].ClaimedToday = claimedMap[specialOffers[i].OfferID]
+	}
+
+	// Market Boost offers + active status + daily usage.
+	usedToday, _ := countDailyBoostsUsed(ctx, s.pool, playerID, now)
+	dailyCap := DailyBoostCapForMarketLevel(st.Level)
+	activeBoosts, _ := loadPlayerActiveBoosts(ctx, s.pool, playerID, now)
+	activeByKind := make(map[string]domain.PlayerMarketBoostDTO, len(activeBoosts))
+	for _, b := range activeBoosts {
+		activeByKind[b.Kind] = b
+	}
+	boostOffers := make([]domain.MarketBoostOfferDTO, 0, len(marketBoostCatalog))
+	for _, spec := range marketBoostCatalog {
+		if !spec.Buyable {
+			continue
+		}
+		price, mins := BoostPriceAndDuration(spec, st.Level)
+		dto := domain.MarketBoostOfferDTO{
+			Kind:            spec.Kind,
+			Title:           spec.Title,
+			Description:     spec.Description,
+			MinLevel:        spec.MinLevel,
+			PriceCoins:      price,
+			DurationMinutes: mins,
+			Unlocked:        st.Level >= spec.MinLevel,
+		}
+		if ab, ok := activeByKind[spec.Kind]; ok {
+			exp := ab.ExpiresAt
+			dto.Active = true
+			dto.ExpiresAt = &exp
+		}
+		boostOffers = append(boostOffers, dto)
+	}
+
 	isSteward := st.StewardID != nil && *st.StewardID == playerID
 	taxPending := 0
 	if isSteward {
@@ -595,17 +683,25 @@ func (s *MarketService) GetMarket(ctx context.Context, playerID, structureID str
 	}
 
 	return domain.MarketDetailsResponse{
-		StructureID:      st.ID,
-		StewardUsername:  st.StewardUsername,
-		IsSteward:        isSteward,
-		TaxCoinsPending:  taxPending,
-		MarketTaxPct:     econCfg.MarketTaxPct,
-		ListingTTLHours:  econCfg.ListingTTLHours,
-		NPCSellRate:      econCfg.NPCSellRate,
-		NPCBuyRate:       econCfg.NPCBuyRate,
-		NPCDailyTillCap:  econCfg.NPCDailyTillCap,
-		NPCTillRemaining: tillRem,
-		Listings:         listings,
+		StructureID:       st.ID,
+		MarketLevel:       st.Level,
+		StewardUsername:   st.StewardUsername,
+		IsSteward:         isSteward,
+		TaxCoinsPending:   taxPending,
+		MarketTaxPct:      econCfg.MarketTaxPct,
+		ListingTTLHours:   econCfg.ListingTTLHours,
+		NPCSellRate:       econCfg.NPCSellRate,
+		NPCBuyRate:        econCfg.NPCBuyRate,
+		NPCDailyTillCap:   econCfg.NPCDailyTillCap,
+		NPCTillRemaining:  tillRem,
+		HotDemandResource: hotRes,
+		HotDemandSellRate: hotRate,
+		DailyBoostsUsed:   usedToday,
+		DailyBoostsCap:    dailyCap,
+		BoostOffers:       boostOffers,
+		SpecialOffers:     specialOffers,
+		Listings:          listings,
+		BuyOrders:         buyOrders,
 	}, nil
 }
 
@@ -702,7 +798,7 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	st, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, buyerID, structureID, true)
+	st, factionID, _, err := s.loadMarketAndCheckAccess(ctx, tx, buyerID, structureID, true)
 	if err != nil {
 		return BuyListingResponse{}, err
 	}
@@ -711,16 +807,17 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 		return BuyListingResponse{}, err
 	}
 
-	// Lock listing after structure.
+	// Lock listing after executing Market structure (shared faction board).
 	var listing domain.MarketListingDTO
 	err = tx.QueryRow(ctx, `
-		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins,
-		       finding_claim_id::text, COALESCE(relic_title, ''), COALESCE(relic_sprite_key, ''),
-		       status, expires_at, created_at
-		FROM market_listings
-		WHERE id = $1 AND structure_id = $2
-		FOR UPDATE
-	`, listingID, structureID).Scan(
+		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, ml.resource, ml.qty, ml.price_coins,
+		       ml.finding_claim_id::text, COALESCE(ml.relic_title, ''), COALESCE(ml.relic_sprite_key, ''),
+		       ml.status, ml.expires_at, ml.created_at
+		FROM market_listings ml
+		JOIN structures lst ON lst.id = ml.structure_id
+		WHERE ml.id = $1 AND lst.faction_id = $2
+		FOR UPDATE OF ml
+	`, listingID, factionID).Scan(
 		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
 		&listing.Qty, &listing.PriceCoins, &listing.FindingClaimID,
 		&listing.RelicTitle, &listing.RelicSpriteKey,
@@ -889,19 +986,21 @@ func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, sellerID, structureID, true); err != nil {
+	_, factionID, _, err := s.loadMarketAndCheckAccess(ctx, tx, sellerID, structureID, true)
+	if err != nil {
 		return CancelListingResponse{}, err
 	}
 
 	var listing domain.MarketListingDTO
 	err = tx.QueryRow(ctx, `
-		SELECT id, structure_id::text, seller_id::text, resource, qty, price_coins,
-		       finding_claim_id::text, COALESCE(relic_title, ''), COALESCE(relic_sprite_key, ''),
-		       status, expires_at, created_at
-		FROM market_listings
-		WHERE id = $1 AND structure_id = $2
-		FOR UPDATE
-	`, listingID, structureID).Scan(
+		SELECT ml.id, ml.structure_id::text, ml.seller_id::text, ml.resource, ml.qty, ml.price_coins,
+		       ml.finding_claim_id::text, COALESCE(ml.relic_title, ''), COALESCE(ml.relic_sprite_key, ''),
+		       ml.status, ml.expires_at, ml.created_at
+		FROM market_listings ml
+		JOIN structures lst ON lst.id = ml.structure_id
+		WHERE ml.id = $1 AND lst.faction_id = $2
+		FOR UPDATE OF ml
+	`, listingID, factionID).Scan(
 		&listing.ID, &listing.StructureID, &listing.SellerID, &listing.Resource,
 		&listing.Qty, &listing.PriceCoins, &listing.FindingClaimID,
 		&listing.RelicTitle, &listing.RelicSpriteKey,
@@ -1091,15 +1190,20 @@ func (s *MarketService) NPCSell(ctx context.Context, playerID, structureID, reso
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true); err != nil {
+	st, _, _, err := s.loadMarketAndCheckAccess(ctx, tx, playerID, structureID, true)
+	if err != nil {
 		return NPCTradeResponse{}, err
 	}
 	econCfg, err = LoadEconomyConfig(ctx, tx)
 	if err != nil {
 		return NPCTradeResponse{}, err
 	}
-	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, time.Now().UTC()); tbErr == nil {
+	nowNPC := time.Now().UTC()
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, nowNPC); tbErr == nil {
 		econCfg.NPCDailyTillCap += tb.NPCTillCapBonus
+	}
+	if hotRes, hotRate, _ := ComputeMarketDailySpecials(st.ID, st.Level, MarketDayKey(nowNPC), econCfg.NPCSellRate); resName == hotRes {
+		econCfg.NPCSellRate = hotRate
 	}
 	if econCfg.NPCSellRate <= 0 || econCfg.NPCDailyTillCap < 0 {
 		return NPCTradeResponse{}, fmt.Errorf("invalid NPC sell economy config")
@@ -1563,18 +1667,11 @@ func (s *MarketService) CreateRelicListing(ctx context.Context, playerID, struct
 	return CreateListingResponse{Listing: listing, Player: profile}, nil
 }
 
-// BrowseMarkets returns active P2P listings across all faction Markets (requires banking tech).
+// BrowseMarkets returns active P2P listings across all faction Markets (open to all players).
 func (s *MarketService) BrowseMarkets(ctx context.Context, playerID string) ([]domain.RemoteMarketListingDTO, error) {
 	var factionID string
 	if err := s.pool.QueryRow(ctx, `SELECT faction_id::text FROM players WHERE id = $1`, playerID).Scan(&factionID); err != nil {
 		return nil, err
-	}
-	var hasTech bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = 'banking')`, playerID).Scan(&hasTech); err != nil {
-		return nil, err
-	}
-	if !hasTech {
-		return nil, newAppError(http.StatusForbidden, "tech_required", "research Banking in the Tech Tree to browse Markets remotely")
 	}
 
 	rows, err := s.pool.Query(ctx, `

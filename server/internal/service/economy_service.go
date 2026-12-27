@@ -401,6 +401,9 @@ func (s *EconomyService) ProcessDueTicks(ctx context.Context, now time.Time) err
 	if err := EnsureSpawnRotations(ctx, s.pool, now); err != nil {
 		return fmt.Errorf("ensure spawn rotations: %w", err)
 	}
+	if _, err := ExpireMarketBuyOrders(ctx, s.pool, now); err != nil {
+		return fmt.Errorf("expire market buy orders: %w", err)
+	}
 	if err := EnsureWanderingSpawns(ctx, s.pool, now); err != nil {
 		return fmt.Errorf("ensure wandering spawns: %w", err)
 	}

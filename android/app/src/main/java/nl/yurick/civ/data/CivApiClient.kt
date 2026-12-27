@@ -143,6 +143,48 @@ class CivApiClient(
     ): NPCTradeResponse =
         post(baseUrl, "/api/v1/markets/$structureId/npc/buy", NPCTradeRequest(resource, batches), token)
 
+    suspend fun buyMarketBoost(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        boostKind: String,
+    ): BuyMarketBoostResponse =
+        post(baseUrl, "/api/v1/markets/$structureId/boosts/buy", BuyMarketBoostRequest(boostKind), token)
+
+    suspend fun claimMarketSpecial(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        offerId: String,
+    ): ClaimMarketSpecialResponse =
+        post(baseUrl, "/api/v1/markets/$structureId/specials/claim", ClaimMarketSpecialRequest(offerId), token)
+
+    suspend fun createBuyOrder(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        resource: String,
+        qty: Int,
+        priceCoins: Int,
+    ): BuyOrderResponse =
+        post(baseUrl, "/api/v1/markets/$structureId/orders", CreateBuyOrderRequest(resource, qty, priceCoins), token)
+
+    suspend fun fulfillBuyOrder(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        orderId: Long,
+    ): BuyOrderResponse =
+        postEmpty(baseUrl, "/api/v1/markets/$structureId/orders/$orderId/fulfill", token)
+
+    suspend fun cancelBuyOrder(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        orderId: Long,
+    ): BuyOrderResponse =
+        postEmpty(baseUrl, "/api/v1/markets/$structureId/orders/$orderId/cancel", token)
+
     suspend fun placeHome(
         baseUrl: String,
         token: String,

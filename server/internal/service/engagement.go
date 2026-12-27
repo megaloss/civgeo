@@ -1069,9 +1069,15 @@ func (s *WorldService) ClaimWanderingSpawn(ctx context.Context, playerID, spawnI
 	var curRes, gainRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
 	_ = json.Unmarshal(rewardRaw, &gainRes)
-	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil && buffs.WanderingBonusPct > 0 {
-		gainRes = ApplyPercentBonus(gainRes, buffs.WanderingBonusPct)
-		rewardCoins = applyPctBonus(rewardCoins, buffs.WanderingBonusPct)
+	if buffs, _, bErr := loadPlayerActiveBuffs(ctx, tx, playerID, nil, now); bErr == nil {
+		if buffs.WanderingBonusPct > 0 {
+			gainRes = ApplyPercentBonus(gainRes, buffs.WanderingBonusPct)
+			rewardCoins = applyPctBonus(rewardCoins, buffs.WanderingBonusPct)
+		}
+		if buffs.TrailWanderingEraPct > 0 {
+			rewardCoins = applyPctBonus(rewardCoins, buffs.TrailWanderingEraPct)
+			rewardEra = applyPctBonus(rewardEra, buffs.TrailWanderingEraPct)
+		}
 	}
 	if playerKin, kErr := loadPlayerKin(ctx, tx, playerID); kErr == nil {
 		rewardCoins = ApplyKinTrailOrWanderingCoins(rewardCoins, playerKin)

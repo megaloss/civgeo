@@ -314,6 +314,11 @@ Deposits player Food into the faction's shared Granary at any active faction str
 * **`POST /api/v1/markets/{structure_id}/collect-tax`**: Steward (`steward_id == caller`) withdraws `structures.tax_coins_pending` into `players.coins` and resets pending tax to `0`.
 * **`POST /api/v1/markets/{structure_id}/npc/sell`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Sells full batches of `10` units for `npc_sell_rate`, clamped to complete inventory batches and remaining `npc_daily_till_cap` (`daily_coin_mint` source `'npc_sell'`). When till is empty, returns `200 OK` with `units_traded: 0`, `coins_delta: 0`, `till_remaining: 0`, and diegetic `message` (no limit error).
 * **`POST /api/v1/markets/{structure_id}/npc/buy`**: Request `{"resource": "wood|stone|food", "batches": 1}`. Buys full batches of `10` units for `npc_buy_rate` Coins, clamped to the buyer's affordable batch count (spread burns coins from the economy).
+* **`POST /api/v1/markets/{structure_id}/boosts/buy`** *(Auth, `k <= 1`)*: Request `{"boost_kind": "wayfarers_boots|lucky_bait|harvesters_tonic|scholars_lantern|couriers_satchel|heralds_compass|mystery_draught"}`. Deducts discounted Coins (Lv.2 `-10%`, Lv.3 `-20%`), credits `15%` Steward tax, enforces max 2 active boosts and daily cap (`2` Lv.1 / `3` Lv.2+, reset `06:00 CET`). Returns `{"boost", "tax_paid", "price_paid", "message", "player"}`.
+* **`POST /api/v1/markets/{structure_id}/specials/claim`** *(Auth, `k <= 1`)*: Request `{"offer_id": "..."}`. Purchases a Daily Bargain or Lv.2+ `mystery_crate` (1×/player/day per Market, reset `06:00 CET`, `15%` Steward tax). Returns `{"offer_id", "summary", "resources_gained", "coins_paid", "coins_bonus", "relic_title", "boost_granted", "player"}`.
+* **`POST /api/v1/markets/{structure_id}/orders`** *(Auth, `k <= 1`)*: Request `{"resource": "wood|stone|food", "qty": 20, "price_coins": 25}`. Escrows Coins for a faction-wide Wanted Buy Order (`72h` TTL). Returns `201 Created` (`{"order", "player"}`).
+* **`POST /api/v1/markets/{structure_id}/orders/{order_id}/fulfill`** *(Auth, `k <= 1`)*: Delivers the requested resource at **any** active faction Market; seller receives `price_coins - tax` and executing Market Steward earns `tax`.
+* **`POST /api/v1/markets/{structure_id}/orders/{order_id}/cancel`** *(Auth, `k <= 1`)*: Buyer cancels their own active Wanted order at any active faction Market and receives a 100% Coin refund.
 * **Errors**: `400 invalid_structure_id | invalid_deposit | invalid_trade_size | invalid_batches | invalid_qty | invalid_price | location_required | insufficient_resources | insufficient_coins`, `403 wrong_faction | too_far | structure_hidden`, `404 structure_not_found`, `409 structure_not_active | granary_full`. Numeric inputs must fit database integer columns; multiplications and resulting balances are checked, and invalid/overflowing trades make no changes.
 
 ---
@@ -439,7 +444,7 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ### Market Revival, Festivals, Relic Synthesis, Wonders & Hall of Fame
 
-* **`GET /api/v1/markets/browse`** *(Auth, `banking`)*: Lists active P2P offers across all faction Markets (including Relic listings).
+* **`GET /api/v1/markets/browse`** *(Auth)*: Open to all players — lists active P2P offers across all faction Markets (including Relic listings). Note: `listings` & `buy_orders` on `GET /api/v1/markets/{structure_id}` and `/listings/{id}/buy|cancel` now operate on the shared faction-wide order book.
 * **`POST /api/v1/markets/{structure_id}/listings`** *(Auth)*: Also supports `{"resource": "relic", "qty": 1, "price_coins": 40, "finding_claim_id": "..."}` (`currency_guilds` tech) to escrow and trade `ancient_ruin` Relics.
 * **`POST /api/v1/faction/festival`** *(Auth, `harvest_festivals`)*: Spends `150` Granary Food (requires active Outpost or Monument) for a 24h faction-wide `+25%` Era & Coin buff (`+30 Era` to host).
 * **`POST /api/v1/tech/synthesize-relic`** *(Auth, `antiquities`)*: Spends `150 Science + 30 Coins` (7d cooldown) to forge 1 unowned `ancient_ruin` Relic (`+15 Era`).

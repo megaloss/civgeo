@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.25.0",
+    "build": 42,
+    "date": "2026-12-27",
+    "title": "Market Revival Phase 1: Boosts, Daily Specials & Shared Faction Board",
+    "highlights": [
+      "Markets now sell timed Boosts (Wayfarer's Boots, Lucky Angler's Bait, Harvester's Tonic, Scholar's Lantern, Courier's Satchel, Herald's Compass & Mystery Draught) with Lv.2/Lv.3 discounts and 15% Steward tax cut.",
+      "Daily Market Specials rotate at 06:00 CET per Market: Hot Demand (+50% NPC sell), discounted Daily Bargains, and Lv.2+ Lucky Mystery Crate (supplies, Science, free Boost, or unowned Ancient Ruin Relic).",
+      "All faction Markets share one P2P order board plus Wanted Buy Orders (72h Coin escrow); execute listings or fulfill orders from any Market and browse remotely without requiring Banking."
+    ]
+  },
+  {
     "version": "0.24.1",
     "build": 41,
     "date": "2026-12-27",

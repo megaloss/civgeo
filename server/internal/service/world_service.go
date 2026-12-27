@@ -460,6 +460,15 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	if _, err := tx.Exec(ctx, `UPDATE market_listings SET status = 'cancelled' WHERE seller_id = $1 AND status = 'active'`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("cancel market listings on reset: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `UPDATE market_buy_orders SET status = 'cancelled' WHERE buyer_id = $1 AND status = 'active'`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("cancel market buy orders on reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM player_market_boosts WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete player market boosts on reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM market_daily_claims WHERE player_id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("delete market daily claims on reset: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM daily_coin_mint WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("clear daily coin mint on reset: %w", err)
 	}
@@ -1216,6 +1225,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			if len(firstList) > 0 {
 				eraBonus := ApplyBeaconEraBonus(len(firstList)*5, beaconActive)
 				scienceBonus := ApplyKinFirstHexScience(len(firstList)*(2+buffs.FirstDiscoveryScience), playerKin)
+				if buffs.ScienceBoostPct > 0 && scienceBonus > 0 {
+					scienceBonus = applyPctBonus(scienceBonus, buffs.ScienceBoostPct)
+				}
 				if _, err := tx.Exec(ctx, `
 				UPDATE players
 				SET era_score = era_score + $1,
@@ -1658,6 +1670,14 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if *resourceNode == "civic_study" && buffs.CivicStudyScienceBonus > 0 {
 		yields.Science += buffs.CivicStudyScienceBonus
 		relicBonus = true
+	}
+	if buffs.NodeHarvestPct > 0 && *resourceNode != "food_fish" && *resourceNode != "civic_study" {
+		yields = ApplyPercentBonus(yields, buffs.NodeHarvestPct)
+		outcomeMessage += fmt.Sprintf(" (+%d%% Tonic!)", buffs.NodeHarvestPct)
+	}
+	if buffs.ScienceBoostPct > 0 && *resourceNode == "civic_study" && yields.Science > 0 {
+		yields.Science = applyPctBonus(yields.Science, buffs.ScienceBoostPct)
+		outcomeMessage += fmt.Sprintf(" (+%d%% Lantern!)", buffs.ScienceBoostPct)
 	}
 	if relicBonus {
 		outcomeMessage += " (+Relic Buff!)"
