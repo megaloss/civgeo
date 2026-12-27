@@ -3,6 +3,7 @@ package service
 import (
 	"container/heap"
 	"math"
+	"math/rand"
 	"sort"
 
 	"civ-server/internal/domain"
@@ -202,16 +203,34 @@ func buildPathAdjacency(nodes map[int64]pathNode, edges []pathEdge) map[int64][]
 	return adj
 }
 
-// SelectGraphTrailLoop picks 3 distinct road/path-snapped waypoints forming a curved clockwise
-// or counter-clockwise walking loop over the real OSM walkable graph, returning the exact
-// street/path polyline route_points (anchor -> B1 -> B2 -> B3).
+// SelectGraphTrailLoop picks 3 distinct road/path-snapped waypoints deterministically (seed 0)
+// forming a curved clockwise or counter-clockwise walking loop over the real OSM walkable graph,
+// returning the exact street/path polyline route_points (anchor -> B1 -> B2 -> B3).
 func SelectGraphTrailLoop(
 	startLat, startLon float64,
 	nodes map[int64]pathNode,
 	edges []pathEdge,
 ) ([]domain.TrailWaypointDTO, []domain.LatLng) {
+	return SelectGraphTrailLoopWithSeed(startLat, startLon, nodes, edges, 0)
+}
+
+// SelectGraphTrailLoopWithSeed behaves like SelectGraphTrailLoop, except a non-zero seed rotates
+// the preferred starting bearing, shuffles loop direction (CW/CCW), and picks randomly among top
+// valid loops so repeated starts from the same hex produce varied routes.
+func SelectGraphTrailLoopWithSeed(
+	startLat, startLon float64,
+	nodes map[int64]pathNode,
+	edges []pathEdge,
+	seed int64,
+) ([]domain.TrailWaypointDTO, []domain.LatLng) {
 	if len(nodes) < 4 || len(edges) == 0 {
 		return nil, nil
+	}
+	var rng *rand.Rand
+	prefBearing := 0.0
+	if seed != 0 {
+		rng = rand.New(rand.NewSource(seed))
+		prefBearing = rng.Float64() * 360.0
 	}
 
 	// Snap to closest node within graphAnchorMaxSnapM.
@@ -279,23 +298,51 @@ func SelectGraphTrailLoop(
 		idealB1 := (b1MinM + b1MaxM) * 0.5
 		idealB2 := (b2MinM + b2MaxM) * 0.5
 		idealB3 := (b3MinM + b3MaxM) * 0.5
-		sort.Slice(b1Pool, func(i, j int) bool {
-			ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
-			if ti != tj {
-				return ti > tj
+		if rng != nil {
+			b1Jitter := make(map[int64]float64, len(b1Pool))
+			for _, n := range b1Pool {
+				angDiff := math.Abs(signedAngleDiffDeg(prefBearing, bearingDeg(anchor.Lat, anchor.Lon, n.Lat, n.Lon)))
+				// Favor nodes near the randomly rotated bearing while keeping terrain/distance quality.
+				b1Jitter[n.ID] = float64(trailTerrainScore(n.TerrainType))*60.0 -
+					angDiff*1.2 -
+					math.Abs(anchorDist[n.ID]-idealB1)*0.12 +
+					rng.Float64()*80.0
 			}
-			di := math.Abs(anchorDist[b1Pool[i].ID] - idealB1)
-			dj := math.Abs(anchorDist[b1Pool[j].ID] - idealB1)
-			if di != dj {
-				return di < dj
+			sort.Slice(b1Pool, func(i, j int) bool {
+				si, sj := b1Jitter[b1Pool[i].ID], b1Jitter[b1Pool[j].ID]
+				if si != sj {
+					return si > sj
+				}
+				return b1Pool[i].ID < b1Pool[j].ID
+			})
+			if len(b1Pool) > 14 {
+				b1Pool = b1Pool[:14]
 			}
-			return b1Pool[i].ID < b1Pool[j].ID
-		})
-		if len(b1Pool) > 10 {
-			b1Pool = b1Pool[:10]
+		} else {
+			sort.Slice(b1Pool, func(i, j int) bool {
+				ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
+				if ti != tj {
+					return ti > tj
+				}
+				di := math.Abs(anchorDist[b1Pool[i].ID] - idealB1)
+				dj := math.Abs(anchorDist[b1Pool[j].ID] - idealB1)
+				if di != dj {
+					return di < dj
+				}
+				return b1Pool[i].ID < b1Pool[j].ID
+			})
+			if len(b1Pool) > 10 {
+				b1Pool = b1Pool[:10]
+			}
+		}
+
+		sides := []float64{1.0, -1.0}
+		if rng != nil && rng.Intn(2) == 1 {
+			sides[0], sides[1] = -1.0, 1.0
 		}
 
 		var best *loopResult
+		var candidates []loopResult
 		for _, b1 := range b1Pool {
 			d1 := anchorDist[b1.ID]
 			baseAng := bearingDeg(anchor.Lat, anchor.Lon, b1.Lat, b1.Lon)
@@ -309,7 +356,7 @@ func SelectGraphTrailLoop(
 			}
 			b1Dist, b1Parent, b1Edge := dijkstraFrom(b1.ID, adj, pen1)
 
-			for _, side := range []float64{1.0, -1.0} {
+			for _, side := range sides {
 				var b2Best *pathNode
 				b2BestScore := -1e9
 				for i := range compList {
@@ -329,6 +376,9 @@ func SelectGraphTrailLoop(
 						math.Abs(ang-65.0)*1.5 -
 						math.Abs(d-idealB2)*0.15 +
 						anchorDist[c.ID]*0.05
+					if rng != nil {
+						sc += rng.Float64() * 90.0
+					}
 					if sc > b2BestScore {
 						b2BestScore = sc
 						cc := c
@@ -376,6 +426,9 @@ func SelectGraphTrailLoop(
 						math.Abs(ang-125.0)*1.2 -
 						math.Abs(endMeters-idealEndM)*0.7 -
 						math.Abs(d-idealB3)*0.12
+					if rng != nil {
+						sc += rng.Float64() * 90.0
+					}
 					if sc > b3BestScore {
 						b3BestScore = sc
 						cc := b3
@@ -385,7 +438,7 @@ func SelectGraphTrailLoop(
 				if b3Best == nil {
 					continue
 				}
-				if best != nil && b3BestScore <= best.score {
+				if rng == nil && best != nil && b3BestScore <= best.score {
 					continue
 				}
 				_, leg3Pts := reconstructEdgePath(b2Best.ID, b3Best.ID, b2Parent, b2Edge)
@@ -396,14 +449,28 @@ func SelectGraphTrailLoop(
 				fullRoute = append(fullRoute, leg1Pts...)
 				fullRoute = append(fullRoute, leg2Pts[1:]...)
 				fullRoute = append(fullRoute, leg3Pts[1:]...)
-				best = &loopResult{
+				res := loopResult{
 					b1:    b1,
 					b2:    *b2Best,
 					b3:    *b3Best,
 					route: fullRoute,
 					score: b3BestScore,
 				}
+				if rng != nil {
+					candidates = append(candidates, res)
+				} else {
+					best = &res
+				}
 			}
+		}
+		if rng != nil && len(candidates) > 0 {
+			sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+			topK := len(candidates)
+			if topK > 8 {
+				topK = 8
+			}
+			chosen := candidates[rng.Intn(topK)]
+			return &chosen
 		}
 		return best
 	}
@@ -440,6 +507,9 @@ func SelectGraphTrailLoop(
 					sc += anchorDist[cand.ID] * 0.2
 				} else {
 					sc += minDist
+				}
+				if rng != nil {
+					sc += rng.Float64() * 120.0
 				}
 				if sc > bestScore {
 					bestScore = sc

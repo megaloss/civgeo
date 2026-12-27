@@ -1075,6 +1075,14 @@ private fun TrailCompleteDialog(
     )
 }
 
+// Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
+internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
+    "3-Beacon Trails now pick a fresh route every time you start one, even from the same spot.",
+    "Dropping Food into the Granary at a teammate's building still grants Era, Coins, and contract progress without changing who owns it.",
+    "Only a building's major owner can start or cancel upgrade scaffolding (everyone nearby can still chip in!).",
+    "Authorized testers can now report bugs or share ideas directly from Settings.",
+)
+
 @Composable
 private fun FairyTaleDisclaimerDialog(
     onAccept: () -> Unit,
@@ -1102,6 +1110,33 @@ private fun FairyTaleDisclaimerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (CURRENT_VERSION_WHATS_NEW.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFFFFF1D0),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, Color(0xFFD4A359)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "What's New in v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF3E2A1A),
+                            )
+                            CURRENT_VERSION_WHATS_NEW.forEach { bullet ->
+                                Text(
+                                    text = "• $bullet",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF3E2A1A),
+                                )
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = "Privacy Promise: Our kingdom's scribes are terribly boring—we do not collect, sell, or store personal data or raw GPS breadcrumb trails. Only your username, game progress, and coarse hex position stay in the castle ledger.",
                     style = MaterialTheme.typography.bodySmall,

@@ -128,4 +128,35 @@ class V022UiHelpersTest {
         assertTrue(resp.saved)
         assertEquals("bug", resp.kind)
     }
+
+    @Test
+    fun majorOwnerAndWhatsNewChecks() {
+        val shared = StructureDto(
+            id = "st-2",
+            h3Index = "8a196bb153a7fff",
+            factionId = "f-1",
+            builderId = "minor",
+            kind = "workshop",
+            status = "active",
+            cost = Resources(wood = 40, stone = 20),
+            progress = Resources(wood = 40, stone = 20),
+            visionRadius = 1,
+            buildRadius = 4,
+            createdAt = "2026-12-27T00:00:00Z",
+            contributors = listOf(
+                StructureShareDto(playerId = "minor", username = "minor", wood = 10, stone = 0, granaryFoodFed = 100),
+                StructureShareDto(playerId = "major", username = "major", wood = 30, stone = 20, granaryFoodFed = 0),
+                StructureShareDto(playerId = "feeder", username = "feeder", wood = 0, stone = 0, granaryFoodFed = 500),
+            ),
+        )
+        assertTrue(nl.yurick.civ.ui.isStructureMajorOwner(shared, "major"))
+        org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureMajorOwner(shared, "minor"))
+        org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureMajorOwner(shared, "feeder"))
+
+        val legacy = shared.copy(contributors = emptyList())
+        assertTrue(nl.yurick.civ.ui.isStructureMajorOwner(legacy, "minor"))
+
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..6)
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.all { it.isNotBlank() })
+    }
 }

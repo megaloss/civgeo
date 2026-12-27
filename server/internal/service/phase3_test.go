@@ -356,6 +356,55 @@ func TestSelectGraphTrailLoopTargets3kmOnLargeGrid(t *testing.T) {
 	}
 }
 
+func TestSelectGraphTrailLoopWithSeedProducesVariedRoutes(t *testing.T) {
+	nodes := map[int64]pathNode{}
+	var edges []pathEdge
+	idOf := func(r, c int) int64 { return int64(r*100 + c + 1) }
+	for r := 0; r < 7; r++ {
+		for c := 0; c < 7; c++ {
+			id := idOf(r, c)
+			lat := 52.005 + float64(r)*0.0036
+			lon := 4.420 + float64(c)*0.0058
+			cell, _ := geo.LatLngToCell(lat, lon)
+			nodes[id] = pathNode{ID: id, Lat: lat, Lon: lon, H3Index: cell, TerrainType: "urban"}
+		}
+	}
+	for r := 0; r < 7; r++ {
+		for c := 0; c < 7; c++ {
+			if c+1 < 7 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r, c+1)]
+				d := geo.HaversineMeters(u.Lat, u.Lon, v.Lat, v.Lon)
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: d, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+			if r+1 < 7 {
+				u, v := nodes[idOf(r, c)], nodes[idOf(r+1, c)]
+				d := geo.HaversineMeters(u.Lat, u.Lon, v.Lat, v.Lon)
+				edges = append(edges, pathEdge{From: u.ID, To: v.ID, LengthM: d, Coords: []domain.LatLng{{Lat: u.Lat, Lon: u.Lon}, {Lat: v.Lat, Lon: v.Lon}}})
+			}
+		}
+	}
+	startNode := nodes[idOf(3, 3)]
+	seen := map[string]bool{}
+	for seed := int64(1); seed <= 12; seed++ {
+		wps, route := SelectGraphTrailLoopWithSeed(startNode.Lat, startNode.Lon, nodes, edges, seed)
+		if len(wps) != 3 {
+			t.Fatalf("seed %d: expected 3 waypoints, got %d", seed, len(wps))
+		}
+		var totalM float64
+		for i := 1; i < len(route); i++ {
+			totalM += geo.HaversineMeters(route[i-1].Lat, route[i-1].Lon, route[i].Lat, route[i].Lon)
+		}
+		if totalM < 3000.0 {
+			t.Fatalf("seed %d: expected >= 3000m loop, got %.0fm", seed, totalM)
+		}
+		sig := wps[0].H3Index + "|" + wps[1].H3Index + "|" + wps[2].H3Index
+		seen[sig] = true
+	}
+	if len(seen) < 3 {
+		t.Fatalf("expected varied routes across seeds, got only %d distinct loops", len(seen))
+	}
+}
+
 func TestHomeDemolishAndTooCloseToHomeRulesPostgres(t *testing.T) {
 	pool := eraIntegrationPool(t)
 	ctx := context.Background()

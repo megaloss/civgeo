@@ -60,6 +60,7 @@ import nl.yurick.civ.data.Resources
 import nl.yurick.civ.data.SlottedRelicDto
 import nl.yurick.civ.data.StructureBlueprints
 import nl.yurick.civ.data.StructureDto
+import nl.yurick.civ.data.StructureShareDto
 import nl.yurick.civ.data.TerritoryDto
 import nl.yurick.civ.data.estimatePassiveOutput
 import nl.yurick.civ.data.physicalTotal
@@ -812,7 +813,7 @@ private fun StructureSheetContent(
         var selWood by remember(structure.id, upgProg) { mutableIntStateOf(remWood) }
         var selStone by remember(structure.id, upgProg) { mutableIntStateOf(remStone) }
         var selCoins by remember(structure.id, coinProg) { mutableIntStateOf(remCoins) }
-        val isOwner = player.id == structure.builderId || structure.myShareScore > 0.0
+        val isOwner = isStructureMajorOwner(structure, player.id)
         val totalCost = (upgCost.food + upgCost.wood + upgCost.stone + coinCost).coerceAtLeast(1)
         val totalProg = (upgProg.food + upgProg.wood + upgProg.stone + coinProg).coerceIn(0, totalCost)
         val chosen = Resources(food = selFood, wood = selWood, stone = selStone)
@@ -876,7 +877,7 @@ private fun StructureSheetContent(
         val upgradeSpec = nextStructureUpgradeSpec(structure.kind, structure.level)
         if (upgradeSpec != null) {
             val hasTech = upgradeSpec.requiredTech in player.unlockedTechs
-            val isOwner = player.id == structure.builderId || structure.myShareScore > 0.0
+            val isOwner = isStructureMajorOwner(structure, player.id)
             val hasCalamity = !structure.activeCalamityId.isNullOrBlank()
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
             Card(
@@ -914,7 +915,7 @@ private fun StructureSheetContent(
                     }
                     when {
                         !isOwner -> Text(
-                            text = "Only an existing owner can start upgrade scaffolding.",
+                            text = "Only the major owner can start upgrade scaffolding.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                         )
@@ -2114,6 +2115,19 @@ internal fun isStructureLifecycleOwner(structure: StructureDto, playerId: String
     if (funders.size == 1) return funders.first().playerId == playerId
     val ownerId = structure.stewardId?.takeIf { it.isNotBlank() } ?: structure.builderId
     return ownerId == playerId
+}
+
+internal fun isStructureMajorOwner(structure: StructureDto, playerId: String): Boolean {
+    if (structure.kind == "hut") return structure.builderId == playerId
+    val funders = structure.contributors.filter { (it.wood + it.stone + it.food) > 0 }
+    if (funders.isEmpty()) return structure.builderId == playerId
+    val major = funders.maxWithOrNull(
+        compareBy<StructureShareDto>(
+            { it.wood + it.stone + it.food },
+            { it.wood + it.stone + it.food + it.granaryFoodFed * 1.5 },
+        ).thenByDescending { it.playerId },
+    )
+    return major?.playerId == playerId
 }
 
 internal fun housingPopForStructure(kind: String, level: Int): Int = when (kind) {

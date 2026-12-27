@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.24.1",
+    "build": 41,
+    "date": "2026-12-27",
+    "title": "Randomized Trails, Granary Share Fix, Major-Owner Upgrades & What's New Card",
+    "highlights": [
+      "3-Beacon Expedition Trails are now freshly randomized on every start (rotated bearings, shuffled CW/CCW direction, and random pick among top valid loops) instead of returning the same route per hex.",
+      "Depositing Food to the Faction Granary at a non-owned structure still grants Era, Coins, and Daily Contract progress without creating or updating an ownership share for non-owners.",
+      "Starting or cancelling structure upgrade scaffolding is now restricted to the single major owner (highest wood+stone+food share, fallback builder); nearby teammates can still contribute.",
+      "The post-upgrade Herald's Warning dialog now includes a player-facing 'What's New' card with plain-language release highlights."
+    ]
+  },
+  {
     "version": "0.24.0",
     "build": 40,
     "date": "2026-12-27",

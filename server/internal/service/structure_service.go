@@ -1268,8 +1268,24 @@ func (s *StructureService) DepositFood(ctx context.Context, playerID, structureI
 			return DepositFoodResponse{}, fmt.Errorf("record halfling deposit coin ledger: %w", err)
 		}
 	}
-	if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {
-		return DepositFoodResponse{}, fmt.Errorf("record granary feed share: %w", err)
+	isTargetOwner := target.Kind == "hut" && target.BuilderID == playerID
+	if !isTargetOwner {
+		var hasOwnership bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM structure_shares
+				WHERE structure_id = $1 AND player_id = $2
+				  AND (wood + stone + food) > 0
+			)
+		`, target.ID, playerID).Scan(&hasOwnership); err != nil {
+			return DepositFoodResponse{}, fmt.Errorf("check structure ownership for granary feed: %w", err)
+		}
+		isTargetOwner = hasOwnership
+	}
+	if isTargetOwner {
+		if err := upsertStructureShare(ctx, tx, target.ID, playerID, domain.Resources{}, deposited); err != nil {
+			return DepositFoodResponse{}, fmt.Errorf("record granary feed share: %w", err)
+		}
 	}
 	if err := incrementDailyContractTx(ctx, tx, playerID, "deposit_food", deposited, time.Now().UTC()); err != nil {
 		return DepositFoodResponse{}, fmt.Errorf("update deposit contract: %w", err)

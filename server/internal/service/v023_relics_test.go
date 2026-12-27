@@ -378,3 +378,129 @@ func TestV023BlueprintPlacerCanBuySoleFundedStructure(t *testing.T) {
 		t.Fatalf("expected sole funder to receive +20 Wood (total 220), got %d", funderWood)
 	}
 }
+
+func TestV024GranaryNonOwnerNoShareAndMajorOwnerUpgrade(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+
+	cfg := config.Config{VisionRadius: 2, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}
+	bus := eventbus.NewInMemoryBus(nil)
+	authSvc := NewAuthService(pool, "test-secret")
+	structSvc := NewStructureService(pool, cfg, bus)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	const lat = 52.2080
+	const lon = 4.6610
+	h3Idx := insertEraLocationHex(t, ctx, pool, "v024-rules-region", lat, lon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+
+	majorReg, err := authSvc.Register(ctx, "v24m_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register major: %v", err)
+	}
+	minorReg, err := authSvc.Register(ctx, "v24n_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register minor: %v", err)
+	}
+	bystanderReg, err := authSvc.Register(ctx, "v24b_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register bystander: %v", err)
+	}
+	majorID := majorReg.Player.ID
+	minorID := minorReg.Player.ID
+	bystanderID := bystanderReg.Player.ID
+	factionID := majorReg.Player.FactionID
+
+	for _, pid := range []string{majorID, minorID, bystanderID} {
+		_, _ = pool.Exec(ctx, `
+			UPDATE players
+			SET last_h3 = $2, last_lat = $3, last_lon = $4,
+			    last_location_at = now(), verified_location_at = now(),
+			    last_reported_h3 = $2, last_reported_lat = $3, last_reported_lon = $4,
+			    last_reported_at = now(), location_revalidation_required = FALSE,
+			    resources = '{"food":100,"wood":200,"stone":200,"science":50}'::jsonb
+			WHERE id = $1
+		`, pid, h3Idx, lat, lon)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO hex_discoveries (player_id, h3_index, last_visited_at)
+			VALUES ($1, $2, now())
+			ON CONFLICT DO NOTHING
+		`, pid, h3Idx)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO player_techs (player_id, tech_id)
+			VALUES ($1, 'steam_workshops')
+			ON CONFLICT DO NOTHING
+		`, pid)
+	}
+	// Ensure granary has headroom for Food deposit test.
+	_, _ = pool.Exec(ctx, `UPDATE factions SET granary_food = 10 WHERE id = $1`, factionID)
+
+	var stID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, sole_funded, completed_at)
+		VALUES ($1, $2, $3, 'workshop', 'active', 1, 1, 4, '{"food":0,"wood":40,"stone":20,"science":0}'::jsonb, '{"food":0,"wood":40,"stone":20,"science":0}'::jsonb, FALSE, now())
+		RETURNING id::text
+	`, h3Idx, factionID, minorID).Scan(&stID); err != nil {
+		t.Fatalf("insert workshop: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO structure_shares (structure_id, player_id, wood, stone, food, granary_food_fed)
+		VALUES ($1, $2, 30, 20, 0, 0),
+		       ($1, $3, 10, 0, 0, 0)
+	`, stID, majorID, minorID); err != nil {
+		t.Fatalf("insert shares: %v", err)
+	}
+
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM structure_shares WHERE structure_id = $1`, stID)
+		_, _ = pool.Exec(bg, `DELETE FROM structures WHERE id = $1`, stID)
+		_, _ = pool.Exec(bg, `DELETE FROM player_techs WHERE player_id = ANY($1)`, []string{majorID, minorID, bystanderID})
+		_, _ = pool.Exec(bg, `DELETE FROM players WHERE id = ANY($1)`, []string{majorID, minorID, bystanderID})
+	})
+
+	// 1. Bystander deposits Food at non-owned workshop -> gets Era & Coins, but 0 share rows created.
+	dep, err := structSvc.DepositFood(ctx, bystanderID, stID, 10)
+	if err != nil {
+		t.Fatalf("bystander DepositFood: %v", err)
+	}
+	if dep.FoodDeposited != 10 || dep.EraScoreGained <= 0 {
+		t.Fatalf("expected Era/food credit on bystander deposit, got %+v", dep)
+	}
+	var bystanderShares int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM structure_shares WHERE structure_id = $1 AND player_id = $2`, stID, bystanderID).Scan(&bystanderShares); err != nil {
+		t.Fatalf("count bystander shares: %v", err)
+	}
+	if bystanderShares != 0 {
+		t.Fatalf("expected 0 structure_shares rows for non-owner granary deposit, got %d", bystanderShares)
+	}
+
+	// 2. Minor contributor (even if builder_id) cannot start upgrade.
+	if _, err := structSvc.StartStructureUpgrade(ctx, minorID, stID); err == nil {
+		t.Fatal("expected minor contributor blocked from StartStructureUpgrade")
+	} else {
+		requireSecurityErrorCode(t, err, "owner_required_for_upgrade")
+	}
+
+	// 3. Major owner can start upgrade.
+	upg, err := structSvc.StartStructureUpgrade(ctx, majorID, stID)
+	if err != nil {
+		t.Fatalf("major StartStructureUpgrade: %v", err)
+	}
+	if upg.Structure.Status != "upgrading" {
+		t.Fatalf("expected upgrading status, got %s", upg.Structure.Status)
+	}
+
+	// 4. Minor contributor cannot cancel upgrade; major owner can.
+	if _, err := structSvc.CancelStructureUpgrade(ctx, minorID, stID); err == nil {
+		t.Fatal("expected minor contributor blocked from CancelStructureUpgrade")
+	} else {
+		requireSecurityErrorCode(t, err, "owner_required_for_upgrade")
+	}
+	canceled, err := structSvc.CancelStructureUpgrade(ctx, majorID, stID)
+	if err != nil {
+		t.Fatalf("major CancelStructureUpgrade: %v", err)
+	}
+	if canceled.Structure.Status != "active" {
+		t.Fatalf("expected active status after cancel, got %s", canceled.Structure.Status)
+	}
+}

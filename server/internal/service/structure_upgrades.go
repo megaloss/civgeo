@@ -203,8 +203,29 @@ func (s *StructureService) UpgradeStructure(ctx context.Context, playerID, struc
 	return s.StartStructureUpgrade(ctx, playerID, structureID)
 }
 
+func resolveMajorOwnerID(ctx context.Context, tx pgx.Tx, structureID, fallbackBuilderID string) (string, error) {
+	var ownerID string
+	err := tx.QueryRow(ctx, `
+		SELECT player_id::text
+		FROM structure_shares
+		WHERE structure_id = $1 AND (wood + stone + food) > 0
+		ORDER BY (wood + stone + food) DESC,
+		         (wood + stone + food + granary_food_fed * 1.5) DESC,
+		         updated_at ASC,
+		         player_id ASC
+		LIMIT 1
+	`, structureID).Scan(&ownerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fallbackBuilderID, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return ownerID, nil
+}
+
 // StartStructureUpgrade places an active non-hut structure into 'upgrading' scaffolding.
-// Only an existing owner (share > 0 or builder_id) with the required tech may start it.
+// Only the major owner (top wood+stone+food contributor, fallback builder_id) with the required tech may start it.
 func (s *StructureService) StartStructureUpgrade(ctx context.Context, playerID, structureID string) (UpgradeStructureResponse, error) {
 	if _, err := uuid.Parse(structureID); err != nil {
 		return UpgradeStructureResponse{}, newAppError(http.StatusBadRequest, "invalid_structure_id", "structure id must be a UUID")
@@ -270,17 +291,13 @@ func (s *StructureService) StartStructureUpgrade(ctx context.Context, playerID, 
 		return UpgradeStructureResponse{}, err
 	}
 
-	// Only an existing owner (positive contribution share or original builder) may start upgrade scaffolding.
-	var hasShare bool
-	_ = tx.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM structure_shares
-			WHERE structure_id = $1 AND player_id = $2
-			  AND (wood + stone + food + granary_food_fed) > 0
-		)
-	`, st.ID, playerID).Scan(&hasShare)
-	if !hasShare && st.BuilderID != playerID {
-		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only an existing owner can start upgrading this structure")
+	// Only the major owner (highest build share, fallback builder_id) may start upgrade scaffolding.
+	majorOwnerID, err := resolveMajorOwnerID(ctx, tx, st.ID, st.BuilderID)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if majorOwnerID != playerID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only the major owner can start upgrading this structure")
 	}
 
 	spec, ok := FindNextStructureUpgrade(st.Kind, st.Level)
@@ -636,16 +653,12 @@ func (s *StructureService) CancelStructureUpgrade(ctx context.Context, playerID,
 	if d, dErr := geo.GridDistance(*lastH3, st.H3Index); dErr != nil || d > s.cfg.InteractionRadius {
 		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "too_far", "walk closer (k <= 1) to cancel upgrade scaffolding")
 	}
-	var hasShare bool
-	_ = tx.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM structure_shares
-			WHERE structure_id = $1 AND player_id = $2
-			  AND (wood + stone + food + granary_food_fed) > 0
-		)
-	`, st.ID, playerID).Scan(&hasShare)
-	if !hasShare && st.BuilderID != playerID {
-		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only an existing owner can cancel this upgrade")
+	majorOwnerID, err := resolveMajorOwnerID(ctx, tx, st.ID, st.BuilderID)
+	if err != nil {
+		return UpgradeStructureResponse{}, err
+	}
+	if majorOwnerID != playerID {
+		return UpgradeStructureResponse{}, newAppError(http.StatusForbidden, "owner_required_for_upgrade", "only the major owner can cancel this upgrade")
 	}
 
 	// Refund 100% of every contributor's resources & coins from structure_upgrade_contributions.

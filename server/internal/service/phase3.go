@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/rand"
 	"net/http"
 	"sort"
 	"time"
@@ -235,12 +236,24 @@ func findTrailAnchor(startH3 string, candMap map[string]trailCandidate) (trailCa
 	return trailCandidate{}, false
 }
 
-// SelectTrailLoop picks 3 distinct beacons forming a curved clockwise or counter-clockwise loop
-// over the BFS-connected public-path component anchored within k <= 1 of startH3, and returns
-// the waypoints alongside the connected polyline route_points (anchor -> B1 -> B2 -> B3).
+// SelectTrailLoop picks 3 distinct beacons deterministically (seed 0) forming a curved clockwise
+// or counter-clockwise loop over the BFS-connected public-path component anchored within k <= 1 of
+// startH3, and returns the waypoints alongside the connected polyline route_points (anchor -> B1 -> B2 -> B3).
 func SelectTrailLoop(startH3 string, candidates []trailCandidate) ([]domain.TrailWaypointDTO, []domain.LatLng) {
+	return SelectTrailLoopWithSeed(startH3, candidates, 0)
+}
+
+// SelectTrailLoopWithSeed behaves like SelectTrailLoop, except a non-zero seed randomizes the
+// preferred bearing, loop direction (CW/CCW), and choice among top valid loops.
+func SelectTrailLoopWithSeed(startH3 string, candidates []trailCandidate, seed int64) ([]domain.TrailWaypointDTO, []domain.LatLng) {
 	if len(candidates) == 0 {
 		return nil, nil
+	}
+	var rng *rand.Rand
+	prefBearing := 0.0
+	if seed != 0 {
+		rng = rand.New(rand.NewSource(seed))
+		prefBearing = rng.Float64() * 360.0
 	}
 	candMap := make(map[string]trailCandidate, len(candidates))
 	for _, c := range candidates {
@@ -290,27 +303,54 @@ func SelectTrailLoop(startH3 string, candidates []trailCandidate) ([]domain.Trai
 		if len(b1Pool) == 0 {
 			return nil
 		}
-		sort.Slice(b1Pool, func(i, j int) bool {
-			ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
-			if ti != tj {
-				return ti > tj
+		if rng != nil {
+			b1Jitter := make(map[string]float64, len(b1Pool))
+			for _, c := range b1Pool {
+				angDiff := math.Abs(signedAngleDiffDeg(prefBearing, bearingDeg(anchor.Lat, anchor.Lon, c.Lat, c.Lon)))
+				b1Jitter[c.H3Index] = float64(trailTerrainScore(c.TerrainType))*60.0 -
+					angDiff*1.2 -
+					math.Abs(float64(anchorDist[c.H3Index])-5.0)*10.0 +
+					rng.Float64()*80.0
 			}
-			di := math.Abs(float64(anchorDist[b1Pool[i].H3Index]) - 5.0)
-			dj := math.Abs(float64(anchorDist[b1Pool[j].H3Index]) - 5.0)
-			if di != dj {
-				return di < dj
+			sort.Slice(b1Pool, func(i, j int) bool {
+				si, sj := b1Jitter[b1Pool[i].H3Index], b1Jitter[b1Pool[j].H3Index]
+				if si != sj {
+					return si > sj
+				}
+				return b1Pool[i].H3Index < b1Pool[j].H3Index
+			})
+			if len(b1Pool) > 14 {
+				b1Pool = b1Pool[:14]
 			}
-			return b1Pool[i].H3Index < b1Pool[j].H3Index
-		})
-		if len(b1Pool) > 10 {
-			b1Pool = b1Pool[:10]
+		} else {
+			sort.Slice(b1Pool, func(i, j int) bool {
+				ti, tj := trailTerrainScore(b1Pool[i].TerrainType), trailTerrainScore(b1Pool[j].TerrainType)
+				if ti != tj {
+					return ti > tj
+				}
+				di := math.Abs(float64(anchorDist[b1Pool[i].H3Index]) - 5.0)
+				dj := math.Abs(float64(anchorDist[b1Pool[j].H3Index]) - 5.0)
+				if di != dj {
+					return di < dj
+				}
+				return b1Pool[i].H3Index < b1Pool[j].H3Index
+			})
+			if len(b1Pool) > 10 {
+				b1Pool = b1Pool[:10]
+			}
+		}
+
+		sides := []float64{1.0, -1.0}
+		if rng != nil && rng.Intn(2) == 1 {
+			sides[0], sides[1] = -1.0, 1.0
 		}
 
 		var best *loopChoice
+		var loopCandidates []loopChoice
 		for _, b1 := range b1Pool {
 			baseAng := bearingDeg(anchor.Lat, anchor.Lon, b1.Lat, b1.Lon)
 			b1Dist, _ := bfsPaths(b1.H3Index, comp)
-			for _, side := range []float64{1.0, -1.0} {
+			for _, side := range sides {
 				var b2Best *trailCandidate
 				b2BestScore := -1e9
 				for i := range compList {
@@ -330,6 +370,9 @@ func SelectTrailLoop(startH3 string, candidates []trailCandidate) ([]domain.Trai
 						math.Abs(ang-65.0)*1.5 -
 						math.Abs(float64(d)-7.0)*12.0 +
 						float64(anchorDist[c.H3Index])*6.0
+					if rng != nil {
+						sc += rng.Float64() * 90.0
+					}
 					if sc > b2BestScore {
 						b2BestScore = sc
 						cc := c
@@ -359,11 +402,23 @@ func SelectTrailLoop(startH3 string, candidates []trailCandidate) ([]domain.Trai
 						math.Abs(ang-125.0)*1.2 -
 						math.Abs(endMeters-300.0)*0.8 -
 						math.Abs(float64(d)-4.5)*10.0
-					if best == nil || sc > best.score {
+					if rng != nil {
+						sc += rng.Float64() * 90.0
+						loopCandidates = append(loopCandidates, loopChoice{b1: b1, b2: *b2Best, b3: b3, score: sc})
+					} else if best == nil || sc > best.score {
 						best = &loopChoice{b1: b1, b2: *b2Best, b3: b3, score: sc}
 					}
 				}
 			}
+		}
+		if rng != nil && len(loopCandidates) > 0 {
+			sort.Slice(loopCandidates, func(i, j int) bool { return loopCandidates[i].score > loopCandidates[j].score })
+			topK := len(loopCandidates)
+			if topK > 8 {
+				topK = 8
+			}
+			chosen := loopCandidates[rng.Intn(topK)]
+			return &chosen
 		}
 		return best
 	}
@@ -597,7 +652,8 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 			}
 		}
 
-		waypoints, routePoints = SelectGraphTrailLoop(*lastLat, *lastLon, nodes, edges)
+		routeSeed := rand.Int63() | 1
+		waypoints, routePoints = SelectGraphTrailLoopWithSeed(*lastLat, *lastLon, nodes, edges, routeSeed)
 		if len(waypoints) < 3 {
 			return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public roads or paths nearby to generate a safe trail loop")
 		}
@@ -639,7 +695,8 @@ func (s *WorldService) StartExpeditionTrail(ctx context.Context, playerID string
 			return domain.ExpeditionTrailDTO{}, err
 		}
 
-		waypoints, routePoints = SelectTrailLoop(*lastH3, cands)
+		routeSeed := rand.Int63() | 1
+		waypoints, routePoints = SelectTrailLoopWithSeed(*lastH3, cands, routeSeed)
 		if len(waypoints) < 3 {
 			return domain.ExpeditionTrailDTO{}, newAppError(http.StatusConflict, "insufficient_hexes", "not enough connected public paths nearby to generate a safe trail loop")
 		}
