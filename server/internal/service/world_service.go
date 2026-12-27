@@ -358,6 +358,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		return BootstrapResponse{}, err
 	}
 	annotateStructuresInHomeRange(playerID, visibleStructures)
+	player.CanSubmitFeedback = s.cfg.IsFeedbackAllowed(player.Username)
 
 	return BootstrapResponse{
 		Player:            player,
@@ -1419,6 +1420,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			locHomePlaceH3 = disk
 		}
 	}
+	player.CanSubmitFeedback = s.cfg.IsFeedbackAllowed(player.Username)
 
 	return LocationResponse{
 		Player:             player,

@@ -110,4 +110,22 @@ class V022UiHelpersTest {
         assertTrue(nl.yurick.civ.ui.isStructureLifecycleOwner(workshop, "yurick"))
         org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureLifecycleOwner(workshop, "mikhail"))
     }
+
+    @Test
+    fun feedbackRequestAndResponseSerialize() {
+        val req = FeedbackRequest(
+            kind = "bug",
+            message = "Test report",
+            appVersion = "0.24.0",
+            appBuild = 40,
+            gpsStatus = "verified",
+            includeHex = true,
+        )
+        val encoded = json.encodeToString(FeedbackRequest.serializer(), req)
+        assertTrue(encoded.contains("\"kind\":\"bug\""))
+        assertTrue(encoded.contains("\"include_hex\":true"))
+        val resp = json.decodeFromString<FeedbackResponse>("""{"saved":true,"kind":"bug","message":"Bug report saved"}""")
+        assertTrue(resp.saved)
+        assertEquals("bug", resp.kind)
+    }
 }

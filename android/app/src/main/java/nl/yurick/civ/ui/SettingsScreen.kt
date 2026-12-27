@@ -80,6 +80,11 @@ fun SettingsScreen(
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetStructures by remember { mutableStateOf(true) }
+    var showFeedbackDialog by remember { mutableStateOf(false) }
+    var feedbackKind by remember { mutableStateOf("bug") }
+    var feedbackText by remember { mutableStateOf("") }
+    var feedbackIncludeHex by remember { mutableStateOf(false) }
+    var feedbackError by remember { mutableStateOf<String?>(null) }
 
     var hasFgLocation by remember {
         mutableStateOf(
@@ -493,7 +498,28 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. App Version & Manual Update Check
+            // 6. Tester Feedback (allowlisted players only)
+            if (state.player?.canSubmitFeedback == true) {
+                SectionCard("Tester Feedback") {
+                    Text(
+                        text = "Spotted a bug or have an idea while walking? Send it directly to the developer's backlog (app version & GPS status are attached automatically).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                    )
+                    Button(
+                        onClick = {
+                            feedbackError = null
+                            showFeedbackDialog = true
+                        },
+                        enabled = !state.isSettingsBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Report Bug or Idea")
+                    }
+                }
+            }
+
+            // 7. App Version & Manual Update Check
             SectionCard("App Version") {
                 Text(
                     text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
@@ -546,6 +572,82 @@ fun SettingsScreen(
                     showRecoveryDialog = false
                     recoveryPass = ""
                 }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showFeedbackDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!state.isSettingsBusy) showFeedbackDialog = false },
+            title = { Text("Send Tester Feedback") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = feedbackKind == "bug",
+                            onClick = { feedbackKind = "bug" },
+                            label = { Text("Bug Report") },
+                        )
+                        FilterChip(
+                            selected = feedbackKind == "idea",
+                            onClick = { feedbackKind = "idea" },
+                            label = { Text("Idea / Suggestion") },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = feedbackText,
+                        onValueChange = { if (it.length <= 2000) feedbackText = it },
+                        label = {
+                            Text(if (feedbackKind == "bug") "What went wrong?" else "Describe your idea")
+                        },
+                        minLines = 4,
+                        maxLines = 8,
+                        supportingText = { Text("${feedbackText.length}/2000") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = feedbackIncludeHex,
+                            onCheckedChange = { feedbackIncludeHex = it },
+                        )
+                        Text(
+                            text = "Include my current hex (optional)",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!feedbackError.isNullOrBlank()) {
+                        Text(
+                            text = feedbackError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        feedbackError = null
+                        viewModel.submitFeedback(feedbackKind, feedbackText, feedbackIncludeHex) { ok, msg ->
+                            if (ok) {
+                                feedbackText = ""
+                                feedbackIncludeHex = false
+                                showFeedbackDialog = false
+                            } else {
+                                feedbackError = msg
+                            }
+                        }
+                    },
+                    enabled = !state.isSettingsBusy && feedbackText.trim().length >= 3,
+                ) {
+                    Text(if (state.isSettingsBusy) "Sending..." else "Send")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showFeedbackDialog = false },
+                    enabled = !state.isSettingsBusy,
+                ) { Text("Cancel") }
             },
         )
     }

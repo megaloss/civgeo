@@ -1929,6 +1929,47 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun submitFeedback(
+        kind: String,
+        message: String,
+        includeHex: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val token = _state.value.token ?: return onDone(false, "Not signed in")
+        val url = _state.value.serverUrl
+        val gps = _state.value.gpsStatus.name.lowercase()
+        viewModelScope.launch {
+            _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
+            try {
+                val res = api.submitFeedback(
+                    url,
+                    token,
+                    nl.yurick.civ.data.FeedbackRequest(
+                        kind = kind,
+                        message = message.trim(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                        appBuild = BuildConfig.VERSION_CODE,
+                        gpsStatus = gps,
+                        includeHex = includeHex,
+                    ),
+                )
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                _state.update {
+                    it.copy(
+                        isSettingsBusy = false,
+                        settingsFeedback = res.message.ifBlank { "Feedback saved — thanks!" },
+                    )
+                }
+                onDone(true, res.message.ifBlank { "Feedback saved — thanks!" })
+            } catch (err: Exception) {
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val msg = formatError(err)
+                _state.update { it.copy(isSettingsBusy = false, settingsFeedback = msg) }
+                onDone(false, msg)
+            }
+        }
+    }
+
     fun depositWarehouse(structureId: String, amount: Resources) {
         transferWarehouse(structureId, amount, isDeposit = true)
     }

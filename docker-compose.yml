@@ -31,9 +31,12 @@ services:
       PORT: "8080"
       APK_FILE_PATH: /app/downloads/app-debug.apk
       TILES_DIR: /app/tiles
+      FEEDBACK_DIR: /data/feedback
+      FEEDBACK_ALLOWED_USERS: ${FEEDBACK_ALLOWED_USERS:-yurick,Mikhail,Tom,Serge}
     volumes:
       - ./android/app/build/outputs/apk/debug:/app/downloads:ro
       - ./tiles:/app/tiles:ro
+      - ./feedback:/data/feedback
     ports:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped

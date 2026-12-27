@@ -104,3 +104,23 @@ func handleSetAutopilot(svc *service.WorldService, logger *slog.Logger) http.Han
 		writeJSON(w, http.StatusOK, profile)
 	}
 }
+
+func handleSubmitFeedback(svc *service.WorldService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req service.FeedbackRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.SubmitFeedback(r.Context(), playerID, req)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}

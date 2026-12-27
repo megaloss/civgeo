@@ -19,6 +19,8 @@
 
 ## Recently Completed
 
+* [x] **v0.24.0 (Build 40) — In-App Tester Feedback (Bug Reports & Ideas)** (`config.go`, `models.go`, `feedback.go`, `feedback_test.go`, `world_service.go`, `handlers_world.go`, `router.go`, `docker-compose.yml`, `ApiModels.kt`, `CivApiClient.kt`, `GameViewModel.kt`, `SettingsScreen.kt`, `V022UiHelpersTest.kt`): Added allowlisted `POST /api/v1/feedback` (`FEEDBACK_ALLOWED_USERS=yurick,Mikhail,Tom,Serge`) appending timestamped Markdown entries to separate persistent `bugs.md` and `ideas.md` files under `./feedback`, with `can_submit_feedback` gating the Settings dialog and opt-in current hex checkbox.
+
 * [x] **v0.23.3 (Build 38) — Fix Structure Sale Ownership & Buyout Seller Resolution** (`structure_lifecycle.go`, `v023_relics_test.go`, `ActionSheets.kt`, `V022UiHelpersTest.kt`): Fixed `ActionSheets.kt` (`isStructureLifecycleOwner`) and `BuyStructure` seller lookup so lifecycle ownership/payout belong to the sole resource funder (`wood + stone + food > 0`) rather than a 0-resource blueprint placer.
 
 * [x] **v0.23.2 (Build 37) — Direct Structure Housing, Population HUD & Faction Stats Fix** (`economy_service.go`, `models.go`, `engagement.go`, `economy_test.go`, `ApiModels.kt`, `WorldMapScreen.kt`, `SocialHubSheet.kt`, `ActionSheets.kt`): Added `StructureHousingPopulation` (`hut +2/4/6/9`, `outpost +3/5/8`, `market/monument +2/4/6`, `farm +2/3/5`, `workshop/academy/harbor +1/2/3`) + territory citizens (`1` per `20` unique active vision hexes), rebalanced upkeep to `0.12 F/Citizen/hr`, fixed `LoadFactionEconomy(..., nil)` (fixing Faction Stats `Pop: 1`), added non-truncated `Pop • Granary (-F/h)` top HUD line, expanded Housing + Territory breakdown, and added `+N Pop` perk previews on build/upgrade cards.

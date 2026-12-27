@@ -128,6 +128,7 @@ data class PlayerProfile(
     @SerialName("home_structure_id") val homeStructureId: String? = null,
     @SerialName("home_level") val homeLevel: Int = 0,
     @SerialName("autopilot_enabled") val autopilotEnabled: Boolean = false,
+    @SerialName("can_submit_feedback") val canSubmitFeedback: Boolean = false,
     @SerialName("backpack_used") val backpackUsed: Int = 0,
     @SerialName("backpack_cap") val backpackCap: Int = 250,
     @SerialName("beacon_buff_expires_at") val beaconBuffExpiresAt: String? = null,
@@ -760,6 +761,23 @@ data class StatusResponse(
 @Serializable
 data class ResetProgressRequest(
     @SerialName("reset_structures") val resetStructures: Boolean = true,
+)
+
+@Serializable
+data class FeedbackRequest(
+    val kind: String,
+    val message: String,
+    @SerialName("app_version") val appVersion: String = "",
+    @SerialName("app_build") val appBuild: Int = 0,
+    @SerialName("gps_status") val gpsStatus: String = "",
+    @SerialName("include_hex") val includeHex: Boolean = false,
+)
+
+@Serializable
+data class FeedbackResponse(
+    val saved: Boolean = false,
+    val kind: String = "",
+    val message: String = "",
 )
 
 @Serializable

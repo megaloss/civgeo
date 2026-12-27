@@ -470,6 +470,20 @@ Every `StructureDTO` returned by bootstrap, location updates, builds, contributi
 
 ---
 
+### `POST /api/v1/feedback` *(Auth, Allowlisted Testers Only)*
+Submits an in-app bug report or idea/suggestion (`FEEDBACK_ALLOWED_USERS`, default `yurick,Mikhail,Tom,Serge`). Appends a timestamped Markdown entry to `bugs.md` or `ideas.md` under `FEEDBACK_DIR` (`/data/feedback`). Rate-limited to `5` burst / `1` per minute per player.
+* **Request**:
+  ```json
+  {"kind": "bug", "message": "Description (3..2000 chars)", "app_version": "0.24.0", "app_build": 40, "gps_status": "verified", "include_hex": false}
+  ```
+* **200 OK**:
+  ```json
+  {"saved": true, "kind": "bug", "message": "Bug report saved — thanks for testing!"}
+  ```
+* **Errors**: `400 invalid_json | invalid_kind | message_too_short | message_too_long`, `403 feedback_not_allowed`, `429 rate_limited`, `503 feedback_disabled`
+
+---
+
 ## Domain Events (`region_events`)
 * `HarvestFestivalStarted`
 * `RelicSynthesized`

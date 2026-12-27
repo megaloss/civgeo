@@ -335,6 +335,13 @@ class CivApiClient(
     ): ContributeWonderResponse =
         post(baseUrl, "/api/v1/wonders/$slug/contribute", req, token)
 
+    suspend fun submitFeedback(
+        baseUrl: String,
+        token: String,
+        req: FeedbackRequest,
+    ): FeedbackResponse =
+        post(baseUrl, "/api/v1/feedback", req, token)
+
     private suspend inline fun <reified TResp> postEmpty(
         baseUrl: String,
         path: String,

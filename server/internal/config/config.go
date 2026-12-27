@@ -22,6 +22,8 @@ type Config struct {
 	TilesDir              string
 	SeasonTheme           string
 	SeasonTilesDir        string
+	FeedbackDir           string
+	FeedbackAllowedUsers  []string
 	BuildRadiusHut        int
 	BuildRadiusFarm       int
 	BuildRadiusMarket     int
@@ -42,6 +44,12 @@ func Load() (Config, error) {
 		TilesDir:       os.Getenv("TILES_DIR"),
 		SeasonTheme:    strings.ToLower(strings.TrimSpace(os.Getenv("SEASON_THEME"))),
 		SeasonTilesDir: strings.TrimSpace(os.Getenv("SEASON_TILES_DIR")),
+		FeedbackDir:    strings.TrimSpace(os.Getenv("FEEDBACK_DIR")),
+	}
+	if rawUsers, ok := os.LookupEnv("FEEDBACK_ALLOWED_USERS"); ok {
+		cfg.FeedbackAllowedUsers = parseCSVList(rawUsers)
+	} else {
+		cfg.FeedbackAllowedUsers = parseCSVList("yurick,Mikhail,Tom,Serge")
 	}
 	if cfg.DevMode, err = getEnvBool("DEV_MODE", false); err != nil {
 		return Config{}, err
@@ -124,6 +132,34 @@ func validateJWTSecret(secret string) error {
 		return fmt.Errorf("JWT_SECRET must be a unique cryptographically random value, not a known default")
 	}
 	return nil
+}
+
+// IsFeedbackAllowed reports whether feedback storage is configured and username is allowlisted.
+func (c Config) IsFeedbackAllowed(username string) bool {
+	if strings.TrimSpace(c.FeedbackDir) == "" {
+		return false
+	}
+	u := strings.ToLower(strings.TrimSpace(username))
+	if u == "" {
+		return false
+	}
+	for _, allowed := range c.FeedbackAllowedUsers {
+		if strings.ToLower(strings.TrimSpace(allowed)) == u {
+			return true
+		}
+	}
+	return false
+}
+
+func parseCSVList(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // BuildRadiusFor returns the configured build-extension radius for a structure kind.

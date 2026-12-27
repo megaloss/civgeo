@@ -573,5 +573,9 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
 * `GET /api/v1/social/hub` includes `player_stats` and `faction_stats` (Era, `km` walked, streak, hexes, first discoveries, Relics, Techs, structures, calamities fixed, trails, contracts, Wonders, Granary).
 * Town Hub's **Stats** tab renders a `1080×1350` storybook cel-art parchment PNG card and shares it via Android's built-in `FileProvider` share sheet.
 
+### In-App Tester Feedback (`POST /api/v1/feedback`) *(v0.24.0)*
+* Restricted to allowlisted trusted tester accounts (`FEEDBACK_ALLOWED_USERS`, default `yurick,Mikhail,Tom,Serge`; server enforces `403 feedback_not_allowed`, and `PlayerProfile.can_submit_feedback` hides the UI for everyone else).
+* Separately appends timestamped Markdown entries to persistent **`bugs.md`** and **`ideas.md`** files under `FEEDBACK_DIR` (`/data/feedback` bind-mounted from `./feedback`), auto-attaching app version/build/Era/GPS status and optional opt-in current H3 hex (off by default).
+
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.

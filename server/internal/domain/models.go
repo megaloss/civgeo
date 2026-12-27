@@ -190,6 +190,7 @@ type PlayerProfile struct {
 	HomeStructureID     *string     `json:"home_structure_id,omitempty"`
 	HomeLevel           int         `json:"home_level"`
 	AutopilotEnabled    bool        `json:"autopilot_enabled"`
+	CanSubmitFeedback   bool        `json:"can_submit_feedback,omitempty"`
 	BackpackUsed        int         `json:"backpack_used"`
 	BackpackCap         int         `json:"backpack_cap"`
 	BeaconBuffExpiresAt *time.Time  `json:"beacon_buff_expires_at,omitempty"`
