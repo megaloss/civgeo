@@ -2,6 +2,11 @@
 
 ## Open Items
 
+* [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.26.0`)**:
+  * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
+  * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
+  * **Weekly Crown Auction**: Server-seeded Sunday `06:00 CET` auction offering 1–2 special items (unowned Relic or *Golden Hour Elixir*) so small groups still get exciting weekly bidding wars.
+
 * [ ] **Long-Term Depth & Endgame Expansion (v0.23.0+)**:
   * **Structure Levels 4 & 5**: Extend Farm, Mill, School, Pier, Market, Watchtower, Outpost, and Warehouse with scaffolding upgrades requiring Era V–VII techs, Relics, heavy Wood/Stone/Coins, and new storybook cel-art sprites.
   * **Era VIII+ & Guild Masteries**: Add late-game specialization branches (*Master Forester*, *Master Architect*, *Master Alchemist*, *Starlight Era VIII* at `20,000+` Era, `40–60 km` each + Relic cost).
