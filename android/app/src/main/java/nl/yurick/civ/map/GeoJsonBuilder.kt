@@ -79,6 +79,12 @@ object GeoJsonBuilder {
             "farm" -> if (level >= 2) "struct_farm_lv2" else "struct_farm"
             "workshop" -> if (level >= 2) "struct_workshop_lv2" else "struct_workshop_lv1"
             "warehouse" -> if (level >= 2) "struct_warehouse_lv2" else "struct_warehouse_lv1"
+            "power_plant" -> when {
+                level >= 4 -> "struct_power_lv4"
+                level == 3 -> "struct_power_lv3"
+                level == 2 -> "struct_power_lv2"
+                else -> "struct_power_lv1"
+            }
             "academy" -> if (level >= 2) "struct_academy_lv2" else "struct_academy_lv1"
             "harbor" -> if (level >= 2) "struct_harbor_lv2" else "struct_harbor_lv1"
             "market" -> "struct_market"
@@ -255,6 +261,7 @@ object GeoJsonBuilder {
         "tree_pine" -> "res_tree_pine" to "Chop Pine Timber"
         "rock_boulder" -> "res_rock_boulder" to "Mine Boulders"
         "rock_quarry" -> "res_rock_quarry" to "Mine Quarry"
+        "ore_coal" -> "res_ore_coal" to "Mine Coal Seam"
         "food_wheat" -> "res_food_wheat" to "Reap Wheat"
         "food_cow" -> "res_food_cow" to "Tend Herd"
         "food_berries" -> "res_food_berries" to "Forage Berries"

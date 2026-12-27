@@ -127,6 +127,7 @@ fun ActionSheetHost(
     onCollectStructure: (String) -> Unit = {},
     onDepositWarehouse: (String, Resources) -> Unit = { _, _ -> },
     onWithdrawWarehouse: (String, Resources) -> Unit = { _, _ -> },
+    onRefuelPowerPlant: (String, Int, Int) -> Unit = { _, _, _ -> },
     bannerMessage: String? = null,
 ) {
     if (sheet == null) return
@@ -252,6 +253,7 @@ fun ActionSheetHost(
                     onCollectStructure = { onCollectStructure(sheet.structure.id) },
                     onDepositWarehouse = { amt -> onDepositWarehouse(sheet.structure.id, amt) },
                     onWithdrawWarehouse = { amt -> onWithdrawWarehouse(sheet.structure.id, amt) },
+                    onRefuelPowerPlant = { w, c -> onRefuelPowerPlant(sheet.structure.id, w, c) },
                 )
                 is SelectedSheet.Hex -> HexSheetContent(
                     hex = sheet.hex,
@@ -385,6 +387,7 @@ private fun StructureSheetContent(
     onCollectStructure: () -> Unit = {},
     onDepositWarehouse: (Resources) -> Unit = {},
     onWithdrawWarehouse: (Resources) -> Unit = {},
+    onRefuelPowerPlant: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val haptic = LocalHapticFeedback.current
     val isOwnHome = structure.kind == "hut" && player != null && structure.builderId == player.id
@@ -750,7 +753,7 @@ private fun StructureSheetContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    text = "Stored: Food ${locker.food} • Wood ${locker.wood} • Stone ${locker.stone}",
+                    text = "Stored: Food ${locker.food} • Wood ${locker.wood} • Stone ${locker.stone} • Coal ${locker.coal}",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
@@ -769,6 +772,7 @@ private fun StructureSheetContent(
                         Triple("Food", player.resources.food, locker.food) to { n: Int -> Resources(food = n) },
                         Triple("Wood", player.resources.wood, locker.wood) to { n: Int -> Resources(wood = n) },
                         Triple("Stone", player.resources.stone, locker.stone) to { n: Int -> Resources(stone = n) },
+                        Triple("Coal", player.resources.coal, locker.coal) to { n: Int -> Resources(coal = n) },
                     )
                     for ((info, mkRes) in resRows) {
                         val (label, packAmt, storeAmt) = info
@@ -806,6 +810,69 @@ private fun StructureSheetContent(
                                     enabled = !isBusy && witMax > 0,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 ) { Text("←All", style = MaterialTheme.typography.labelSmall) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (structure.status == "active" && structure.powerDemand > 0.0 && structure.isPowered == false) {
+        Surface(
+            color = Color(0xFFFFEBEE),
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(1.dp, Color(0xFFD32F2F)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "⚡ Unpowered (needs ${structure.powerDemand.toInt()} ⚡) — production paused. Build or refuel a Power Plant nearby!",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFB71C1C),
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+    }
+
+    if (structure.kind == "power_plant" && structure.status == "active" && player != null) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+            border = BorderStroke(1.dp, Color(0xFFD9A422)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Power Output: +${structure.powerOutput.toInt()} ⚡",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (structure.level >= 3) {
+                    Text(
+                        text = if (structure.level >= 4) "Clean Starlight Core — runs 24/7 with no fuel!"
+                        else "Solar Array follows real Amsterdam day/night & charges your Battery Bank.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Text(
+                        text = "Hopper: Wood ${structure.fuelWood.toInt()}/120" + (if (structure.level >= 2) " • Coal ${structure.fuelCoal.toInt()}/120" else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!isInRange) {
+                        Text("Walk closer (k <= 1) to refuel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onRefuelPowerPlant(10, 0) },
+                                enabled = !isBusy && player.resources.wood >= 10 && structure.fuelWood < 120.0,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("+10 Wood") }
+                            if (structure.level >= 2) {
+                                Button(
+                                    onClick = { onRefuelPowerPlant(0, 10) },
+                                    enabled = !isBusy && player.resources.coal >= 10 && structure.fuelCoal < 120.0,
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("+10 Coal") }
                             }
                         }
                     }
@@ -2046,6 +2113,12 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
         "farm" -> if (level >= 2) R.drawable.struct_farm_lv2 else R.drawable.struct_farm
         "workshop" -> if (level >= 2) R.drawable.struct_workshop_lv2 else R.drawable.struct_workshop_lv1
         "warehouse" -> if (level >= 2) R.drawable.struct_warehouse_lv2 else R.drawable.struct_warehouse_lv1
+        "power_plant" -> when {
+            level >= 4 -> R.drawable.struct_power_lv4
+            level == 3 -> R.drawable.struct_power_lv3
+            level == 2 -> R.drawable.struct_power_lv2
+            else -> R.drawable.struct_power_lv1
+        }
         "academy" -> if (level >= 2) R.drawable.struct_academy_lv2 else R.drawable.struct_academy_lv1
         "harbor" -> if (level >= 2) R.drawable.struct_harbor_lv2 else R.drawable.struct_harbor_lv1
         "market" -> R.drawable.struct_market
@@ -2081,6 +2154,9 @@ private fun nextStructureUpgradeSpec(kind: String, currentLevel: Int): Structure
     "outpost" to 3 -> StructureUpgradeUiSpec("Rail Station", "railways", "Railways", Resources(food = 60, wood = 110, stone = 95), 50)
     "monument" to 2 -> StructureUpgradeUiSpec("Civic Cathedral", "urban_planning", "Urban Planning", Resources(food = 50, wood = 85, stone = 110), 40)
     "monument" to 3 -> StructureUpgradeUiSpec("Horizon Spire", "horizon_spire", "Horizon Spire", Resources(food = 100, wood = 160, stone = 180), 120)
+    "power_plant" to 2 -> StructureUpgradeUiSpec("Coal Power Station", "electric_mobility", "Electric Mobility", Resources(wood = 70, stone = 70, coal = 15), 35)
+    "power_plant" to 3 -> StructureUpgradeUiSpec("Solar Array & Battery", "arcology_grid", "Arcology & Smart Grid", Resources(wood = 85, stone = 95, coal = 30), 60)
+    "power_plant" to 4 -> StructureUpgradeUiSpec("Starlight Core", "master_architect", "Master Architect", Resources(wood = 120, stone = 140, coal = 50), 120)
     else -> null
 }
 
@@ -2095,6 +2171,7 @@ internal fun resourceNodeDrawableRes(resourceNode: String?): Int = when (resourc
     "tree_pine" -> R.drawable.res_tree_pine
     "rock_boulder" -> R.drawable.res_rock_boulder
     "rock_quarry" -> R.drawable.res_rock_quarry
+    "ore_coal" -> R.drawable.res_ore_coal
     "food_wheat" -> R.drawable.res_food_wheat
     "food_berries" -> R.drawable.res_food_berries
     "food_cow" -> R.drawable.res_food_cow
@@ -2108,6 +2185,7 @@ internal fun resourceNodeTitle(resourceNode: String?): String = when (resourceNo
     "tree_pine" -> "Pine Thicket"
     "rock_boulder" -> "Stone Outcrop"
     "rock_quarry" -> "Limestone Quarry"
+    "ore_coal" -> "Coal Seam"
     "food_wheat" -> "Golden Wheat Field"
     "food_cow" -> "Dairy Pasture"
     "food_berries" -> "Berry Thicket"
@@ -2121,6 +2199,7 @@ internal fun resourceNodeVerb(resourceNode: String?): String = when (resourceNod
     "tree_pine" -> "Chop Pine Timber"
     "rock_boulder" -> "Mine Boulders"
     "rock_quarry" -> "Mine Quarry"
+    "ore_coal" -> "Mine Coal Seam"
     "food_wheat" -> "Reap Wheat"
     "food_cow" -> "Tend Herd"
     "food_berries" -> "Forage Berries"

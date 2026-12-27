@@ -10,6 +10,7 @@ type Resources struct {
 	Food    int `json:"food"`
 	Wood    int `json:"wood"`
 	Stone   int `json:"stone"`
+	Coal    int `json:"coal,omitempty"`
 	Science int `json:"science"`
 }
 
@@ -19,6 +20,7 @@ func (r Resources) Add(other Resources) Resources {
 		Food:    r.Food + other.Food,
 		Wood:    r.Wood + other.Wood,
 		Stone:   r.Stone + other.Stone,
+		Coal:    r.Coal + other.Coal,
 		Science: r.Science + other.Science,
 	}
 }
@@ -29,6 +31,7 @@ func (r Resources) Sub(other Resources) Resources {
 		Food:    r.Food - other.Food,
 		Wood:    r.Wood - other.Wood,
 		Stone:   r.Stone - other.Stone,
+		Coal:    r.Coal - other.Coal,
 		Science: r.Science - other.Science,
 	}
 }
@@ -38,6 +41,7 @@ func (r Resources) CanAfford(cost Resources) bool {
 	return r.Food >= cost.Food &&
 		r.Wood >= cost.Wood &&
 		r.Stone >= cost.Stone &&
+		r.Coal >= cost.Coal &&
 		r.Science >= cost.Science
 }
 
@@ -48,12 +52,12 @@ func (r Resources) Meets(cost Resources) bool {
 
 // HasNegative reports whether any resource amount is negative.
 func (r Resources) HasNegative() bool {
-	return r.Food < 0 || r.Wood < 0 || r.Stone < 0 || r.Science < 0
+	return r.Food < 0 || r.Wood < 0 || r.Stone < 0 || r.Coal < 0 || r.Science < 0
 }
 
 // HasPositive reports whether at least one resource amount is strictly positive.
 func (r Resources) HasPositive() bool {
-	return r.Food > 0 || r.Wood > 0 || r.Stone > 0 || r.Science > 0
+	return r.Food > 0 || r.Wood > 0 || r.Stone > 0 || r.Coal > 0 || r.Science > 0
 }
 
 // ClampToRemaining caps each offered resource to what is still needed to reach cost from progress.
@@ -62,6 +66,7 @@ func (r Resources) ClampToRemaining(cost, progress Resources) Resources {
 		Food:    clampOne(r.Food, cost.Food-progress.Food),
 		Wood:    clampOne(r.Wood, cost.Wood-progress.Wood),
 		Stone:   clampOne(r.Stone, cost.Stone-progress.Stone),
+		Coal:    clampOne(r.Coal, cost.Coal-progress.Coal),
 		Science: clampOne(r.Science, cost.Science-progress.Science),
 	}
 }
@@ -146,6 +151,12 @@ var StructureBlueprints = map[string]StructureBlueprint{
 		VisionRadius: 2,
 		BuildRadius:  25,
 	},
+	"power_plant": {
+		Kind:         "power_plant",
+		Cost:         Resources{Wood: 55, Stone: 45},
+		VisionRadius: 2,
+		BuildRadius:  5,
+	},
 }
 
 // LatLng represents a WGS84 coordinate pair.
@@ -197,6 +208,7 @@ type PlayerProfile struct {
 	UnlockedTechs       []string               `json:"unlocked_techs,omitempty"`
 	ActiveResearch      *ActiveTechResearchDTO `json:"active_research,omitempty"`
 	ActiveBoosts        []PlayerMarketBoostDTO `json:"active_boosts,omitempty"`
+	PowerGrid           *PlayerPowerGridDTO    `json:"power_grid,omitempty"`
 	GoldenAgeExpiresAt  *time.Time             `json:"golden_age_expires_at,omitempty"`
 	FutureTechRank      int         `json:"future_tech_rank,omitempty"`
 	LastH3              *string     `json:"last_h3,omitempty"`
@@ -461,6 +473,11 @@ type StructureDTO struct {
 	ActiveCalamityID    *string             `json:"active_calamity_id,omitempty"`
 	ActiveCalamityKind  *string             `json:"active_calamity_kind,omitempty"`
 	ActiveCalamityTitle *string             `json:"active_calamity_title,omitempty"`
+	PowerDemand         float64             `json:"power_demand,omitempty"`
+	PowerOutput         float64             `json:"power_output,omitempty"`
+	IsPowered           *bool               `json:"is_powered,omitempty"`
+	FuelWood            float64             `json:"fuel_wood,omitempty"`
+	FuelCoal            float64             `json:"fuel_coal,omitempty"`
 	LastProducedAt      *time.Time          `json:"last_produced_at,omitempty"`
 	TaxCoinsPending int                 `json:"tax_coins_pending,omitempty"`
 	IsForSale       bool                `json:"is_for_sale,omitempty"`
@@ -658,6 +675,18 @@ type HallOfFameFactionDTO struct {
 type HallOfFameDTO struct {
 	CompletedWonders []HallOfFameWonderDTO  `json:"completed_wonders"`
 	FactionStats     []HallOfFameFactionDTO `json:"faction_stats"`
+}
+
+// PlayerPowerGridDTO summarizes the player's personal Electricity Grid (Option A).
+type PlayerPowerGridDTO struct {
+	Supply          float64 `json:"supply"`
+	Demand          float64 `json:"demand"`
+	BatteryChargeWh float64 `json:"battery_charge_wh"`
+	BatteryCapWh    float64 `json:"battery_cap_wh"`
+	SolarPct        int     `json:"solar_pct"`
+	IsDaytime       bool    `json:"is_daytime"`
+	PoweredCount    int     `json:"powered_count"`
+	UnpoweredCount  int     `json:"unpowered_count"`
 }
 
 // PlayerMarketBoostDTO represents a timed buff bought at a Market.

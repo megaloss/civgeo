@@ -51,7 +51,10 @@ class ApiModelsTest {
         assertEquals("Governor", EraProgressDto.fromScore(1000).name)
         assertEquals(5, EraProgressDto.fromScore(1000).nextEra)
         assertEquals("Eternal", EraProgressDto.fromScore(10000).name)
-        assertEquals(0, EraProgressDto.fromScore(10000).nextEra)
+        assertEquals(8, EraProgressDto.fromScore(10000).nextEra)
+        assertEquals("Starlight", EraProgressDto.fromScore(10000).nextEraName)
+        assertEquals("Celestial II", EraProgressDto.fromScore(100000).name)
+        assertEquals(12, EraProgressDto.fromScore(100000).nextEra)
     }
 
     @Test

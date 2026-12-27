@@ -11,19 +11,21 @@ data class Resources(
     val food: Int = 0,
     val wood: Int = 0,
     val stone: Int = 0,
+    val coal: Int = 0,
     val science: Int = 0,
 ) {
     fun clampToRemaining(cost: Resources, progress: Resources): Resources = Resources(
         food = minOf(food, (cost.food - progress.food).coerceAtLeast(0)),
         wood = minOf(wood, (cost.wood - progress.wood).coerceAtLeast(0)),
         stone = minOf(stone, (cost.stone - progress.stone).coerceAtLeast(0)),
+        coal = minOf(coal, (cost.coal - progress.coal).coerceAtLeast(0)),
         science = minOf(science, (cost.science - progress.science).coerceAtLeast(0)),
     )
 
-    fun hasPositive(): Boolean = food > 0 || wood > 0 || stone > 0 || science > 0
+    fun hasPositive(): Boolean = food > 0 || wood > 0 || stone > 0 || coal > 0 || science > 0
 
     fun canAfford(cost: Resources): Boolean =
-        food >= cost.food && wood >= cost.wood && stone >= cost.stone && science >= cost.science
+        food >= cost.food && wood >= cost.wood && stone >= cost.stone && coal >= cost.coal && science >= cost.science
 }
 
 @Serializable
@@ -56,6 +58,10 @@ data class EraProgressDto(
             5 -> "+100 Science, +50 Coins"
             6 -> "+150 Science, +80 Coins"
             7 -> "+250 Science, +120 Coins"
+            8 -> "+350 Science, +180 Coins"
+            9 -> "+500 Science, +250 Coins"
+            10 -> "+750 Science, +400 Coins"
+            in 11..100 -> "+250 Science, +150 Coins"
             else -> return null
         }
         return if (hasClaimedReward(nextEra)) {
@@ -66,8 +72,42 @@ data class EraProgressDto(
     }
 
     companion object {
+        private fun romanNumeral(n: Int): String {
+            val vals = listOf(10, 9, 5, 4, 1)
+            val syms = listOf("X", "IX", "V", "IV", "I")
+            if (n <= 0) return "I"
+            if (n > 39) return n.toString()
+            var rem = n
+            val sb = StringBuilder()
+            for (i in vals.indices) {
+                while (rem >= vals[i]) {
+                    sb.append(syms[i])
+                    rem -= vals[i]
+                }
+            }
+            return sb.toString()
+        }
+
         fun fromScore(score: Int): EraProgressDto {
             val safeScore = score.coerceAtLeast(0)
+            if (safeScore >= 100_000) {
+                val ascIdx = (safeScore - 100_000) / 25_000
+                val era = 11 + ascIdx
+                val start = 100_000 + ascIdx * 25_000
+                val end = start + 25_000
+                return EraProgressDto(
+                    era = era,
+                    name = "Celestial ${romanNumeral(ascIdx + 2)}",
+                    eraScore = safeScore,
+                    nextEra = era + 1,
+                    nextEraName = "Celestial ${romanNumeral(ascIdx + 3)}",
+                    nextThreshold = end,
+                    scoreToNext = end - safeScore,
+                    eraStartScore = start,
+                    eraEndScore = end,
+                    progressPercent = (safeScore - start) * 100.0 / 25_000.0,
+                )
+            }
             data class Band(val era: Int, val name: String, val threshold: Int)
             val bands = listOf(
                 Band(1, "Settler", 0),
@@ -77,30 +117,26 @@ data class EraProgressDto(
                 Band(5, "Sovereign", 2500),
                 Band(6, "Luminary", 5000),
                 Band(7, "Eternal", 10000),
+                Band(8, "Starlight", 20000),
+                Band(9, "Mythic", 40000),
+                Band(10, "Celestial", 75000),
             )
             val idx = bands.indexOfLast { safeScore >= it.threshold }.coerceAtLeast(0)
             val cur = bands[idx]
-            if (idx == bands.lastIndex) {
-                return EraProgressDto(
-                    era = cur.era,
-                    name = cur.name,
-                    eraScore = safeScore,
-                    eraStartScore = cur.threshold,
-                    progressPercent = 100.0,
-                )
-            }
-            val next = bands[idx + 1]
-            val span = next.threshold - cur.threshold
+            val nextEra = if (idx < bands.lastIndex) bands[idx + 1].era else 11
+            val nextName = if (idx < bands.lastIndex) bands[idx + 1].name else "Celestial II"
+            val nextThreshold = if (idx < bands.lastIndex) bands[idx + 1].threshold else 100_000
+            val span = nextThreshold - cur.threshold
             return EraProgressDto(
                 era = cur.era,
                 name = cur.name,
                 eraScore = safeScore,
-                nextEra = next.era,
-                nextEraName = next.name,
-                nextThreshold = next.threshold,
-                scoreToNext = next.threshold - safeScore,
+                nextEra = nextEra,
+                nextEraName = nextName,
+                nextThreshold = nextThreshold,
+                scoreToNext = nextThreshold - safeScore,
                 eraStartScore = cur.threshold,
-                eraEndScore = next.threshold,
+                eraEndScore = nextThreshold,
                 progressPercent = if (span > 0) (safeScore - cur.threshold) * 100.0 / span else 0.0,
             )
         }
@@ -135,6 +171,7 @@ data class PlayerProfile(
     @SerialName("unlocked_techs") val unlockedTechs: List<String> = emptyList(),
     @SerialName("active_research") val activeResearch: ActiveTechResearchDto? = null,
     @SerialName("active_boosts") val activeBoosts: List<PlayerMarketBoostDto> = emptyList(),
+    @SerialName("power_grid") val powerGrid: PlayerPowerGridDto? = null,
     @SerialName("golden_age_expires_at") val goldenAgeExpiresAt: String? = null,
     @SerialName("future_tech_rank") val futureTechRank: Int = 0,
     @SerialName("last_h3") val lastH3: String? = null,
@@ -328,6 +365,11 @@ data class StructureDto(
     @SerialName("active_calamity_id") val activeCalamityId: String? = null,
     @SerialName("active_calamity_kind") val activeCalamityKind: String? = null,
     @SerialName("active_calamity_title") val activeCalamityTitle: String? = null,
+    @SerialName("power_demand") val powerDemand: Double = 0.0,
+    @SerialName("power_output") val powerOutput: Double = 0.0,
+    @SerialName("is_powered") val isPowered: Boolean? = null,
+    @SerialName("fuel_wood") val fuelWood: Double = 0.0,
+    @SerialName("fuel_coal") val fuelCoal: Double = 0.0,
     @SerialName("last_produced_at") val lastProducedAt: String? = null,
     @SerialName("tax_coins_pending") val taxCoinsPending: Int = 0,
     @SerialName("is_for_sale") val isForSale: Boolean = false,
@@ -945,6 +987,7 @@ object StructureBlueprints {
         "watchtower" to Spec("watchtower", "Watchtower", Resources(wood = 30, stone = 15), visionRadius = 2, buildRadius = 8),
         "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
         "monument" to Spec("monument", "Monument", Resources(food = 40, wood = 60, stone = 80), visionRadius = 2, buildRadius = 25),
+        "power_plant" to Spec("power_plant", "Power Plant", Resources(wood = 55, stone = 45), visionRadius = 2, buildRadius = 5),
     )
 
     val costs: Map<String, Resources> = specs.mapValues { it.value.cost }
@@ -1214,6 +1257,7 @@ fun calamityIconKey(calamityKind: String?): String = when (calamityKind) {
     "gale_sails" -> "calamity_gale"
     "duck_blockade" -> "calamity_ducks"
     "driftwood_jam" -> "calamity_driftwood"
+    "lightning_gremlins", "boiler_jam" -> "calamity_lightning"
     else -> "calamity_storm"
 }
 
@@ -1344,7 +1388,34 @@ data class WarehouseTransferResponse(
     val player: PlayerProfile,
 )
 
-fun Resources.physicalTotal(): Int = food.coerceAtLeast(0) + wood.coerceAtLeast(0) + stone.coerceAtLeast(0)
+@Serializable
+data class PlayerPowerGridDto(
+    val supply: Double = 0.0,
+    val demand: Double = 0.0,
+    @SerialName("battery_charge_wh") val batteryChargeWh: Double = 0.0,
+    @SerialName("battery_cap_wh") val batteryCapWh: Double = 0.0,
+    @SerialName("solar_pct") val solarPct: Int = 0,
+    @SerialName("is_daytime") val isDaytime: Boolean = false,
+    @SerialName("powered_count") val poweredCount: Int = 0,
+    @SerialName("unpowered_count") val unpoweredCount: Int = 0,
+)
+
+@Serializable
+data class RefuelPowerPlantRequest(
+    val wood: Int = 0,
+    val coal: Int = 0,
+)
+
+@Serializable
+data class RefuelPowerPlantResponse(
+    val structure: StructureDto,
+    @SerialName("wood_added") val woodAdded: Int = 0,
+    @SerialName("coal_added") val coalAdded: Int = 0,
+    @SerialName("era_score_gained") val eraScoreGained: Int = 0,
+    val player: PlayerProfile,
+)
+
+fun Resources.physicalTotal(): Int = food.coerceAtLeast(0) + wood.coerceAtLeast(0) + stone.coerceAtLeast(0) + coal.coerceAtLeast(0)
 
 fun backpackCapForHomeLevel(homeLevel: Int): Int = when {
     homeLevel >= 4 -> 600

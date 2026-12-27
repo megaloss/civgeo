@@ -920,6 +920,9 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if calTitle, hasCal, _ := structureHasActiveCalamity(ctx, tx, st.ID); hasCal {
 		return HarvestFarmResponse{}, newAppError(http.StatusConflict, "calamity_active", fmt.Sprintf("fix %s before harvesting this farm", calTitle))
 	}
+	if powered, pErr := isStructurePoweredNow(ctx, tx, st, time.Now().UTC()); pErr == nil && !powered {
+		return HarvestFarmResponse{}, newAppError(http.StatusConflict, "structure_unpowered", "this Lv.3+ farm needs Electricity — build or refuel a Power Plant nearby")
+	}
 	if lastH3 == nil || *lastH3 == "" {
 		return HarvestFarmResponse{}, newAppError(http.StatusBadRequest, "location_required", "report your location before harvesting farms")
 	}

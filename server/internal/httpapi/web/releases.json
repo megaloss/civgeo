@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.26.0",
+    "build": 43,
+    "date": "2026-12-27",
+    "title": "Eras VIII–X, Endless Ascension, Coal & Per-User Electricity Grid",
+    "highlights": [
+      "Extended Era ladder past Eternal (10,000) to Starlight (20k), Mythic (40k), Celestial (75k), and Endless Ascension (100k+, +25k per tier) plus 6 new Mastery Techs (60–100 km walks).",
+      "Added Coal (coal) resource & weekly rotating Coal Seam nodes (ore_coal), supported in Backpack, Warehouse, Shared Market Board, Wanted Orders, and Town Vendor.",
+      "Added per-user Electricity Grid (Option A: connected territory + nearest-first priority) and the Power Plant line (Wood-Fired Boiler → Coal Power Station → Solar Array & Battery following real Amsterdam day/night → Starlight Core) with 7 new storybook cel-art sprites."
+    ]
+  },
+  {
     "version": "0.25.0",
     "build": 42,
     "date": "2026-12-27",

@@ -327,3 +327,28 @@ func handleCollectStructure(svc *service.StructureService, logger *slog.Logger) 
 		writeJSON(w, http.StatusOK, res)
 	}
 }
+
+type refuelPowerPlantRequest struct {
+	Wood int `json:"wood"`
+	Coal int `json:"coal"`
+}
+
+func handleRefuelPowerPlant(svc *service.StructureService, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		playerID, ok := mustPlayerID(w, r)
+		if !ok {
+			return
+		}
+		var req refuelPowerPlantRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+			return
+		}
+		res, err := svc.RefuelPowerPlant(r.Context(), playerID, chi.URLParam(r, "id"), req.Wood, req.Coal)
+		if err != nil {
+			writeServiceError(w, logger, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}

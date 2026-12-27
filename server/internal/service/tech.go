@@ -326,6 +326,84 @@ var TechCatalog = []TechSpec{
 		Prereqs:     []string{"arcology_grid"},
 		Repeatable:  true,
 	},
+
+	// Era VIII — Starlight (20,000+)
+	{
+		ID:          "master_forester",
+		Era:         8,
+		EraName:     "Starlight",
+		Title:       "Master Forester",
+		Subtitle:    "Deep Woodland Guild",
+		Description: "+25% natural Wood/Food node yields & +1 daily Market Boost cap.",
+		SpriteKey:   "res_tree_pine",
+		ScienceCost: 2800,
+		CoinCost:    250,
+		Prereqs:     []string{"steam_workshops"},
+	},
+	{
+		ID:          "master_architect",
+		Era:         8,
+		EraName:     "Starlight",
+		Title:       "Master Architect",
+		Subtitle:    "Starlight Masonry",
+		Description: "+2 Housing Pop per Lv.3+ structure, -15% upgrade costs & unlocks Power Plant Lv.4.",
+		SpriteKey:   "struct_power_lv4",
+		ScienceCost: 2800,
+		CoinCost:    250,
+		Prereqs:     []string{"arcology_grid"},
+	},
+
+	// Era IX — Mythic (40,000+)
+	{
+		ID:          "master_alchemist",
+		Era:         9,
+		EraName:     "Mythic",
+		Title:       "Master Alchemist",
+		Subtitle:    "Elixir Mastery",
+		Description: "+30% Market Boost duration & +25% Science from Academies & Civic Study.",
+		SpriteKey:   "struct_academy_lv2",
+		ScienceCost: 3600,
+		CoinCost:    350,
+		Prereqs:     []string{"research_university"},
+	},
+	{
+		ID:          "grand_navigator",
+		Era:         9,
+		EraName:     "Mythic",
+		Title:       "Grand Navigator",
+		Subtitle:    "Charting the Beyond",
+		Description: "+20% walk distance credit & +25% Trail/Wandering Spawn rewards.",
+		SpriteKey:   "hud_hub",
+		ScienceCost: 3600,
+		CoinCost:    350,
+		Prereqs:     []string{"electric_mobility"},
+	},
+
+	// Era X — Celestial (75,000+)
+	{
+		ID:          "astral_cartography",
+		Era:         10,
+		EraName:     "Celestial",
+		Title:       "Astral Cartography",
+		Subtitle:    "Starlit Horizons",
+		Description: "+72h Shroud memory & +1 bonus active fog radius.",
+		SpriteKey:   "hud_tech",
+		ScienceCost: 5000,
+		CoinCost:    500,
+		Prereqs:     []string{"orbital_cartography"},
+	},
+	{
+		ID:          "celestial_crown",
+		Era:         10,
+		EraName:     "Celestial",
+		Title:       "Celestial Crown",
+		Subtitle:    "Sovereign of Ages",
+		Description: "Permanent +20% Era & Coin multiplier across harvests and events.",
+		SpriteKey:   "hud_era",
+		ScienceCost: 6000,
+		CoinCost:    600,
+		Prereqs:     []string{"horizon_spire", "grand_navigator"},
+	},
 }
 
 func findTechSpec(techID string) (TechSpec, bool) {
@@ -355,6 +433,8 @@ func RequiredTechForStructure(kind string) (string, bool) {
 		return "currency_guilds", true
 	case "monument":
 		return "grand_architecture", true
+	case "power_plant":
+		return "steam_workshops", true
 	default:
 		return "", false
 	}
@@ -377,9 +457,15 @@ type PlayerTechBonuses struct {
 	FarmCapOverride      int
 	FarmRateMultiplier   float64
 	StewardHarvestPct    int
-	NPCTillCapBonus      int
-	MarketTaxPctOverride float64
-	TrailCoinBonus       int
+	NPCTillCapBonus           int
+	MarketTaxPctOverride      float64
+	TrailCoinBonus            int
+	ForesterBoostCapBonus     int
+	ArchitectHousingBonus     int
+	ArchitectUpgradeDiscPct   int
+	AlchemistBoostDurationPct int
+	NavigatorEventPct         int
+	CelestialRewardPct        int
 }
 
 // ComputePlayerTechBonuses derives passive modifiers purely from unlocked tech IDs and timestamps.
@@ -457,6 +543,30 @@ func ComputePlayerTechBonuses(unlocked map[string]bool, goldenAgeExpiresAt *time
 	}
 	if unlocked["arcology_grid"] {
 		b.FarmRateMultiplier *= 1.20
+	}
+	if unlocked["master_forester"] {
+		b.WoodHarvestPct += 25
+		b.FoodHarvestPct += 25
+		b.ForesterBoostCapBonus += 1
+	}
+	if unlocked["master_architect"] {
+		b.ArchitectHousingBonus += 2
+		b.ArchitectUpgradeDiscPct += 15
+	}
+	if unlocked["master_alchemist"] {
+		b.AlchemistBoostDurationPct += 30
+		b.ScienceHarvestPct += 25
+	}
+	if unlocked["grand_navigator"] {
+		b.DistanceCreditPct += 20
+		b.NavigatorEventPct += 25
+	}
+	if unlocked["astral_cartography"] {
+		b.ShroudExtraHours += 72
+		b.FogRadiusBonus += 1
+	}
+	if unlocked["celestial_crown"] {
+		b.CelestialRewardPct += 20
 	}
 	if futureTechRank > 0 {
 		mastery := futureTechRank
@@ -536,6 +646,14 @@ func WalkMetersForTechEra(era int) float64 {
 		return 30000
 	case 6:
 		return 40000
+	case 7:
+		return 50000
+	case 8:
+		return 60000
+	case 9:
+		return 80000
+	case 10:
+		return 100000
 	default:
 		return 50000
 	}

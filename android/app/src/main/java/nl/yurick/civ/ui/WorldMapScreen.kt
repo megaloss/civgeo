@@ -186,6 +186,7 @@ private val RESOURCE_OVERLAY_SPRITES: Map<String, Int> = mapOf(
     "res_tree_pine" to R.drawable.res_tree_pine,
     "res_rock_boulder" to R.drawable.res_rock_boulder,
     "res_rock_quarry" to R.drawable.res_rock_quarry,
+    "res_ore_coal" to R.drawable.res_ore_coal,
     "res_food_wheat" to R.drawable.res_food_wheat,
     "res_food_berries" to R.drawable.res_food_berries,
     "res_food_cow" to R.drawable.res_food_cow,
@@ -839,6 +840,7 @@ fun WorldMapScreen(
             onCollectStructure = viewModel::collectStructure,
             onDepositWarehouse = viewModel::depositWarehouse,
             onWithdrawWarehouse = viewModel::withdrawWarehouse,
+            onRefuelPowerPlant = viewModel::refuelPowerPlant,
         )
 
         if (showTechTree) {
@@ -1082,10 +1084,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Markets now sell timed Boosts (Boots, Bait, Tonic, Lantern, Satchel, Compass & Mystery Draught) with discounts at higher Market levels.",
-    "Each Market rolls daily Hot Demand (+50% NPC sell), discounted Daily Bargains, and a Lv.2+ Lucky Mystery Crate (resetting at 06:00 CET).",
-    "All faction Markets now share one order board — buy listings or post & fulfill Wanted Buy Orders from any Market!",
-    "Remote Market browsing in Town Hub is now open to all players.",
+    "Eras VIII–X (Starlight, Mythic, Celestial) and Endless Ascension are here, plus 6 new Mastery Techs to walk and research!",
+    "New Coal resource & weekly rotating Coal Seam nodes are live for trading, storage, and powering your grid.",
+    "New Power Plant line (Wood Boiler → Coal Station → Solar & Battery → Starlight Core) powers your Lv.3+ buildings nearest-first with real Amsterdam day/night solar!",
 )
 
 @Composable
@@ -1547,6 +1548,9 @@ private fun HudCard(
                         ResourceChip(R.drawable.hud_food, "Food", r.food)
                         ResourceChip(R.drawable.hud_wood, "Wood", r.wood)
                         ResourceChip(R.drawable.hud_stone, "Stone", r.stone)
+                        if (r.coal > 0 || (player.powerGrid?.demand ?: 0.0) > 0.0) {
+                            ResourceChip(R.drawable.hud_coal, "Coal", r.coal)
+                        }
                         ResourceChip(R.drawable.hud_science, "Science", r.science)
                         ResourceChip(R.drawable.hud_coin, "Coins", player.coins)
                         Surface(
@@ -1700,11 +1704,29 @@ private fun HudCard(
 
                         val beaconMins = player.remainingBeaconMinutes()
                         val activeBoosts = player.activeBoosts.filter { it.remainingMinutes() > 0L }
-                        if (state.slottedRelics.isNotEmpty() || beaconMins > 0L || activeBoosts.isNotEmpty()) {
+                        val pg = player.powerGrid?.takeIf { it.supply > 0.0 || it.demand > 0.0 || it.batteryCapWh > 0.0 }
+                        if (state.slottedRelics.isNotEmpty() || beaconMins > 0L || activeBoosts.isNotEmpty() || pg != null) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
+                                if (pg != null) {
+                                    val unpow = pg.unpoweredCount > 0
+                                    Surface(
+                                        color = if (unpow) Color(0xFFFFEBEE) else Color(0xFFE8F5E9),
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                    ) {
+                                        val battText = if (pg.batteryCapWh > 0) " • Bat ${pg.batteryChargeWh.toInt()}/${pg.batteryCapWh.toInt()}" else ""
+                                        val sunText = if (pg.isDaytime) " ☀" else " ☾"
+                                        Text(
+                                            text = "⚡ ${pg.supply.toInt()}/${pg.demand.toInt()}$battText$sunText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (unpow) Color(0xFFB71C1C) else Color(0xFF1B5E20),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 for (boost in activeBoosts) {
                                     val mins = boost.remainingMinutes()
                                     val label = if (mins >= 60L) "${mins / 60}h ${mins % 60}m" else "${mins}m"
@@ -1922,6 +1944,10 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_workshop_lv2", decodeSprite(context, R.drawable.struct_workshop_lv2))
     style.addImage("struct_warehouse_lv1", decodeSprite(context, R.drawable.struct_warehouse_lv1))
     style.addImage("struct_warehouse_lv2", decodeSprite(context, R.drawable.struct_warehouse_lv2))
+    style.addImage("struct_power_lv1", decodeSprite(context, R.drawable.struct_power_lv1))
+    style.addImage("struct_power_lv2", decodeSprite(context, R.drawable.struct_power_lv2))
+    style.addImage("struct_power_lv3", decodeSprite(context, R.drawable.struct_power_lv3))
+    style.addImage("struct_power_lv4", decodeSprite(context, R.drawable.struct_power_lv4))
     style.addImage("struct_academy_lv1", decodeSprite(context, R.drawable.struct_academy_lv1))
     style.addImage("struct_academy_lv2", decodeSprite(context, R.drawable.struct_academy_lv2))
     style.addImage("struct_harbor_lv1", decodeSprite(context, R.drawable.struct_harbor_lv1))
@@ -1948,6 +1974,7 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("calamity_ducks", decodeSprite(context, R.drawable.calamity_ducks))
     style.addImage("calamity_driftwood", decodeSprite(context, R.drawable.calamity_driftwood))
     style.addImage("calamity_storm", decodeSprite(context, R.drawable.calamity_storm))
+    style.addImage("calamity_lightning", decodeSprite(context, R.drawable.calamity_lightning))
     style.addImage("player_ally", decodeSprite(context, R.drawable.player_ally))
     for (key in KinCatalog.ALL_SPRITE_KEYS) {
         style.addImage(key, decodeSprite(context, KinCatalog.drawableRes(key)))

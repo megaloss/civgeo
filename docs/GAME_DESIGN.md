@@ -352,7 +352,11 @@ Era Score remains cumulative and all existing score sources are unchanged. Curre
 | **IV — Governor** | `1,000–2,499` | `+50 Science, +30 Coins` |
 | **V — Sovereign** | `2,500–4,999` | `+100 Science, +50 Coins` |
 | **VI — Luminary** | `5,000–9,999` | `+150 Science, +80 Coins` |
-| **VII — Eternal** | `10,000+` | `+250 Science, +120 Coins` |
+| **VII — Eternal** | `10,000–19,999` | `+250 Science, +120 Coins` |
+| **VIII — Starlight** | `20,000–39,999` | `+350 Science, +180 Coins` |
+| **IX — Mythic** | `40,000–74,999` | `+500 Science, +250 Coins` |
+| **X — Celestial** | `75,000–99,999` | `+750 Science, +400 Coins` |
+| **XI+ — Endless Ascension** (`Celestial II`, `III`, ...) | `100,000+` (`+25,000` per tier) | `+250 Science, +150 Coins` per tier |
 
 Crossing a threshold grants every newly reached reward exactly once, including when one action jumps multiple eras. Rewards do not add Era Score. Claim marks are permanent account state: **Account Reset sets Era Score to `0` and HUD progress returns to Settler, but does not clear previously claimed Era reward marks**, preventing reward farming. Existing accounts at or above a threshold receive any unclaimed reward on login or the next score-awarding write; read-only bootstrap never grants rewards. First-session guidance uses the existing **Build Home** banner, **QuickFieldAction** pill for nearby claim/harvest actions, and structure action sheets: place Home, claim/harvest, then contribute to a co-op structure and read its remaining needs.
 
@@ -390,7 +394,28 @@ New players begin with **`Home Hut`** and **`Watchtower`** unlocked. All other s
   * **Arcology & Smart Grid** (`2,000 Sci, 200 Coins`, req: `Urban Planning` + `Research University`): `+20%` Farm rate (prepares `Home Lv.6 Arcology`).
   * **Horizon Spire** (`2,500 Sci, 250 Coins`, req: `Orbital Cartography` + `Arcology & Smart Grid`): Unlocks endgame Victory Wonder planning.
   * **Future Tech** *(Repeatable)* (`800 Sci, 150 Food, 50 Coins`, req: `Arcology & Smart Grid`): `+50 Era`, permanent `+1%` harvest mastery per rank (cap `+25%`), + triggers 48h **Golden Age**.
+* **Era VIII — Starlight (`20,000+ Era`, `60 km` mandatory walk each)**:
+  * **Master Forester** (`2,800 Sci, 250 Coins`, req: `Steam & Workshops`): `+25%` natural Wood/Food node yields & `+1` daily Market Boost cap.
+  * **Master Architect** (`2,800 Sci, 250 Coins`, req: `Arcology & Smart Grid`): `+2` Housing Pop per Lv.3+ structure & `-15%` upgrade resource costs.
+* **Era IX — Mythic (`40,000+ Era`, `80 km` mandatory walk each)**:
+  * **Master Alchemist** (`3,600 Sci, 350 Coins`, req: `Research University`): `+30%` Market Boost duration & `+25%` Science from Academies & `civic_study`.
+  * **Grand Navigator** (`3,600 Sci, 350 Coins`, req: `Electric Mobility`): `+20%` walk distance credit & `+25%` Trail/Wandering Spawn rewards.
+* **Era X — Celestial (`75,000+ Era`, `100 km` mandatory walk each)**:
+  * **Astral Cartography** (`5,000 Sci, 500 Coins`, req: `Orbital Cartography`): `+72h` Shroud memory & `+1` bonus active fog radius.
+  * **Celestial Crown** (`6,000 Sci, 600 Coins`, req: `Horizon Spire` + `Grand Navigator`): Permanent `+20%` Era & Coin multiplier.
 * Each non-repeatable tech grants **`+15 Era Score`** (`+50` for `Future Tech`) and logs coin costs to `coin_ledger` (`'tech_research'`). Account Reset clears `player_techs`, `golden_age_expires_at`, and `future_tech_rank`.
+
+### Coal (`coal`) & Per-User Electricity Grid (Option A — `v0.26.0`)
+* **Coal Resource (`coal`)**: Physical resource stored in player **Backpack** and **Warehouse** lockers, tradeable on the **Shared Faction Market Board**, **Wanted Buy Orders**, and **Town Vendor** (`Hot Demand` eligible). Harvested from weekly rotating **`ore_coal`** nodes (`5 Coal`, `urban` biomes, `dwarf` `+1` bonus).
+* **Power Requirement (Lv.3+ Only)**: **Lv.1 & Lv.2** structures require **`0 ⚡`**. **Lv.3+** electricity-driven structures draw **`5–12 ⚡`** each from their **major owner's** personal grid:
+  * `farm` Lv.3: `6 ⚡` • `workshop` Lv.3: `10 ⚡` • `academy` Lv.3: `8 ⚡` • `harbor` Lv.3: `6 ⚡`
+  * `market` Lv.3: `6 ⚡` • `watchtower` Lv.3: `5 ⚡` • `outpost` Lv.3: `8 ⚡` • `monument` Lv.3: `12 ⚡`
+* **Option A Allocation (Connected Territory + Nearest-First)**: Power flows along the owner's connected territory chain. Lv.3+ structures are sorted closest-to-furthest from the owner's active generating Power Plants (tie-break: highest level, then oldest). Surplus stays **Powered**; only furthest excess buildings pause passive output with an **Unpowered `⚡`** badge (`409 structure_unpowered`, no decay).
+* **New `power_plant` Structure Line** (unlocked by `steam_workshops`, cost `55 Wood, 45 Stone`, `k=2` vision, `k=5` reach; calamities: *Lightning Gremlins* & *Boiler Jam*):
+  * **Lv.1 Wood-Fired Boiler**: **`+15 ⚡`** while fueled (`1 Wood = 1h`, `120 Wood` hopper).
+  * **Lv.2 Coal Power Station** (`electric_mobility`): **`+35 ⚡`** while fueled (`1 Coal = 3h`, `120 Coal` hopper; Wood emergency fallback at `2 Wood = 1h`).
+  * **Lv.3 Solar Array + Battery Bank** (`arcology_grid`): Clean fuel-free power following **real `Europe/Amsterdam` day/night** (`+60 ⚡` peak `09:00–17:59`, `0.45×` shoulder `07:00–08:59` & `18:00–20:59`, `0 ⚡` night `21:00–06:59`) charging a personal **Battery Bank (`240 ⚡·h`)** to carry buildings overnight.
+  * **Lv.4 Starlight Core** (`master_architect`): Clean **`+120 ⚡`** 24/7 output + `400 ⚡·h` Battery capacity.
 
 ### Away Rules (Unchanged)
 The current rules remain: explored hexes shroud after **72 hours** without vision coverage; Famine keeps its **48-hour grace** before structure decay; and the daily sweep applies **50% share regression after 30 days inactivity**. This iteration only clarifies existing warning/help copy; it does not change durations, grace, decay, or share calculations.

@@ -32,8 +32,11 @@ func TestBuildEraProgressThresholds(t *testing.T) {
 		{score: 1000, era: 4, name: "Governor", next: 5, nextName: "Sovereign", nextScore: 2500, toNext: 1500, percent: 0},
 		{score: 2500, era: 5, name: "Sovereign", next: 6, nextName: "Luminary", nextScore: 5000, toNext: 2500, percent: 0},
 		{score: 5000, era: 6, name: "Luminary", next: 7, nextName: "Eternal", nextScore: 10000, toNext: 5000, percent: 0},
-		{score: 10000, era: 7, name: "Eternal", next: 0, nextName: "", nextScore: 0, toNext: 0, percent: 100},
-		{score: 15000, era: 7, name: "Eternal", next: 0, nextName: "", nextScore: 0, toNext: 0, percent: 100},
+		{score: 10000, era: 7, name: "Eternal", next: 8, nextName: "Starlight", nextScore: 20000, toNext: 10000, percent: 0},
+		{score: 15000, era: 7, name: "Eternal", next: 8, nextName: "Starlight", nextScore: 20000, toNext: 5000, percent: 50},
+		{score: 20000, era: 8, name: "Starlight", next: 9, nextName: "Mythic", nextScore: 40000, toNext: 20000, percent: 0},
+		{score: 75000, era: 10, name: "Celestial", next: 11, nextName: "Celestial II", nextScore: 100000, toNext: 25000, percent: 0},
+		{score: 112500, era: 11, name: "Celestial II", next: 12, nextName: "Celestial III", nextScore: 125000, toNext: 12500, percent: 50},
 	}
 	for _, tc := range tests {
 		p := BuildEraProgress(tc.score)

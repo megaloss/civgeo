@@ -357,6 +357,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 	if err := populateStructureExtras(ctx, s.pool, visibleStructures); err != nil {
 		return BootstrapResponse{}, err
 	}
+	annotateStructuresPower(ctx, s.pool, player.FactionID, visibleStructures, time.Now().UTC())
 	annotateStructuresInHomeRange(playerID, visibleStructures)
 	player.CanSubmitFeedback = s.cfg.IsFeedbackAllowed(player.Username)
 
@@ -468,6 +469,9 @@ func (s *WorldService) ResetPlayerProgress(ctx context.Context, playerID string,
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM market_daily_claims WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("delete market daily claims on reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE players SET battery_charge_wh = 0, last_battery_tick_at = NULL WHERE id = $1`, playerID); err != nil {
+		return BootstrapResponse{}, fmt.Errorf("reset player battery: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM daily_coin_mint WHERE player_id = $1`, playerID); err != nil {
 		return BootstrapResponse{}, fmt.Errorf("clear daily coin mint on reset: %w", err)
@@ -1424,6 +1428,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	if err := populateStructureExtras(ctx, s.pool, structures); err != nil {
 		return LocationResponse{}, err
 	}
+	annotateStructuresPower(ctx, s.pool, factionID, structures, time.Now().UTC())
 	annotateStructuresInHomeRange(playerID, structures)
 
 	var locHomePlaceH3 []string
@@ -1488,6 +1493,8 @@ func nodeDisplayName(node string) string {
 		return "Stone Outcrop"
 	case "rock_quarry":
 		return "Limestone Quarry"
+	case "ore_coal":
+		return "Coal Seam"
 	case "food_wheat":
 		return "Golden Wheat Field"
 	case "food_cow":
@@ -1662,6 +1669,9 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	if (*resourceNode == "rock_boulder" || *resourceNode == "rock_quarry") && buffs.StoneMineBonus > 0 {
 		yields.Stone += buffs.StoneMineBonus
 		relicBonus = true
+	}
+	if *resourceNode == "ore_coal" && playerKin == "dwarf" {
+		yields.Coal += 1
 	}
 	if *resourceNode == "food_fish" && buffs.FishingFoodBonus > 0 {
 		yields.Food += buffs.FishingFoodBonus

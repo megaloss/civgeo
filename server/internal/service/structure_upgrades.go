@@ -61,6 +61,10 @@ var structureUpgradeSpecs = []StructureUpgradeSpec{
 	// Civic
 	{Kind: "monument", NextLevel: 2, Title: "Civic Cathedral", RequiredTech: "urban_planning", Cost: domain.Resources{Food: 50, Wood: 85, Stone: 110}, CoinCost: 40, NewVisionRadius: 3, NewBuildRadius: 28},
 	{Kind: "monument", NextLevel: 3, Title: "Horizon Spire", RequiredTech: "horizon_spire", Cost: domain.Resources{Food: 100, Wood: 160, Stone: 180}, CoinCost: 120, NewVisionRadius: 5, NewBuildRadius: 32},
+	// Power Grid
+	{Kind: "power_plant", NextLevel: 2, Title: "Coal Power Station", RequiredTech: "electric_mobility", Cost: domain.Resources{Wood: 70, Stone: 70, Coal: 15}, CoinCost: 35, NewVisionRadius: 2, NewBuildRadius: 6},
+	{Kind: "power_plant", NextLevel: 3, Title: "Solar Array & Battery", RequiredTech: "arcology_grid", Cost: domain.Resources{Wood: 85, Stone: 95, Coal: 30}, CoinCost: 60, NewVisionRadius: 3, NewBuildRadius: 7},
+	{Kind: "power_plant", NextLevel: 4, Title: "Starlight Core", RequiredTech: "master_architect", Cost: domain.Resources{Wood: 120, Stone: 140, Coal: 50}, CoinCost: 120, NewVisionRadius: 4, NewBuildRadius: 9},
 }
 
 // FindNextStructureUpgrade returns the upgrade specification for (kind, currentLevel + 1).
@@ -808,6 +812,9 @@ func (s *StructureService) collectStructureOutputWithScale(
 	}
 	if calTitle, hasCal, _ := structureHasActiveCalamity(ctx, tx, st.ID); hasCal {
 		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusConflict, "calamity_active", fmt.Sprintf("fix %s before collecting output", calTitle))
+	}
+	if powered, pErr := isStructurePoweredNow(ctx, tx, st, time.Now().UTC()); pErr == nil && !powered {
+		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusConflict, "structure_unpowered", "this Lv.3+ structure needs Electricity — build or refuel a Power Plant nearby")
 	}
 
 	var factionID, username string

@@ -43,6 +43,7 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("res_tree_pine", "Choppable Pine Cluster", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#1C5E4E", "#2E8C6E", "#62C492"), True, "draw_res_tree_pine"),
     SpriteSpec("res_rock_boulder", "Stone Boulder Outcrop", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#566474", "#8A9CAE", "#D2DEE8"), True, "draw_res_rock_boulder"),
     SpriteSpec("res_rock_quarry", "Limestone Mineral Vein", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#8E948C", "#E4E6DE", "#FFB830"), True, "draw_res_rock_quarry"),
+    SpriteSpec("res_ore_coal", "Coal Ore Seam", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#2C3038", "#5A6270", "#F09030"), True, "draw_res_ore_coal"),
     SpriteSpec("res_food_wheat", "Golden Wheat Patch", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#B87A14", "#E6A622", "#FCD856"), True, "draw_res_food_wheat"),
     SpriteSpec("res_food_berries", "Berry Bush (Food)", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#2C863E", "#52BE54", "#E83A52"), True, "draw_res_food_berries"),
     SpriteSpec("res_food_cow", "Grazing Dutch Cow", "2. Interactive Harvest Overlays (Wood, Stone, Food, Fishing & Study)", "OVERLAY", ("#FFFFFF", "#2C2826", "#F4A2B0"), True, "draw_res_food_cow"),
@@ -66,6 +67,10 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_workshop_lv2", "Steam Factory (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#D89A32", "#88847C"), True, "draw_struct_workshop_lv2"),
     SpriteSpec("struct_warehouse_lv1", "Warehouse Storehouse (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B87A42", "#7C5230", "#E2C082"), True, "draw_struct_warehouse_lv1"),
     SpriteSpec("struct_warehouse_lv2", "Grand Depot (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D8CEB8", "#9A6234", "#FFD448"), True, "draw_struct_warehouse_lv2"),
+    SpriteSpec("struct_power_lv1", "Wood-Fired Boiler (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#A86234", "#D87A30", "#686C74"), True, "draw_struct_power_lv1"),
+    SpriteSpec("struct_power_lv2", "Coal Power Station (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84E3C", "#3A404A", "#FFD448"), True, "draw_struct_power_lv2"),
+    SpriteSpec("struct_power_lv3", "Solar Array & Battery (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#286EE0", "#5CE4FF", "#48C872"), True, "draw_struct_power_lv3"),
+    SpriteSpec("struct_power_lv4", "Starlight Core (Lv.4)", "4. Co-op Faction Structures", "STRUCTURE", ("#5CE4FF", "#FFD448", "#FFF8E4"), True, "draw_struct_power_lv4"),
     SpriteSpec("struct_academy_lv1", "Village School & Chapel", "4. Co-op Faction Structures", "STRUCTURE", ("#F0E4C8", "#4A78B8", "#FFD448"), True, "draw_struct_academy_lv1"),
     SpriteSpec("struct_academy_lv2", "Grand University (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#F2E4C2", "#3A6CA8", "#FFD448"), True, "draw_struct_academy_lv2"),
     SpriteSpec("struct_harbor_lv1", "Canal Pier & Dock", "4. Co-op Faction Structures", "STRUCTURE", ("#A86E3E", "#D84838", "#3CA8E0"), True, "draw_struct_harbor_lv1"),
@@ -92,11 +97,13 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("calamity_ducks", "Grumpy Duck Blockade", "4b. Calamity Overlay Badges", "OVERLAY", ("#FFD448", "#F57C00", "#3CA8E0"), True, "draw_calamity_ducks"),
     SpriteSpec("calamity_driftwood", "Driftwood Lock Jam", "4b. Calamity Overlay Badges", "OVERLAY", ("#795548", "#A1887F", "#4CAF50"), True, "draw_calamity_driftwood"),
     SpriteSpec("calamity_storm", "Polder Storm", "4b. Calamity Overlay Badges", "OVERLAY", ("#5E35B1", "#B39DDB", "#FFD448"), True, "draw_calamity_storm"),
+    SpriteSpec("calamity_lightning", "Lightning Gremlins", "4b. Calamity Overlay Badges", "OVERLAY", ("#FFD448", "#5E35B1", "#5CE4FF"), True, "draw_calamity_lightning"),
 
     # 5. HUD Micro-Icons
     SpriteSpec("hud_food", "Food - Baguette (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#D98A2B", "#F2B642", "#FFF3C8"), False, "draw_hud_food"),
     SpriteSpec("hud_wood", "Wood - Logs (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#965E32", "#E8BE82", "#58C848"), False, "draw_hud_wood"),
     SpriteSpec("hud_stone", "Stone (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#566474", "#8A9CAE", "#D2DEE8"), False, "draw_hud_stone"),
+    SpriteSpec("hud_coal", "Coal (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#2C3038", "#5A6270", "#F09030"), False, "draw_hud_coal"),
     SpriteSpec("hud_science", "Science (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#2488F0", "#5CE4FF", "#FFFFFF"), False, "draw_hud_science"),
     SpriteSpec("hud_coin", "Coins (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#FFD448", "#E09A1E", "#FFF8D8"), False, "draw_hud_coin"),
     SpriteSpec("hud_era", "Era Score (HUD)", "5. HUD Resource Icons (Color-Locked to World Sprites)", "HUD", ("#FFD448", "#E09A1E", "#FFF8D8"), False, "draw_hud_era"),
@@ -2877,6 +2884,119 @@ def build_contact_sheet(sprites_by_id: dict[str, Image.Image], out_path: Path) -
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path, format="PNG", optimize=True)
     print(f"Saved catalog {out_path} ({sheet.size[0]}x{sheet.size[1]})")
+
+
+def draw_hud_coal() -> Image.Image:
+    def paint(_, d):
+        # Chunky faceted anthracite coal nugget with warm ember glint
+        poly = [(142, 344), (108, 250), (168, 138), (288, 112), (392, 184), (402, 314), (308, 394)]
+        d.polygon(poly, fill=(44, 48, 56, 255))
+        d.polygon([(168, 138), (288, 112), (298, 224), (186, 258)], fill=(90, 98, 112, 255))
+        d.polygon([(298, 224), (392, 184), (402, 314), (308, 394)], fill=(30, 34, 40, 255))
+        d.line(poly + [poly[0]], fill=OUTLINE, width=12)
+        d.line([(186, 258), (298, 224), (392, 184)], fill=(140, 152, 168, 255), width=7)
+        # Tiny cozy amber ember glint
+        d.ellipse([212, 292, 252, 330], fill=(240, 144, 48, 255))
+        d.ellipse([222, 300, 240, 316], fill=(255, 224, 120, 255))
+    return _compose_res((72, 366, 440, 444), paint)
+
+
+def draw_res_ore_coal() -> Image.Image:
+    def paint(_, d):
+        # Stepped dark slate outcrop embedded with glossy coal seams & amber lantern
+        base = [(96, 366), (132, 226), (256, 174), (378, 232), (414, 366)]
+        d.polygon(base, fill=(88, 92, 98, 255))
+        d.polygon([(256, 174), (378, 232), (414, 366), (256, 366)], fill=(62, 66, 72, 255))
+        d.line(base + [base[0]], fill=OUTLINE, width=11)
+        for chunk in (
+            [(154, 340), (168, 258), (232, 240), (242, 326)],
+            [(258, 350), (274, 242), (344, 254), (356, 348)],
+            [(202, 250), (228, 188), (290, 194), (304, 252)],
+        ):
+            d.polygon(chunk, fill=(32, 36, 44, 255))
+            d.line(chunk + [chunk[0]], fill=OUTLINE, width=8)
+            d.line([chunk[1], chunk[2]], fill=(120, 134, 150, 255), width=5)
+        d.ellipse([186, 310, 214, 338], fill=(248, 152, 48, 255), outline=OUTLINE, width=5)
+    return _compose_pop((76, 362, 436, 442), None, paint, sticker_rim=True)
+
+
+def draw_struct_power_lv1() -> Image.Image:
+    def paint(_, d):
+        # Cozy brick & brass Wood-Fired Boiler with warm chimney puff
+        d.rounded_rectangle([136, 232, 376, 396], radius=14, fill=(196, 128, 72, 255), outline=OUTLINE, width=11)
+        d.rectangle([280, 238, 370, 390], fill=(154, 94, 48, 255))
+        # Iron boiler drum + firebox glow
+        d.ellipse([166, 266, 306, 386], fill=(92, 98, 108, 255), outline=OUTLINE, width=10)
+        d.rounded_rectangle([206, 312, 266, 364], radius=14, fill=(255, 148, 44, 255), outline=OUTLINE, width=7)
+        d.ellipse([222, 326, 250, 354], fill=(255, 224, 104, 255))
+        # Tall chimney + puff
+        d.rectangle([302, 126, 344, 240], fill=(112, 114, 122, 255), outline=OUTLINE, width=10)
+        d.ellipse([292, 76, 342, 118], fill=(248, 244, 236, 255), outline=OUTLINE, width=6)
+        d.ellipse([326, 56, 368, 92], fill=(255, 252, 246, 255), outline=OUTLINE, width=5)
+        # Stacked firewood logs
+        for bx in (106, 134):
+            d.ellipse([bx, 350, bx + 34, 384], fill=(224, 184, 124, 255), outline=OUTLINE, width=6)
+    return _compose_pop((76, 374, 436, 448), (192, 166, 160, 88, (240, 144, 64)), paint, sticker_rim=True)
+
+
+def draw_struct_power_lv2() -> Image.Image:
+    def paint(_, d):
+        # Twin-stack brick Coal Power Station with glowing lightning bolt badge
+        d.rounded_rectangle([120, 228, 392, 398], radius=12, fill=(184, 78, 60, 255), outline=OUTLINE, width=11)
+        d.rectangle([284, 234, 386, 392], fill=(142, 54, 42, 255))
+        for sx in (152, 316):
+            d.rectangle([sx, 108, sx + 48, 232], fill=(74, 80, 92, 255), outline=OUTLINE, width=10)
+            d.rectangle([sx - 4, 104, sx + 52, 126], fill=(224, 178, 64, 255), outline=OUTLINE, width=7)
+        bolt = [(266, 246), (222, 316), (254, 316), (242, 374), (294, 298), (262, 298)]
+        d.polygon(bolt, fill=(255, 220, 68, 255))
+        d.line(bolt + [bolt[0]], fill=OUTLINE, width=7)
+    return _compose_pop((76, 376, 436, 450), (192, 166, 160, 88, (255, 212, 72)), paint, sticker_rim=True)
+
+
+def draw_struct_power_lv3() -> Image.Image:
+    def paint(_, d):
+        # Sunlit Solar Array + emerald Battery Bank
+        d.rounded_rectangle([114, 268, 232, 396], radius=14, fill=(72, 200, 114, 255), outline=OUTLINE, width=10)
+        d.rectangle([146, 250, 200, 272], fill=(224, 228, 232, 255), outline=OUTLINE, width=7)
+        bolt = [(182, 296), (150, 336), (174, 336), (166, 374), (202, 326), (178, 326)]
+        d.polygon(bolt, fill=(255, 236, 112, 255))
+        d.line(bolt + [bolt[0]], fill=OUTLINE, width=5)
+        # Angled cobalt solar panels
+        panel = [(222, 258), (382, 198), (412, 304), (246, 366)]
+        d.polygon(panel, fill=(36, 116, 224, 255))
+        d.line([(298, 230), (326, 334)], fill=(120, 228, 255, 255), width=6)
+        d.line([(234, 312), (398, 250)], fill=(120, 228, 255, 255), width=6)
+        d.line(panel + [panel[0]], fill=OUTLINE, width=10)
+        d.rectangle([314, 338, 344, 400], fill=(104, 110, 120, 255), outline=OUTLINE, width=8)
+    return _compose_pop((76, 378, 436, 452), (192, 166, 160, 88, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_power_lv4() -> Image.Image:
+    def paint(_, d):
+        # Radiant Starlight Core reactor with golden rings & glowing cyan crystal
+        d.ellipse([116, 260, 396, 408], fill=(236, 228, 208, 255), outline=OUTLINE, width=10)
+        d.ellipse([142, 126, 370, 354], fill=(92, 228, 255, 96), outline=(255, 212, 72, 255), width=12)
+        d.ellipse([180, 164, 332, 316], fill=(42, 178, 240, 255), outline=OUTLINE, width=10)
+        star = []
+        for i in range(8):
+            ang = math.radians(i * 45 - 90)
+            r = 76 if i % 2 == 0 else 32
+            star.append((256 + math.cos(ang) * r, 240 + math.sin(ang) * r))
+        d.polygon(star, fill=(255, 248, 212, 255))
+        d.line(star + [star[0]], fill=(255, 208, 64, 255), width=6)
+        d.rounded_rectangle([226, 326, 286, 402], radius=10, fill=(224, 184, 68, 255), outline=OUTLINE, width=8)
+    return _compose_pop((76, 380, 436, 452), (256, 224, 224, 130, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_calamity_lightning() -> Image.Image:
+    def paint(_, d):
+        # Purple spark cloud + bright yellow bolt badge
+        d.ellipse([96, 154, 416, 366], fill=(94, 53, 177, 255), outline=OUTLINE, width=12)
+        d.ellipse([156, 98, 356, 272], fill=(126, 87, 194, 255), outline=OUTLINE, width=10)
+        bolt = [(276, 146), (196, 276), (256, 276), (228, 388), (326, 246), (264, 246)]
+        d.polygon(bolt, fill=(255, 224, 72, 255))
+        d.line(bolt + [bolt[0]], fill=OUTLINE, width=9)
+    return _compose_pop((86, 360, 426, 438), None, paint, sticker_rim=True)
 
 
 def main(out_root: Path) -> None:

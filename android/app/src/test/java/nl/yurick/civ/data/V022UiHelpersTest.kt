@@ -191,4 +191,24 @@ class V022UiHelpersTest {
         assertEquals(1, m.buyOrders.size)
         assertEquals(7L, m.buyOrders.first().id)
     }
+
+    @Test
+    fun eraVIIIThroughXAscensionCoalAndPowerGrid() {
+        val e7 = EraProgressDto.fromScore(10_950)
+        assertEquals(7, e7.era)
+        assertEquals(8, e7.nextEra)
+        assertEquals("Starlight", e7.nextEraName)
+        val e11 = EraProgressDto.fromScore(112_500)
+        assertEquals(11, e11.era)
+        assertEquals("Celestial II", e11.name)
+        assertEquals(50.0, e11.progressPercent, 0.01)
+
+        val res = Resources(food = 10, wood = 20, stone = 30, coal = 15)
+        assertEquals(75, res.physicalTotal())
+
+        val pg = json.decodeFromString<PlayerPowerGridDto>("""{"supply":35,"demand":20,"battery_charge_wh":120,"battery_cap_wh":240,"solar_pct":100,"is_daytime":true,"powered_count":2,"unpowered_count":0}""")
+        assertEquals(35.0, pg.supply, 0.01)
+        assertEquals(240.0, pg.batteryCapWh, 0.01)
+        assertEquals("calamity_lightning", calamityIconKey("lightning_gremlins"))
+    }
 }

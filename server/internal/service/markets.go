@@ -190,7 +190,7 @@ func invalidTradeSize(msg string) *AppError {
 
 // addResourceAmountChecked applies one inventory delta without signed overflow.
 func addResourceAmountChecked(res domain.Resources, name string, delta int) (domain.Resources, bool) {
-	if name != "wood" && name != "stone" && name != "food" {
+	if name != "wood" && name != "stone" && name != "food" && name != "coal" {
 		return res, false
 	}
 	current := getResourceAmount(res, name)
@@ -426,10 +426,10 @@ func annotateHexMarketEligibility(ctx context.Context, q querier, hexes []domain
 func validateMarketResource(resource string) (string, error) {
 	r := strings.ToLower(strings.TrimSpace(resource))
 	switch r {
-	case "wood", "stone", "food":
+	case "wood", "stone", "food", "coal":
 		return r, nil
 	default:
-		return "", newAppError(http.StatusBadRequest, "invalid_resource", "resource must be wood, stone, or food")
+		return "", newAppError(http.StatusBadRequest, "invalid_resource", "resource must be wood, stone, food, or coal")
 	}
 }
 
@@ -441,6 +441,8 @@ func getResourceAmount(res domain.Resources, name string) int {
 		return res.Stone
 	case "food":
 		return res.Food
+	case "coal":
+		return res.Coal
 	default:
 		return 0
 	}
@@ -454,6 +456,8 @@ func addResourceAmount(res domain.Resources, name string, delta int) domain.Reso
 		res.Stone += delta
 	case "food":
 		res.Food += delta
+	case "coal":
+		res.Coal += delta
 	}
 	return res
 }

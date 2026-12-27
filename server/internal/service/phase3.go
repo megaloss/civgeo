@@ -73,6 +73,10 @@ func PickCalamityForStructure(structureKind string, seed int64) (calamityKind, t
 		"watchtower": {
 			{Kind: "polder_storm", Title: "Polder Storm"},
 		},
+		"power_plant": {
+			{Kind: "lightning_gremlins", Title: "Lightning Gremlins"},
+			{Kind: "boiler_jam", Title: "Sooty Boiler Jam"},
+		},
 	}
 	list := choices[structureKind]
 	if len(list) == 0 {
@@ -104,6 +108,10 @@ func CalamityResolutionMessage(calamityKind string) string {
 		return "Signed a historic breadcrumb peace treaty — the grumpy ducks waddled aside in salute!"
 	case "driftwood_jam":
 		return "Hauled tangled logs and soggy reeds out of the canal lock with a heroic tug!"
+	case "lightning_gremlins":
+		return "Grounded the mischievous Lightning Gremlins inside a copper teapot and restarted the dynamos!"
+	case "boiler_jam":
+		return "Swept the chimney flue clean and tossed in fresh kindling — steam pressure is roaring again!"
 	default:
 		return "Boarded the shutters, braced the timbers, and weathered the Polder Storm like a legend!"
 	}

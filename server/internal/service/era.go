@@ -13,12 +13,18 @@ import (
 )
 
 const (
-	PioneerEraThreshold   = 100
-	FounderEraThreshold   = 300
-	GovernorEraThreshold  = 1000
-	SovereignEraThreshold = 2500
-	LuminaryEraThreshold  = 5000
-	EternalEraThreshold   = 10000
+	PioneerEraThreshold    = 100
+	FounderEraThreshold    = 300
+	GovernorEraThreshold   = 1000
+	SovereignEraThreshold  = 2500
+	LuminaryEraThreshold   = 5000
+	EternalEraThreshold    = 10000
+	StarlightEraThreshold  = 20000
+	MythicEraThreshold     = 40000
+	CelestialEraThreshold  = 75000
+	AscensionBaseThreshold = 100000
+	AscensionStep          = 25000
+	MaxAscensionCheckTiers = 40
 )
 
 type eraRewardSpec struct {
@@ -36,13 +42,62 @@ var eraRewardSpecs = []eraRewardSpec{
 	{era: 5, threshold: SovereignEraThreshold, name: "Sovereign", reward: domain.Resources{Science: 100}, coins: 50},
 	{era: 6, threshold: LuminaryEraThreshold, name: "Luminary", reward: domain.Resources{Science: 150}, coins: 80},
 	{era: 7, threshold: EternalEraThreshold, name: "Eternal", reward: domain.Resources{Science: 250}, coins: 120},
+	{era: 8, threshold: StarlightEraThreshold, name: "Starlight", reward: domain.Resources{Science: 350}, coins: 180},
+	{era: 9, threshold: MythicEraThreshold, name: "Mythic", reward: domain.Resources{Science: 500}, coins: 250},
+	{era: 10, threshold: CelestialEraThreshold, name: "Celestial", reward: domain.Resources{Science: 750}, coins: 400},
 }
 
-// BuildEraProgress derives HUD progress across all 7 Settlement Eras without changing cumulative Era Score.
+func romanNumeral(n int) string {
+	vals := []int{10, 9, 5, 4, 1}
+	syms := []string{"X", "IX", "V", "IV", "I"}
+	if n <= 0 {
+		return "I"
+	}
+	if n > 39 {
+		return fmt.Sprintf("%d", n)
+	}
+	out := ""
+	for i, v := range vals {
+		for n >= v {
+			out += syms[i]
+			n -= v
+		}
+	}
+	return out
+}
+
+// BuildEraProgress derives HUD progress across Eras I–X plus Endless Ascension (100,000+ every +25,000).
 func BuildEraProgress(score int) domain.EraProgress {
 	if score < 0 {
 		score = 0
 	}
+	if score >= AscensionBaseThreshold {
+		ascIdx := (score - AscensionBaseThreshold) / AscensionStep // 0 -> Celestial II (Era 11)
+		era := 11 + ascIdx
+		start := AscensionBaseThreshold + ascIdx*AscensionStep
+		end := start + AscensionStep
+		pct := float64(score-start) * 100 / float64(AscensionStep)
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+		return domain.EraProgress{
+			Era:               era,
+			Name:              "Celestial " + romanNumeral(ascIdx+2),
+			EraScore:          score,
+			NextEra:           era + 1,
+			NextEraName:       "Celestial " + romanNumeral(ascIdx+3),
+			NextThreshold:     end,
+			EraStartScore:     start,
+			EraEndScore:       end,
+			ScoreToNext:       end - score,
+			ProgressPercent:   pct,
+			ClaimedRewardEras: []int{},
+		}
+	}
+
 	type eraBand struct {
 		era       int
 		name      string
@@ -56,6 +111,9 @@ func BuildEraProgress(score int) domain.EraProgress {
 		{era: 5, name: "Sovereign", threshold: SovereignEraThreshold},
 		{era: 6, name: "Luminary", threshold: LuminaryEraThreshold},
 		{era: 7, name: "Eternal", threshold: EternalEraThreshold},
+		{era: 8, name: "Starlight", threshold: StarlightEraThreshold},
+		{era: 9, name: "Mythic", threshold: MythicEraThreshold},
+		{era: 10, name: "Celestial", threshold: CelestialEraThreshold},
 	}
 
 	idx := 0
@@ -66,34 +124,38 @@ func BuildEraProgress(score int) domain.EraProgress {
 		}
 	}
 	cur := bands[idx]
-	progress := domain.EraProgress{
+	nextEra := 11
+	nextName := "Celestial II"
+	nextThreshold := AscensionBaseThreshold
+	if idx < len(bands)-1 {
+		nextEra = bands[idx+1].era
+		nextName = bands[idx+1].name
+		nextThreshold = bands[idx+1].threshold
+	}
+	span := nextThreshold - cur.threshold
+	pct := 0.0
+	if span > 0 {
+		pct = float64(score-cur.threshold) * 100 / float64(span)
+	}
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	return domain.EraProgress{
 		Era:               cur.era,
 		Name:              cur.name,
 		EraScore:          score,
+		NextEra:           nextEra,
+		NextEraName:       nextName,
+		NextThreshold:     nextThreshold,
 		EraStartScore:     cur.threshold,
+		EraEndScore:       nextThreshold,
+		ScoreToNext:       nextThreshold - score,
+		ProgressPercent:   pct,
 		ClaimedRewardEras: []int{},
 	}
-	if idx == len(bands)-1 {
-		progress.ProgressPercent = 100
-		return progress
-	}
-	next := bands[idx+1]
-	progress.NextEra = next.era
-	progress.NextEraName = next.name
-	progress.NextThreshold = next.threshold
-	progress.EraEndScore = next.threshold
-	progress.ScoreToNext = next.threshold - score
-	span := next.threshold - cur.threshold
-	if span > 0 {
-		progress.ProgressPercent = float64(score-cur.threshold) * 100 / float64(span)
-	}
-	if progress.ProgressPercent < 0 {
-		progress.ProgressPercent = 0
-	}
-	if progress.ProgressPercent > 100 {
-		progress.ProgressPercent = 100
-	}
-	return progress
 }
 
 // rewardsDueAtScore returns all unclaimed thresholds reached by score, in era order.
@@ -102,6 +164,24 @@ func rewardsDueAtScore(score int, claimed map[int]bool) []eraRewardSpec {
 	for _, spec := range eraRewardSpecs {
 		if score >= spec.threshold && !claimed[spec.era] {
 			due = append(due, spec)
+		}
+	}
+	if score >= AscensionBaseThreshold {
+		maxIdx := (score - AscensionBaseThreshold) / AscensionStep
+		if maxIdx >= MaxAscensionCheckTiers {
+			maxIdx = MaxAscensionCheckTiers - 1
+		}
+		for i := 0; i <= maxIdx; i++ {
+			era := 11 + i
+			if !claimed[era] {
+				due = append(due, eraRewardSpec{
+					era:       era,
+					threshold: AscensionBaseThreshold + i*AscensionStep,
+					name:      "Celestial " + romanNumeral(i+2),
+					reward:    domain.Resources{Science: 250},
+					coins:     150,
+				})
+			}
 		}
 	}
 	return due

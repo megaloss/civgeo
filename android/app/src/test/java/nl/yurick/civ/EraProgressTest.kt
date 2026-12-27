@@ -88,6 +88,13 @@ class EraProgressTest {
             "Governor reward: +50 Science, +30 Coins (one time)",
             EraProgressDto.fromScore(300).nextEraRewardText(),
         )
-        assertNull(EraProgressDto.fromScore(10000).nextEraRewardText())
+        assertEquals(
+            "Starlight reward: +350 Science, +180 Coins (one time)",
+            EraProgressDto.fromScore(10000).nextEraRewardText(),
+        )
+        assertEquals(
+            "Celestial II reward: +250 Science, +150 Coins (one time)",
+            EraProgressDto.fromScore(75000).nextEraRewardText(),
+        )
     }
 }

@@ -20,7 +20,7 @@ func TestTechCatalogIntegrityAndBonuses(t *testing.T) {
 			t.Fatalf("duplicate tech ID: %s", spec.ID)
 		}
 		seen[spec.ID] = true
-		if spec.Era < 1 || spec.Era > 7 {
+		if spec.Era < 1 || spec.Era > 10 {
 			t.Fatalf("tech %s has invalid era %d", spec.ID, spec.Era)
 		}
 	}

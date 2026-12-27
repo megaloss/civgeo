@@ -40,7 +40,8 @@ func warehouseHasStoredItems(ctx context.Context, q querier, structureID string)
 			  AND (
 			      COALESCE((stored_resources->>'food')::int, 0) +
 			      COALESCE((stored_resources->>'wood')::int, 0) +
-			      COALESCE((stored_resources->>'stone')::int, 0)
+			      COALESCE((stored_resources->>'stone')::int, 0) +
+			      COALESCE((stored_resources->>'coal')::int, 0)
 			  ) > 0
 		)
 	`, structureID).Scan(&has)
@@ -100,7 +101,7 @@ func populateWarehouseLockers(ctx context.Context, q querier, playerID string, s
 			structures[idx].HasStoredItems = true
 		}
 		if pid == playerID {
-			copyRes := domain.Resources{Food: res.Food, Wood: res.Wood, Stone: res.Stone}
+			copyRes := domain.Resources{Food: res.Food, Wood: res.Wood, Stone: res.Stone, Coal: res.Coal}
 			structures[idx].MyStoredResources = &copyRes
 			structures[idx].MyStoredTotal = total
 		}

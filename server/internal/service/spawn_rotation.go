@@ -30,6 +30,7 @@ var naturalNodeKinds = []string{
 	"tree_pine",
 	"rock_boulder",
 	"rock_quarry",
+	"ore_coal",
 	"food_wheat",
 	"food_cow",
 	"food_berries",
@@ -40,6 +41,7 @@ var resourceNodeYields = map[string]domain.Resources{
 	"tree_pine":    {Wood: 6},
 	"rock_boulder": {Stone: 5},
 	"rock_quarry":  {Stone: 6},
+	"ore_coal":     {Coal: 5},
 	"food_wheat":   {Food: 6},
 	"food_cow":     {Food: 6},
 	"food_berries": {Food: 5},
@@ -395,14 +397,17 @@ func selectRotatedNaturalNode(terrain string, bucket, variant int) string {
 			return "tree_oak"
 		}
 	case "urban":
-		if bucket < 13 {
-			if variant < 32 {
+		if bucket < 16 {
+			if variant < 24 {
 				return "tree_oak"
 			}
-			if variant < 72 {
+			if variant < 56 {
 				return "rock_boulder"
 			}
-			return "rock_quarry"
+			if variant < 80 {
+				return "rock_quarry"
+			}
+			return "ore_coal"
 		}
 	case "grassland":
 		if bucket < 20 {

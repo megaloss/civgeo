@@ -21,7 +21,7 @@ func BackpackCapForHomeLevel(homeLevel int) int {
 	}
 }
 
-// PhysicalResourceTotal returns the combined Food + Wood + Stone count (Science is uncapped).
+// PhysicalResourceTotal returns the combined Food + Wood + Stone + Coal count (Science is uncapped).
 func PhysicalResourceTotal(r domain.Resources) int {
 	total := 0
 	if r.Food > 0 {
@@ -33,10 +33,13 @@ func PhysicalResourceTotal(r domain.Resources) int {
 	if r.Stone > 0 {
 		total += r.Stone
 	}
+	if r.Coal > 0 {
+		total += r.Coal
+	}
 	return total
 }
 
-// ClampGainToBackpack allocates physical gains (Food, Wood, Stone) up to the remaining
+// ClampGainToBackpack allocates physical gains (Food, Wood, Stone, Coal) up to the remaining
 // backpack capacity. Science is always uncapped and passes through untouched.
 func ClampGainToBackpack(current, gain domain.Resources, cap int) (applied, dropped domain.Resources) {
 	applied.Science = gain.Science
@@ -44,6 +47,7 @@ func ClampGainToBackpack(current, gain domain.Resources, cap int) (applied, drop
 		applied.Food = gain.Food
 		applied.Wood = gain.Wood
 		applied.Stone = gain.Stone
+		applied.Coal = gain.Coal
 		return applied, dropped
 	}
 	remaining := cap - PhysicalResourceTotal(current)
@@ -68,6 +72,7 @@ func ClampGainToBackpack(current, gain domain.Resources, cap int) (applied, drop
 	applied.Food, dropped.Food = alloc(gain.Food)
 	applied.Wood, dropped.Wood = alloc(gain.Wood)
 	applied.Stone, dropped.Stone = alloc(gain.Stone)
+	applied.Coal, dropped.Coal = alloc(gain.Coal)
 	return applied, dropped
 }
 

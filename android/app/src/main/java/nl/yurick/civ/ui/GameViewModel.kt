@@ -2088,6 +2088,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         transferWarehouse(structureId, amount, isDeposit = false)
     }
 
+    fun refuelPowerPlant(structureId: String, wood: Int, coal: Int) {
+        val token = _state.value.token ?: return
+        val url = _state.value.serverUrl
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true) }
+            try {
+                val res = api.refuelPowerPlant(url, token, structureId, wood, coal)
+                if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                val parts = buildList {
+                    if (res.woodAdded > 0) add("${res.woodAdded}W")
+                    if (res.coalAdded > 0) add("${res.coalAdded}C")
+                }.joinToString(" + ")
+                _state.update { prev ->
+                    prev.copy(
+                        isSyncing = false,
+                        player = res.player,
+                        structuresById = prev.structuresById + (res.structure.id to res.structure),
+                        selectedSheet = if (prev.selectedSheet is SelectedSheet.Structure && prev.selectedSheet.structure.id == res.structure.id) {
+                            SelectedSheet.Structure(res.structure)
+                        } else prev.selectedSheet,
+                        bannerMessage = "Refueled Power Plant ($parts, +${res.eraScoreGained} Era)!",
+                    )
+                }
+            } catch (err: Exception) {
+                _state.update { it.copy(isSyncing = false, bannerMessage = formatError(err)) }
+            }
+        }
+    }
+
     private fun transferWarehouse(structureId: String, amount: Resources, isDeposit: Boolean) {
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl

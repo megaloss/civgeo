@@ -181,7 +181,7 @@ func stableHashUint64(s string) uint64 {
 
 // ComputeMarketDailySpecials returns the deterministic daily Hot Demand and Special Offers for a Market.
 func ComputeMarketDailySpecials(marketID string, marketLevel int, dayKey string, baseSellRate int) (hotResource string, hotRate int, offers []domain.MarketSpecialOfferDTO) {
-	hotChoices := []string{"food", "wood", "stone"}
+	hotChoices := []string{"food", "wood", "stone", "coal"}
 	hotResource = hotChoices[stableHashUint64(marketID+":"+dayKey+":hot")%uint64(len(hotChoices))]
 	hotRate = int(math.Round(float64(baseSellRate) * 1.5))
 	if hotRate <= baseSellRate {
@@ -330,6 +330,11 @@ func (s *MarketService) BuyMarketBoost(ctx context.Context, playerID, structureI
 		return BuyMarketBoostResponse{}, err
 	}
 	dailyCap := DailyBoostCapForMarketLevel(st.Level)
+	var boostDurPct int
+	if tb, tbErr := loadPlayerTechBonuses(ctx, tx, playerID, now); tbErr == nil {
+		dailyCap += tb.ForesterBoostCapBonus
+		boostDurPct = tb.AlchemistBoostDurationPct
+	}
 	if usedToday >= dailyCap {
 		return BuyMarketBoostResponse{}, newAppError(http.StatusConflict, "daily_boost_limit", fmt.Sprintf("you already bought %d/%d boosts today (resets 06:00 CET)", usedToday, dailyCap))
 	}
@@ -395,6 +400,10 @@ func (s *MarketService) BuyMarketBoost(ctx context.Context, playerID, structureI
 		return BuyMarketBoostResponse{}, err
 	}
 
+	if boostDurPct > 0 {
+		mins = applyPctBonus(mins, boostDurPct)
+		msg = fmt.Sprintf("Activated %s for %dm!", resolvedSpec.Title, mins)
+	}
 	expiresAt := now.Add(time.Duration(mins) * time.Minute)
 	var boost domain.PlayerMarketBoostDTO
 	if err := tx.QueryRow(ctx, `

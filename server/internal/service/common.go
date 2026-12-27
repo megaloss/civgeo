@@ -83,6 +83,9 @@ func loadPlayerProfile(ctx context.Context, q querier, playerID string) (domain.
 	if boosts, bErr := loadPlayerActiveBoosts(ctx, q, playerID, time.Now().UTC()); bErr == nil && len(boosts) > 0 {
 		p.ActiveBoosts = boosts
 	}
+	if pg, pErr := loadPlayerPowerGrid(ctx, q, playerID, p.FactionID, time.Now().UTC()); pErr == nil {
+		p.PowerGrid = pg
+	}
 	p.EraProgress = BuildEraProgress(p.EraScore)
 	p.AvatarTier = AvatarTierForEra(p.EraProgress.Era)
 	if spec, ok := GetKinSpec(p.Kin); ok {

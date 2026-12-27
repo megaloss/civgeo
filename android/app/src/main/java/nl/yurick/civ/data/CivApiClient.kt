@@ -357,6 +357,15 @@ class CivApiClient(
     ): WarehouseTransferResponse =
         post(baseUrl, "/api/v1/structures/$structureId/warehouse/withdraw", WarehouseTransferRequest(resources), token)
 
+    suspend fun refuelPowerPlant(
+        baseUrl: String,
+        token: String,
+        structureId: String,
+        wood: Int,
+        coal: Int,
+    ): RefuelPowerPlantResponse =
+        post(baseUrl, "/api/v1/structures/$structureId/power/refuel", RefuelPowerPlantRequest(wood, coal), token)
+
     suspend fun browseMarkets(baseUrl: String, token: String): List<RemoteMarketListingDto> =
         get(baseUrl, "/api/v1/markets/browse", token)
 

@@ -498,6 +498,7 @@ private fun P2PListingsTab(
             when (pickedResource) {
                 "wood" -> r.wood
                 "stone" -> r.stone
+                "coal" -> r.coal
                 else -> r.food
             }
         } ?: 0
@@ -506,7 +507,7 @@ private fun P2PListingsTab(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (res in listOf("wood", "stone", "food")) {
+            for (res in listOf("wood", "stone", "food", "coal")) {
                 FilterChip(
                     selected = pickedResource == res,
                     onClick = { pickedResource = res },
@@ -579,6 +580,7 @@ private fun P2PListingsTab(
                     when (ord.resource) {
                         "wood" -> r.wood
                         "stone" -> r.stone
+                        "coal" -> r.coal
                         else -> r.food
                     }
                 } ?: 0
@@ -644,7 +646,7 @@ private fun P2PListingsTab(
         val orderPrice = orderPriceText.toIntOrNull() ?: 0
         val haveCoins = player?.coins ?: 0
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (res in listOf("wood", "stone", "food")) {
+            for (res in listOf("wood", "stone", "food", "coal")) {
                 FilterChip(
                     selected = orderRes == res,
                     onClick = { orderRes = res },
@@ -729,11 +731,12 @@ private fun TownVendorTab(
             )
         }
 
-        for (res in listOf("wood", "stone", "food")) {
+        for (res in listOf("wood", "stone", "food", "coal")) {
             val have = player?.resources?.let { r ->
                 when (res) {
                     "wood" -> r.wood
                     "stone" -> r.stone
+                    "coal" -> r.coal
                     else -> r.food
                 }
             } ?: 0
@@ -795,5 +798,6 @@ private fun TownVendorTab(
 private fun marketResourceIcon(resource: String): Int = when (resource) {
     "wood" -> R.drawable.hud_wood
     "stone" -> R.drawable.hud_stone
+    "coal" -> R.drawable.hud_coal
     else -> R.drawable.hud_food
 }
