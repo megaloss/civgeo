@@ -409,6 +409,12 @@ private fun StructureSheetContent(
             else -> "Timber Lumber Mill (Lv.1)"
         }
         "warehouse" -> if (structure.level >= 2) "Grand Depot (Lv.2)" else "Warehouse (Lv.1)"
+        "power_plant" -> when {
+            structure.level >= 4 -> "Starlight Core (Lv.4)"
+            structure.level == 3 -> "Solar Array & Battery (Lv.3)"
+            structure.level == 2 -> "Coal Power Station (Lv.2)"
+            else -> "Wood-Fired Boiler (Lv.1)"
+        }
         "academy" -> when {
             structure.level >= 3 -> "Research Institute (Lv.3)"
             structure.level == 2 -> "Grand University (Lv.2)"
@@ -1832,7 +1838,7 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     } else {
-        val allowedKinds = listOf("watchtower", "outpost", "warehouse", "monument", "farm", "workshop", "academy", "harbor", "market")
+        val allowedKinds = listOf("watchtower", "outpost", "warehouse", "monument", "farm", "workshop", "academy", "harbor", "market", "power_plant")
         val isFarmland = hex.terrainType == "farmland"
         val isWorkshopTerrain = hex.terrainType == "forest" || hex.terrainType == "urban"
         val isAcademyTerrain = hex.terrainType == "urban" || hex.terrainType == "park"
@@ -1883,6 +1889,7 @@ private fun HexSheetContent(
                 "outpost" -> "masonry" to "Masonry"
                 "market" -> "currency_guilds" to "Currency & Guilds"
                 "monument" -> "grand_architecture" to "Grand Architecture"
+                "power_plant" -> "steam_workshops" to "Steam Workshops"
                 else -> null
             }
         }
@@ -1894,7 +1901,7 @@ private fun HexSheetContent(
             listOf("warehouse", "farm"),
             listOf("workshop", "academy"),
             listOf("harbor", "monument"),
-            listOf("market"),
+            listOf("market", "power_plant"),
         )
         for (rowKinds in rows) {
             Row(
@@ -2292,6 +2299,7 @@ internal fun blueprintPerksSummary(kind: String): String {
         "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
         "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
         "monument" -> "Reach k=25 • +250 Granary Cap • Festivals"
+        "power_plant" -> "Vision k=2 • Reach k=5 • +15⚡ (Lv.1) to +120⚡ (Lv.4)"
         else -> "Expands faction territory & vision"
     }
     return "$popPrefix$body"
@@ -2309,6 +2317,11 @@ internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String 
         "outpost" -> if (nextLevel == 2) "Vision k=4, Reach k=15" else "Vision k=5, Reach k=18"
         "market" -> if (nextLevel == 2) "Vision k=3, Reach k=6" else "Vision k=3, Reach k=8"
         "monument" -> if (nextLevel == 2) "Vision k=3, Reach k=28" else "Vision k=5, Reach k=32"
+        "power_plant" -> when (nextLevel) {
+            2 -> "+35⚡ Coal Station (1 Coal = 3h)"
+            3 -> "+60⚡ Amsterdam Solar + 240⚡·h Battery"
+            else -> "+120⚡ 24/7 + 400⚡·h Battery"
+        }
         else -> "Improved perks & wider reach"
     }
     return "$popPrefix$body"

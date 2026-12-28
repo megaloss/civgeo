@@ -90,6 +90,24 @@ fun fieldGuideForStructure(kind: String, level: Int = 1): FieldGuideEntry {
             ),
             upgradePath = "Lv.1 Warehouse → Lv.2 Grand Depot (Masonry)",
         )
+        "power_plant" -> FieldGuideEntry(
+            title = when {
+                level >= 4 -> "Starlight Core"
+                level == 3 -> "Solar Array & Battery"
+                level == 2 -> "Coal Power Station"
+                else -> "Wood-Fired Boiler"
+            },
+            subtitle = "Electricity Grid • Powers Lv.3+ Buildings",
+            spriteRes = sprite,
+            lore = "Keeps your connected Lv.3+ structures running nearest-first, evolving from smoky boilers to clean Amsterdam solar and starlight.",
+            stats = listOf(
+                "Lv.1 Wood-Fired Boiler" to "+15⚡ (1 Wood = 1h, 120 hopper)",
+                "Lv.2 Coal Power Station" to "+35⚡ (1 Coal = 3h, 120 hopper; Wood fallback)",
+                "Lv.3 Solar Array & Battery" to "+60⚡ real Amsterdam day/night + 240⚡·h Battery",
+                "Lv.4 Starlight Core" to "+120⚡ 24/7 + 400⚡·h Battery",
+            ),
+            upgradePath = "Lv.1 Boiler → Lv.2 Coal Station → Lv.3 Solar & Battery → Lv.4 Starlight Core",
+        )
         "academy" -> FieldGuideEntry(
             title = when { level >= 3 -> "Research Institute"; level == 2 -> "Grand University"; else -> "Village School & Chapel" },
             subtitle = "Knowledge • Passive Science",

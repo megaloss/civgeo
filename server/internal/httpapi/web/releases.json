@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.26.2",
+    "build": 45,
+    "date": "2026-12-28",
+    "title": "Add Power Plant to Start Co-op Structure Menu",
+    "highlights": [
+      "Added Power Plant (55 Wood, 45 Stone, Vision k=2, Reach k=5, requires Steam Workshops) to the Start Co-op Structure menu with build and upgrade perk previews.",
+      "Added Power Plant level titles (Wood-Fired Boiler → Coal Power Station → Solar Array & Battery → Starlight Core) and a Field Guide entry."
+    ]
+  },
+  {
     "version": "0.26.1",
     "build": 44,
     "date": "2026-12-28",

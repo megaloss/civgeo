@@ -991,6 +991,7 @@ object StructureBlueprints {
         "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
         "monument" to Spec("monument", "Monument", Resources(food = 40, wood = 60, stone = 80), visionRadius = 2, buildRadius = 25),
         "power_plant" to Spec("power_plant", "Power Plant", Resources(wood = 55, stone = 45), visionRadius = 2, buildRadius = 5),
+        "power_plant" to Spec("power_plant", "Power Plant", Resources(wood = 55, stone = 45), visionRadius = 2, buildRadius = 5),
     )
 
     val costs: Map<String, Resources> = specs.mapValues { it.value.cost }

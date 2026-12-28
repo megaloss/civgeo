@@ -229,4 +229,19 @@ class V022UiHelpersTest {
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..4)
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.any { it.contains("Coal") })
     }
+
+    @Test
+    fun powerPlantBlueprintAndPerksSummary() {
+        val spec = StructureBlueprints.specs["power_plant"]
+        assertNotNull(spec)
+        assertEquals(55, spec!!.cost.wood)
+        assertEquals(45, spec.cost.stone)
+        assertEquals(2, spec.visionRadius)
+        assertEquals(5, spec.buildRadius)
+        assertTrue(nl.yurick.civ.ui.blueprintPerksSummary("power_plant").contains("+15⚡"))
+        assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 2).contains("+35⚡"))
+        assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 3).contains("+60⚡"))
+        assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 4).contains("+120⚡"))
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.any { it.contains("Power Plant") })
+    }
 }

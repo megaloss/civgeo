@@ -1084,9 +1084,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Fixed collected Coal disappearing from your inventory, and Coal now always wraps cleanly into view in the top resource bar.",
+    "Power Plant is now available in the Start Co-op Structure menu once you unlock Steam Workshops!",
+    "Fixed collected Coal disappearing from your inventory and made Coal always wrap cleanly into view in the top resource bar.",
     "Improved GPS re-anchoring when walking slowly or returning Home after a drive so the status dot turns green promptly.",
-    "Coal Seams, Warehouse coal rows, and Market coal trades now unlock once you reach Era V (Sovereign) or unlock Steam Workshops.",
 )
 
 @Composable
