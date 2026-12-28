@@ -1181,6 +1181,7 @@ func ApplyTechHarvestBonus(r domain.Resources, b PlayerTechBonuses) domain.Resou
 		Food:    applyPctBonus(r.Food, b.FoodHarvestPct),
 		Wood:    applyPctBonus(r.Wood, b.WoodHarvestPct),
 		Stone:   applyPctBonus(r.Stone, b.StoneHarvestPct),
+		Coal:    applyPctBonus(r.Coal, b.StoneHarvestPct),
 		Science: applyPctBonus(r.Science, b.ScienceHarvestPct),
 	}
 }

@@ -752,8 +752,9 @@ private fun StructureSheetContent(
                     progress = { (lockerTotal.toFloat() / lockerCap.toFloat()).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val coalUnlocked = player.isCoalUnlocked()
                 Text(
-                    text = "Stored: Food ${locker.food} • Wood ${locker.wood} • Stone ${locker.stone} • Coal ${locker.coal}",
+                    text = "Stored: Food ${locker.food} • Wood ${locker.wood} • Stone ${locker.stone}" + (if (coalUnlocked) " • Coal ${locker.coal}" else ""),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
@@ -768,12 +769,14 @@ private fun StructureSheetContent(
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    val resRows = listOf(
-                        Triple("Food", player.resources.food, locker.food) to { n: Int -> Resources(food = n) },
-                        Triple("Wood", player.resources.wood, locker.wood) to { n: Int -> Resources(wood = n) },
-                        Triple("Stone", player.resources.stone, locker.stone) to { n: Int -> Resources(stone = n) },
-                        Triple("Coal", player.resources.coal, locker.coal) to { n: Int -> Resources(coal = n) },
-                    )
+                    val resRows = buildList {
+                        add(Triple("Food", player.resources.food, locker.food) to { n: Int -> Resources(food = n) })
+                        add(Triple("Wood", player.resources.wood, locker.wood) to { n: Int -> Resources(wood = n) })
+                        add(Triple("Stone", player.resources.stone, locker.stone) to { n: Int -> Resources(stone = n) })
+                        if (coalUnlocked) {
+                            add(Triple("Coal", player.resources.coal, locker.coal) to { n: Int -> Resources(coal = n) })
+                        }
+                    }
                     for ((info, mkRes) in resRows) {
                         val (label, packAmt, storeAmt) = info
                         val depMax = minOf(packAmt, lockerFree)

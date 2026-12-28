@@ -62,6 +62,7 @@ func scaleAutopilotResources(r domain.Resources, scale float64) domain.Resources
 		Food:    scaleAutopilotInt(r.Food, scale),
 		Wood:    scaleAutopilotInt(r.Wood, scale),
 		Stone:   scaleAutopilotInt(r.Stone, scale),
+		Coal:    scaleAutopilotInt(r.Coal, scale),
 		Science: scaleAutopilotInt(r.Science, scale),
 	}
 }
@@ -110,12 +111,15 @@ func (s *WorldService) runAutopilotSweep(
 	var playerResRaw []byte
 	var homeID *string
 	var beaconExpiresAt *time.Time
-	var autopilotOn bool
+	var autopilotOn, hasSteamTech bool
+	var eraScore int
 	if err := tx.QueryRow(ctx, `
 		SELECT faction_id::text, username, COALESCE(kin, ''), resources,
-		       home_structure_id::text, beacon_buff_expires_at, COALESCE(autopilot_enabled, FALSE)
+		       home_structure_id::text, beacon_buff_expires_at, COALESCE(autopilot_enabled, FALSE),
+		       era_score,
+		       EXISTS (SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = 'steam_workshops')
 		FROM players WHERE id = $1 FOR UPDATE
-	`, playerID).Scan(&factionID, &username, &playerKin, &playerResRaw, &homeID, &beaconExpiresAt, &autopilotOn); err != nil || !autopilotOn {
+	`, playerID).Scan(&factionID, &username, &playerKin, &playerResRaw, &homeID, &beaconExpiresAt, &autopilotOn, &eraScore, &hasSteamTech); err != nil || !autopilotOn {
 		return nil, nil
 	}
 
@@ -123,6 +127,11 @@ func (s *WorldService) runAutopilotSweep(
 	if err := json.Unmarshal(playerResRaw, &curRes); err != nil {
 		return nil, nil
 	}
+	coalTechs := []string(nil)
+	if hasSteamTech {
+		coalTechs = []string{"steam_workshops"}
+	}
+	coalUnlocked := playerHasCoalUnlocked(BuildEraProgress(eraScore).Era, coalTechs, curRes.Coal)
 	buffs, _, _ := loadPlayerActiveBuffs(ctx, tx, playerID, beaconExpiresAt, now)
 	backpackCap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, tx, homeID)) + buffs.BackpackCapBonus
 	tb, _ := loadPlayerTechBonuses(ctx, tx, playerID, now)
@@ -177,6 +186,9 @@ func (s *WorldService) runAutopilotSweep(
 		for _, n := range nodes {
 			if actionsDone >= AutopilotMaxActionsPerRun {
 				break
+			}
+			if n.node == "ore_coal" && !coalUnlocked {
+				continue
 			}
 			yields := n.yields
 			eraBonus := 2

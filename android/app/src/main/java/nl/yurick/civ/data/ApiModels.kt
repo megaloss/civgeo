@@ -180,6 +180,9 @@ data class PlayerProfile(
 ) {
     fun eraProgressOrDerived(): EraProgressDto = eraProgress ?: EraProgressDto.fromScore(eraScore)
 
+    fun isCoalUnlocked(): Boolean =
+        eraProgressOrDerived().era >= 5 || "steam_workshops" in unlockedTechs || resources.coal > 0
+
     fun remainingBeaconMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long {
         val raw = beaconBuffExpiresAt ?: return 0L
         val targetMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return 0L

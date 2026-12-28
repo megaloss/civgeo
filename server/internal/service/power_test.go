@@ -196,3 +196,151 @@ func TestPowerPlantRefuelUnpoweredAndCoalMarketPostgres(t *testing.T) {
 		t.Fatalf("CreateListing coal failed: %+v err=%v", listed, err)
 	}
 }
+
+func TestCoalPreservedAcrossHarvestBonusHelpers(t *testing.T) {
+	base := domain.Resources{Food: 4, Wood: 5, Stone: 6, Coal: 5, Science: 2}
+	pct := ApplyPercentBonus(base, 20)
+	if pct.Coal != 6 {
+		t.Fatalf("ApplyPercentBonus dropped/wrong coal: got %d want 6 (%+v)", pct.Coal, pct)
+	}
+	techRes := ApplyTechHarvestBonus(base, PlayerTechBonuses{StoneHarvestPct: 20})
+	if techRes.Coal != 6 {
+		t.Fatalf("ApplyTechHarvestBonus dropped/wrong coal: got %d want 6 (%+v)", techRes.Coal, techRes)
+	}
+	autoRes := scaleAutopilotResources(base, 0.60)
+	if autoRes.Coal != 3 {
+		t.Fatalf("scaleAutopilotResources dropped/wrong coal: got %d want 3 (%+v)", autoRes.Coal, autoRes)
+	}
+	added, ok := addResourcesChecked(domain.Resources{Coal: 7}, base)
+	if !ok || added.Coal != 12 {
+		t.Fatalf("addResourcesChecked dropped/wrong coal: ok=%v got=%d want=12", ok, added.Coal)
+	}
+}
+
+func TestPlayerHasCoalUnlocked(t *testing.T) {
+	if playerHasCoalUnlocked(1, nil, 0) {
+		t.Fatal("expected Era I with no tech/coal to stay locked")
+	}
+	if playerHasCoalUnlocked(4, []string{"masonry"}, 0) {
+		t.Fatal("expected Era IV without steam_workshops to stay locked")
+	}
+	if !playerHasCoalUnlocked(5, nil, 0) {
+		t.Fatal("expected Era V to unlock coal")
+	}
+	if !playerHasCoalUnlocked(2, []string{"steam_workshops"}, 0) {
+		t.Fatal("expected steam_workshops to unlock coal")
+	}
+	if !playerHasCoalUnlocked(1, nil, 1) {
+		t.Fatal("expected existing coal > 0 to unlock coal UI")
+	}
+}
+
+func TestSlowWalkingAndHomeReturnAutoReanchorPostgres(t *testing.T) {
+	pool := eraIntegrationPool(t)
+	ctx := context.Background()
+	cfg := config.Config{VisionRadius: 2, InteractionRadius: 1, MaxAccuracyM: 100, MaxSpeedMPS: 35}
+	bus := eventbus.NewInMemoryBus(nil)
+	authSvc := NewAuthService(pool, "test-secret")
+	worldSvc := NewWorldService(pool, cfg, bus)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000_000)
+	const homeLat, homeLon = 52.2500, 4.6950
+	homeH3 := insertEraLocationHex(t, ctx, pool, "reanchor-test", homeLat, homeLon, `{"food":0,"wood":0,"stone":0,"science":0}`, "")
+	disk, _ := geo.GridDisk(homeH3, 2)
+	for _, c := range disk {
+		ctr, _ := geo.CellCenter(c)
+		parent, _ := geo.ParentCell(c)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO hexes (h3_index, parent_h3, region_id, terrain_type, base_yields, center_lat, center_lon, geom)
+			VALUES ($1, $2, 'reanchor-test', 'urban', '{"food":0,"wood":0,"stone":0,"science":0}'::jsonb, $3::double precision, $4::double precision,
+			        ST_MakeEnvelope($4::double precision - 0.001, $3::double precision - 0.001, $4::double precision + 0.001, $3::double precision + 0.001, 4326))
+			ON CONFLICT (h3_index) DO NOTHING
+		`, c, parent, ctr.Lat, ctr.Lon)
+	}
+	farH3 := pickHexAlongRay(t, homeH3, 15)
+	farCtr, _ := geo.CellCenter(farH3)
+	farParent, _ := geo.ParentCell(farH3)
+	_, _ = pool.Exec(ctx, `
+		INSERT INTO hexes (h3_index, parent_h3, region_id, terrain_type, base_yields, center_lat, center_lon, geom)
+		VALUES ($1, $2, 'reanchor-test', 'urban', '{"food":0,"wood":0,"stone":0,"science":0}'::jsonb, $3::double precision, $4::double precision,
+		        ST_MakeEnvelope($4::double precision - 0.001, $3::double precision - 0.001, $4::double precision + 0.001, $3::double precision + 0.001, 4326))
+		ON CONFLICT (h3_index) DO NOTHING
+	`, farH3, farParent, farCtr.Lat, farCtr.Lon)
+
+	reg, err := authSvc.Register(ctx, "reanc_"+suffix, "password123")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	pid := reg.Player.ID
+	fid := reg.Player.FactionID
+	var hutID string
+	_ = pool.QueryRow(ctx, `
+		INSERT INTO structures (h3_index, faction_id, builder_id, kind, status, level, vision_radius, build_radius, cost, progress, completed_at)
+		VALUES ($1, $2, $3, 'hut', 'active', 1, 5, 8, '{"food":0,"wood":15,"stone":5,"science":0}'::jsonb, '{"food":0,"wood":15,"stone":5,"science":0}'::jsonb, now())
+		RETURNING id::text
+	`, homeH3, fid, pid).Scan(&hutID)
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM structures WHERE id = $1`, hutID)
+		_, _ = pool.Exec(bg, `DELETE FROM hexes WHERE region_id = 'reanchor-test'`)
+		_, _ = pool.Exec(bg, `DELETE FROM players WHERE id = $1`, pid)
+	})
+
+	// 1. Slow walking (<15m per 6s tick) away from verified anchor (homeH3) after a drive to farH3
+	// accumulates from raw baseline and auto-reanchors on step2 (~17.8m total).
+	startLat, startLon := homeLat, homeLon
+	_, _ = pool.Exec(ctx, `
+		UPDATE players
+		SET home_structure_id = $2,
+		    last_h3 = $3, last_lat = $4, last_lon = $5,
+		    last_location_at = now() - interval '120 seconds', verified_location_at = now() - interval '120 seconds',
+		    last_reported_h3 = $6, last_reported_lat = $7, last_reported_lon = $8,
+		    last_reported_at = now() - interval '6 seconds', location_revalidation_required = TRUE
+		WHERE id = $1
+	`, pid, hutID, homeH3, startLat, startLon, farH3, farCtr.Lat, farCtr.Lon)
+
+	// Step ~8m north (still <15m): raw baseline must NOT advance, still flagged.
+	step1Lat := farCtr.Lat + 0.000072 // ~8.0m
+	resp1, err := worldSvc.UpdateLocation(ctx, pid, LocationRequest{Lat: step1Lat, Lon: farCtr.Lon, AccuracyM: 10})
+	if err != nil {
+		t.Fatalf("slow walk step1: %v", err)
+	}
+	if resp1.LocationRevalidated {
+		t.Fatal("expected step1 (8m) to still await re-anchor")
+	}
+	// Backdate raw baseline by 6s so elapsed since original raw start is >= 6s without waiting.
+	_, _ = pool.Exec(ctx, `UPDATE players SET last_reported_at = now() - interval '12 seconds' WHERE id = $1`, pid)
+	step2Lat := farCtr.Lat + 0.000160 // ~17.8m total from original raw start
+	resp2, err := worldSvc.UpdateLocation(ctx, pid, LocationRequest{Lat: step2Lat, Lon: farCtr.Lon, AccuracyM: 10})
+	if err != nil {
+		t.Fatalf("slow walk step2: %v", err)
+	}
+	if !resp2.LocationRevalidated {
+		t.Fatal("expected slow walk step2 (~17.8m accumulated) to auto-reanchor")
+	}
+
+	// 2. Home return after driving from farH3 (stale gap > 90s): fix1 resets raw baseline to Home; fix2 clears revalidation.
+	_, _ = pool.Exec(ctx, `
+		UPDATE players
+		SET last_h3 = $2, last_lat = $3, last_lon = $4,
+		    last_location_at = now() - interval '120 seconds', verified_location_at = now() - interval '120 seconds',
+		    last_reported_h3 = $2, last_reported_lat = $3, last_reported_lon = $4,
+		    last_reported_at = now() - interval '120 seconds', location_revalidation_required = TRUE
+		WHERE id = $1
+	`, pid, farH3, farCtr.Lat, farCtr.Lon)
+	hResp1, err := worldSvc.UpdateLocation(ctx, pid, LocationRequest{Lat: startLat, Lon: startLon, AccuracyM: 10})
+	if err != nil {
+		t.Fatalf("home return fix1: %v", err)
+	}
+	if hResp1.LocationRevalidated {
+		t.Fatal("expected first jump back Home to set raw baseline without immediately revalidating")
+	}
+	_, _ = pool.Exec(ctx, `UPDATE players SET last_reported_at = now() - interval '6 seconds' WHERE id = $1`, pid)
+	hResp2, err := worldSvc.UpdateLocation(ctx, pid, LocationRequest{Lat: startLat + 0.00003, Lon: startLon, AccuracyM: 10})
+	if err != nil {
+		t.Fatalf("home return fix2: %v", err)
+	}
+	if !hResp2.LocationRevalidated {
+		t.Fatal("expected second consecutive Home fix to clear revalidation")
+	}
+}

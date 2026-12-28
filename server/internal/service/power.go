@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -591,4 +592,27 @@ func (s *StructureService) RefuelPowerPlant(ctx context.Context, playerID, struc
 		EraScoreGained: eraGain,
 		Player:         profile,
 	}, nil
+}
+
+// playerHasCoalUnlocked gates Coal nodes and Coal UI until Era V (Sovereign),
+// steam_workshops tech, or the player already holding Coal (> 0).
+func playerHasCoalUnlocked(era int, unlockedTechs []string, coalQty int) bool {
+	if era >= 5 || coalQty > 0 {
+		return true
+	}
+	return slices.Contains(unlockedTechs, "steam_workshops")
+}
+
+// maskLockedCoalHexes hides ore_coal node details from players who have not yet unlocked Coal.
+func maskLockedCoalHexes(hexes []domain.HexDTO, unlocked bool) {
+	if unlocked {
+		return
+	}
+	for i := range hexes {
+		if hexes[i].ResourceNode != nil && *hexes[i].ResourceNode == "ore_coal" {
+			hexes[i].ResourceNode = nil
+			hexes[i].BaseYields = &domain.Resources{}
+			hexes[i].NextHarvestAt = nil
+		}
+	}
 }

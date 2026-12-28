@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.26.1",
+    "build": 44,
+    "date": "2026-12-28",
+    "title": "Coal Inventory & UI Fix, Faster GPS Re-Anchor & Era V Coal Gating",
+    "highlights": [
+      "Fixed harvested Coal being dropped by percentage/tech/autopilot/market helpers so Coal now credits properly.",
+      "Switched the top resource strip to a wrapping layout so Coal stays clearly visible without clipping.",
+      "Fixed GPS auto-reanchor for slow walkers (preserves raw start baseline across <15m ticks) and players returning Home after a drive (re-anchors on 2 consecutive Home fixes).",
+      "Gated Coal Seams, HUD chip, Warehouse coal rows, and Market coal trades behind Era V (Sovereign) or Steam Workshops (or already owning Coal), and removed Coal from random daily Hot Demand."
+    ]
+  },
+  {
     "version": "0.26.0",
     "build": 43,
     "date": "2026-12-27",

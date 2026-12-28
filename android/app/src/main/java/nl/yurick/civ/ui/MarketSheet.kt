@@ -503,11 +503,16 @@ private fun P2PListingsTab(
             }
         } ?: 0
 
+        val tradeResources = if (player?.isCoalUnlocked() == true) {
+            listOf("wood", "stone", "food", "coal")
+        } else {
+            listOf("wood", "stone", "food")
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (res in listOf("wood", "stone", "food", "coal")) {
+            for (res in tradeResources) {
                 FilterChip(
                     selected = pickedResource == res,
                     onClick = { pickedResource = res },
@@ -646,7 +651,7 @@ private fun P2PListingsTab(
         val orderPrice = orderPriceText.toIntOrNull() ?: 0
         val haveCoins = player?.coins ?: 0
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (res in listOf("wood", "stone", "food", "coal")) {
+            for (res in tradeResources) {
                 FilterChip(
                     selected = orderRes == res,
                     onClick = { orderRes = res },
@@ -731,7 +736,12 @@ private fun TownVendorTab(
             )
         }
 
-        for (res in listOf("wood", "stone", "food", "coal")) {
+        val vendorResources = if (player?.isCoalUnlocked() == true) {
+            listOf("wood", "stone", "food", "coal")
+        } else {
+            listOf("wood", "stone", "food")
+        }
+        for (res in vendorResources) {
             val have = player?.resources?.let { r ->
                 when (res) {
                     "wood" -> r.wood

@@ -1084,9 +1084,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Eras VIII–X (Starlight, Mythic, Celestial) and Endless Ascension are here, plus 6 new Mastery Techs to walk and research!",
-    "New Coal resource & weekly rotating Coal Seam nodes are live for trading, storage, and powering your grid.",
-    "New Power Plant line (Wood Boiler → Coal Station → Solar & Battery → Starlight Core) powers your Lv.3+ buildings nearest-first with real Amsterdam day/night solar!",
+    "Fixed collected Coal disappearing from your inventory, and Coal now always wraps cleanly into view in the top resource bar.",
+    "Improved GPS re-anchoring when walking slowly or returning Home after a drive so the status dot turns green promptly.",
+    "Coal Seams, Warehouse coal rows, and Market coal trades now unlock once you reach Era V (Sovereign) or unlock Steam Workshops.",
 )
 
 @Composable
@@ -1537,18 +1537,18 @@ private fun HudCard(
                         .fillMaxWidth()
                         .padding(top = 2.dp),
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 6.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val r = player.resources
                         ResourceChip(R.drawable.hud_food, "Food", r.food)
                         ResourceChip(R.drawable.hud_wood, "Wood", r.wood)
                         ResourceChip(R.drawable.hud_stone, "Stone", r.stone)
-                        if (r.coal > 0 || (player.powerGrid?.demand ?: 0.0) > 0.0) {
+                        if (player.isCoalUnlocked()) {
                             ResourceChip(R.drawable.hud_coal, "Coal", r.coal)
                         }
                         ResourceChip(R.drawable.hud_science, "Science", r.science)

@@ -222,6 +222,7 @@ func addResourcesChecked(base, delta domain.Resources) (domain.Resources, bool) 
 		{base.Food, delta.Food},
 		{base.Wood, delta.Wood},
 		{base.Stone, delta.Stone},
+		{base.Coal, delta.Coal},
 		{base.Science, delta.Science},
 	}
 	updated := make([]int, len(values))
@@ -232,7 +233,7 @@ func addResourcesChecked(base, delta domain.Resources) (domain.Resources, bool) 
 		}
 		updated[i] = value
 	}
-	return domain.Resources{Food: updated[0], Wood: updated[1], Stone: updated[2], Science: updated[3]}, true
+	return domain.Resources{Food: updated[0], Wood: updated[1], Stone: updated[2], Coal: updated[3], Science: updated[4]}, true
 }
 
 func defaultEconomyConfig() domain.EconomyConfig {

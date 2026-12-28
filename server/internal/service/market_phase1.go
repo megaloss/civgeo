@@ -181,7 +181,7 @@ func stableHashUint64(s string) uint64 {
 
 // ComputeMarketDailySpecials returns the deterministic daily Hot Demand and Special Offers for a Market.
 func ComputeMarketDailySpecials(marketID string, marketLevel int, dayKey string, baseSellRate int) (hotResource string, hotRate int, offers []domain.MarketSpecialOfferDTO) {
-	hotChoices := []string{"food", "wood", "stone", "coal"}
+	hotChoices := []string{"food", "wood", "stone"}
 	hotResource = hotChoices[stableHashUint64(marketID+":"+dayKey+":hot")%uint64(len(hotChoices))]
 	hotRate = int(math.Round(float64(baseSellRate) * 1.5))
 	if hotRate <= baseSellRate {

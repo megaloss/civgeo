@@ -318,6 +318,7 @@ func (s *WorldService) Bootstrap(ctx context.Context, playerID string) (Bootstra
 		return BootstrapResponse{}, err
 	}
 	redactShroudedHexes(hexes)
+	maskLockedCoalHexes(hexes, playerHasCoalUnlocked(player.EraProgress.Era, player.UnlockedTechs, player.Resources.Coal))
 
 	findings, err := s.queryClaimableFindings(ctx, playerID, activeCells)
 	if err != nil {
@@ -918,19 +919,34 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		} else if hasVerifiedAnchor && req.AccuracyM <= 50 && hasReportBaseline {
 			// Already-verified players after a stale gap or drive auto-reanchor on
 			// two consecutive accurate walking fixes (>= 4s apart, 15m+, <= 7.0 m/s)
-			// without crediting distance, discoveries, or rewards for the skipped gap.
+			// or two consecutive accurate fixes back inside their own active Home Hut
+			// (k <= 1, <= 50m apart, >= 4s) without crediting distance or rewards for
+			// the skipped gap. Sub-15m walking fixes preserve the raw start baseline
+			// so slow walkers accumulate distance cleanly across ticks.
 			rawDist := geo.HaversineMeters(*prevLat, *prevLon, req.Lat, req.Lon)
 			rawElapsed := now.Sub(*prevAt).Seconds()
-			if rawElapsed >= 4.0 && rawElapsed <= maxLocationReportGap.Seconds() &&
+			homeReturn := isWithinOwnActiveHome(ctx, tx, playerID, currentH3) &&
+				isWithinOwnActiveHome(ctx, tx, playerID, *prevH3) &&
+				rawElapsed >= 4.0 && rawElapsed <= maxLocationReportGap.Seconds() &&
+				rawDist <= 50.0
+			walkReanchor := rawElapsed >= 4.0 && rawElapsed <= maxLocationReportGap.Seconds() &&
 				rawDist >= 15.0 && rawDist <= maxCredibleMovementSpeedMPS*rawElapsed+gpsJitterGraceM &&
-				rawDist/rawElapsed <= 7.0 {
+				rawDist/rawElapsed <= 7.0
+			if homeReturn || walkReanchor {
 				verifiedH3, verifiedLat, verifiedLon = &currentH3, &req.Lat, &req.Lon
 				revalidationRequired = false
 				revalidated = true
 				updateRawForReanchor = true
-			} else {
+			} else if rawElapsed > maxLocationReportGap.Seconds() ||
+				(rawElapsed > 0 && rawDist/rawElapsed > 7.0) ||
+				rawDist > maxCredibleMovementSpeedMPS*rawElapsed+gpsJitterGraceM {
+				// Reset raw baseline only when stale or at driving/impossible speed.
 				revalidationRequired = true
 				updateRawForReanchor = true
+			} else {
+				// Keep the raw start point fixed so slow walking (< 15m per fix)
+				// accumulates toward the 15m re-anchor threshold.
+				revalidationRequired = true
 			}
 		} else {
 			revalidationRequired = true
@@ -1373,6 +1389,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		return LocationResponse{}, err
 	}
 	redactShroudedHexes(hexes)
+	maskLockedCoalHexes(hexes, playerHasCoalUnlocked(player.EraProgress.Era, player.UnlockedTechs, player.Resources.Coal))
 
 	activeResponseCells := intersectVisibleCells(responseDetailCells, authorizedCells)
 	findings, err := s.queryClaimableFindings(ctx, playerID, activeResponseCells)
@@ -1524,12 +1541,17 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	var homeStructureID, lastH3 *string
 	var beaconExpiresAt *time.Time
 	var playerResRaw []byte
+	var eraScore int
+	var hasSteamTech bool
 	err = tx.QueryRow(ctx, `
-		SELECT faction_id::text, COALESCE(kin, ''), home_structure_id::text, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at, resources
+		SELECT faction_id::text, COALESCE(kin, ''), home_structure_id::text,
+		       CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END,
+		       beacon_buff_expires_at, resources, era_score,
+		       EXISTS (SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = 'steam_workshops')
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&factionID, &playerKin, &homeStructureID, &lastH3, &beaconExpiresAt, &playerResRaw)
+	`, playerID).Scan(&factionID, &playerKin, &homeStructureID, &lastH3, &beaconExpiresAt, &playerResRaw, &eraScore, &hasSteamTech)
 	if err != nil {
 		return HarvestHexResponse{}, fmt.Errorf("lock player: %w", err)
 	}
@@ -1573,6 +1595,15 @@ func (s *WorldService) HarvestHex(ctx context.Context, playerID, h3Index string)
 	var playerRes domain.Resources
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return HarvestHexResponse{}, err
+	}
+	if *resourceNode == "ore_coal" {
+		coalTechs := []string(nil)
+		if hasSteamTech {
+			coalTechs = []string{"steam_workshops"}
+		}
+		if !playerHasCoalUnlocked(BuildEraProgress(eraScore).Era, coalTechs, playerRes.Coal) {
+			return HarvestHexResponse{}, newAppError(http.StatusForbidden, "tech_required", "reach Era V (Sovereign) or unlock Steam Workshops to mine Coal Seams")
+		}
 	}
 
 	nowHarvest := time.Now().UTC()

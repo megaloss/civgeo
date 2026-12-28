@@ -228,6 +228,7 @@ func ApplyPercentBonus(r domain.Resources, pct int) domain.Resources {
 		Food:    scale(r.Food),
 		Wood:    scale(r.Wood),
 		Stone:   scale(r.Stone),
+		Coal:    scale(r.Coal),
 		Science: scale(r.Science),
 	}
 }

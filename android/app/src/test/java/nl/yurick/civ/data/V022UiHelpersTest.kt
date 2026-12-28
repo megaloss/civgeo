@@ -211,4 +211,22 @@ class V022UiHelpersTest {
         assertEquals(240.0, pg.batteryCapWh, 0.01)
         assertEquals("calamity_lightning", calamityIconKey("lightning_gremlins"))
     }
+
+    @Test
+    fun coalUnlockGatingAndWhatsNewV0261() {
+        val base = PlayerProfile(
+            id = "p-1",
+            username = "tester",
+            factionId = "f-1",
+            factionName = "Settlers",
+            resources = Resources(food = 20, wood = 20, stone = 10, coal = 0),
+            eraScore = 0,
+        )
+        org.junit.Assert.assertFalse(base.isCoalUnlocked())
+        assertTrue(base.copy(eraScore = 3000).isCoalUnlocked()) // Era V Sovereign
+        assertTrue(base.copy(unlockedTechs = listOf("steam_workshops")).isCoalUnlocked())
+        assertTrue(base.copy(resources = base.resources.copy(coal = 5)).isCoalUnlocked())
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..4)
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.any { it.contains("Coal") })
+    }
 }
