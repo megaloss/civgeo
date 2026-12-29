@@ -2,6 +2,9 @@
 
 ## Open Items
 
+* [ ] **Town Hub `"Co-op"` Tab Truncation Fix**: Fix `"Co-op"` clipping to `"Coo"` in the 5-tab `TabRow` (`Daily`, `Co-op`, `Feed`, `Ranks`, `Stats`) in `SocialHubSheet.kt` by tightening horizontal tab padding / using `labelSmall` (`softWrap = false`) or a compact/scrollable tab strip so all 5 tab labels render cleanly on narrow phone screens.
+* [ ] **Weekly Co-op Project History & Rollover Visibility**: Add a countdown to the Monday `00:00 UTC` rollover on the active Weekly Project card, display a compact **Past Weekly Projects** history (last 3–4 weeks with `Completed` / `Expired` badge, final progress, and player contribution) in the Town Hub **Co-op** tab (`GetSocialHub` + `SocialHubSheet.kt`), and evaluate small-group target tuning or partial refund / consolation Era Score when a project expires unfinished.
+
 * [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
   * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
   * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
