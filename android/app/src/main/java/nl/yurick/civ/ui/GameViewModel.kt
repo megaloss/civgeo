@@ -142,6 +142,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val notifiedReachableKeys = mutableSetOf<String>()
     private var nextFloatingRewardId = 1L
     private var authAttempt = 0L
+    private var latestLocationReqSeq = 0L
+    private var latestAppliedLocationSeq = 0L
+    private var isAutopilotBusy = false
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
@@ -149,12 +152,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     init {
         SoundEffects.ensureInitialized(application)
         viewModelScope.launch {
+            ExplorationBus.rawLocations.collect { fix ->
+                _state.update { prev ->
+                    if (prev.token != fix.token || prev.serverUrl != fix.serverUrl) prev
+                    else prev.copy(
+                        gpsLat = fix.lat,
+                        gpsLon = fix.lon,
+                        lastAccuracyM = fix.accuracyM,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
             ExplorationBus.events.collect { sync ->
                 val current = _state.value
                 if (current.token != sync.token || current.serverUrl != sync.serverUrl) return@collect
                 _state.update { prev ->
                     if (prev.token != sync.token || prev.serverUrl != sync.serverUrl) prev
-                    else applyLocationSync(prev, sync.lat, sync.lon, sync.response)
+                    else applyLocationSync(prev, sync.lat, sync.lon, sync.response, sync.accuracyM)
                 }
                 if (sync.response.events.any { it.eventType == "FrontierExpanded" }) {
                     refreshBootstrap()
@@ -162,9 +177,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            ExplorationBus.errors.collect { err ->
+                _state.update { prev ->
+                    if (prev.token != err.token || prev.serverUrl != err.serverUrl) {
+                        prev
+                    } else if (err.errorCode == "impossible_movement") {
+                        prev.copy(
+                            gpsStatus = GpsStatus.REANCHORING,
+                            gpsStatusDetail = "GPS spike ignored — waiting for steady fix",
+                        )
+                    } else if (err.errorCode == "low_gps_accuracy") {
+                        prev.copy(
+                            gpsStatus = GpsStatus.REANCHORING,
+                            gpsStatusDetail = "Low GPS signal (±${err.accuracyM.toInt()}m) — move outdoors",
+                        )
+                    } else {
+                        prev.copy(
+                            gpsStatus = GpsStatus.LOST,
+                            gpsStatusDetail = "GPS sync issue: ${err.message}",
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             ExplorationBus.isServiceRunning.collect { running ->
-                val latestSettings = sessionStore.loadSettings()
-                _state.update { it.copy(isBackgroundRunning = running, settings = latestSettings) }
+                val storedBg = sessionStore.loadSettings().backgroundTrackingEnabled
+                _state.update { prev ->
+                    prev.copy(
+                        isBackgroundRunning = running,
+                        settings = prev.settings.copy(backgroundTrackingEnabled = storedBg),
+                    )
+                }
             }
         }
         checkForAppUpdate(userInitiated = false)
@@ -229,6 +273,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val attempt = ++authAttempt
+        latestLocationReqSeq = 0L
+        latestAppliedLocationSeq = 0L
         ExplorationForegroundService.stop(getApplication())
         alertedFindingIds.clear()
         _state.update {
@@ -272,6 +318,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logout() {
         authAttempt++
+        latestLocationReqSeq = 0L
+        latestAppliedLocationSeq = 0L
         ExplorationForegroundService.stop(getApplication())
         alertedFindingIds.clear()
         sessionStore.clearAuth()
@@ -406,6 +454,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl
         val sinceSeq = _state.value.latestSeq
+        val reqSeq = ++latestLocationReqSeq
         viewModelScope.launch {
             _state.update { it.copy(gpsLat = lat, gpsLon = lon) }
             try {
@@ -420,6 +469,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
+                if (reqSeq < latestAppliedLocationSeq) return@launch
+                latestAppliedLocationSeq = reqSeq
                 val curSettings = _state.value.settings
                 val visibleHexIds = res.hexes.map { it.h3Index }.toSet()
                 var alertedAny = false
@@ -931,12 +982,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(newSettings: GameSettings) {
+        val prev = _state.value.settings
         sessionStore.saveSettings(newSettings)
         _state.update { it.copy(settings = newSettings) }
-        if (newSettings.backgroundTrackingEnabled) {
-            ExplorationForegroundService.start(getApplication())
-        } else {
-            ExplorationForegroundService.stop(getApplication())
+        val bgToggled = newSettings.backgroundTrackingEnabled != prev.backgroundTrackingEnabled
+        val bgIntervalChanged = newSettings.backgroundTrackingEnabled &&
+            newSettings.gpsIntervalMode != prev.gpsIntervalMode
+        if (bgToggled || bgIntervalChanged) {
+            if (newSettings.backgroundTrackingEnabled) {
+                ExplorationForegroundService.start(getApplication())
+            } else {
+                ExplorationForegroundService.stop(getApplication())
+            }
         }
     }
 
@@ -1070,6 +1127,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isSettingsBusy = true, settingsFeedback = null) }
             try {
                 val boot = api.resetProgress(url, token, resetStructures)
+                latestLocationReqSeq = 0L
+                latestAppliedLocationSeq = 0L
                 alertedFindingIds.clear()
                 _state.update { prev ->
                     if (prev.token != token || prev.serverUrl != url) return@update prev
@@ -2014,10 +2073,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleAutopilot() {
+        if (isAutopilotBusy) return
         val token = _state.value.token ?: return
         val url = _state.value.serverUrl
         val current = _state.value.player?.autopilotEnabled ?: false
         val target = !current
+        isAutopilotBusy = true
         viewModelScope.launch {
             try {
                 val updated = api.setAutopilot(url, token, target)
@@ -2035,6 +2096,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } catch (err: Exception) {
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 _state.update { it.copy(bannerMessage = formatError(err)) }
+            } finally {
+                isAutopilotBusy = false
             }
         }
     }

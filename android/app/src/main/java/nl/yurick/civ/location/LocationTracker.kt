@@ -9,10 +9,12 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 
 class LocationTracker(context: Context) {
     private val client = LocationServices.getFusedLocationProviderClient(context)
     private var callback: LocationCallback? = null
+    private var immediateFixCts: CancellationTokenSource? = null
 
     @SuppressLint("MissingPermission")
     fun start(
@@ -47,9 +49,30 @@ class LocationTracker(context: Context) {
                     onLocation(loc)
                 }
             }
+            requestImmediateFix(onLocation)
             client.requestLocationUpdates(request, cb, Looper.getMainLooper())
         } catch (_: SecurityException) {
             callback = null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun requestImmediateFix(onLocation: (Location) -> Unit) {
+        immediateFixCts?.cancel()
+        val cts = CancellationTokenSource()
+        immediateFixCts = cts
+        try {
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        onLocation(loc)
+                    }
+                }
+        } catch (_: SecurityException) {
+            cts.cancel()
+            if (immediateFixCts === cts) {
+                immediateFixCts = null
+            }
         }
     }
 
@@ -61,6 +84,8 @@ class LocationTracker(context: Context) {
     )
 
     fun stop() {
+        immediateFixCts?.cancel()
+        immediateFixCts = null
         callback?.let { client.removeLocationUpdates(it) }
         callback = null
     }

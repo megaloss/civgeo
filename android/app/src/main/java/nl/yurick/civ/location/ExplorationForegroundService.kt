@@ -21,9 +21,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import nl.yurick.civ.MainActivity
 import nl.yurick.civ.R
+import nl.yurick.civ.data.ApiException
 import nl.yurick.civ.data.CivApiClient
 import nl.yurick.civ.data.LocationRequest
 import nl.yurick.civ.data.SessionStore
+import java.util.concurrent.atomic.AtomicLong
 
 class ExplorationForegroundService : Service() {
 
@@ -37,6 +39,17 @@ class ExplorationForegroundService : Service() {
 
     @Volatile
     private var lastSubmittedAtMs: Long = 0L
+
+    private val locationRequestSeq = AtomicLong(0L)
+
+    @Volatile
+    private var latestAppliedSeq: Long = 0L
+
+    @Volatile
+    private var activeIntervalMode: String? = null
+
+    @Volatile
+    private var isTrackingStarted: Boolean = false
 
     private val alertedFindingIds = mutableSetOf<String>()
 
@@ -78,6 +91,11 @@ class ExplorationForegroundService : Service() {
 
         ExplorationBus.setRunning(true)
         val settings = sessionStore.loadSettings()
+        if (isTrackingStarted && ExplorationBus.isServiceRunning.value && activeIntervalMode == settings.gpsIntervalMode) {
+            return START_STICKY
+        }
+        activeIntervalMode = settings.gpsIntervalMode
+        isTrackingStarted = true
         locationTracker.start(intervalMode = settings.gpsIntervalMode) { loc ->
             handleLocationFix(loc.latitude, loc.longitude, loc.accuracy)
         }
@@ -85,15 +103,19 @@ class ExplorationForegroundService : Service() {
     }
 
     private fun handleLocationFix(lat: Double, lon: Double, accuracyM: Float) {
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - lastSubmittedAtMs < 4000L) return
-        lastSubmittedAtMs = nowMs
-
         val session = sessionStore.load()
         val token = session.token ?: run {
             stopServiceGracefully()
             return
         }
+
+        ExplorationBus.emitRawLocation(session.serverUrl, token, lat, lon, accuracyM)
+
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSubmittedAtMs < 4000L) return
+        lastSubmittedAtMs = nowMs
+
+        val reqSeq = locationRequestSeq.incrementAndGet()
 
         serviceScope.launch {
             runCatching {
@@ -108,24 +130,62 @@ class ExplorationForegroundService : Service() {
                     ),
                 )
             }.onSuccess { res ->
+                if (reqSeq < latestAppliedSeq) return@onSuccess
+                latestAppliedSeq = reqSeq
                 latestSeq = maxOf(latestSeq, res.latestSeq)
-                ExplorationBus.emitSync(BackgroundLocationSync(session.serverUrl, token, lat, lon, res))
+                ExplorationBus.emitSync(BackgroundLocationSync(session.serverUrl, token, lat, lon, accuracyM, res))
 
                 val liveSettings = sessionStore.loadSettings()
                 val visibleHexes = res.hexes.map { it.h3Index }.toSet()
                 for (finding in res.findings) {
-                    if (finding.h3Index in visibleHexes && alertedFindingIds.add(finding.id)) {
+                    if (finding.h3Index in visibleHexes &&
+                        finding.h3Index in res.inRangeH3 &&
+                        alertedFindingIds.add(finding.id)
+                    ) {
                         AlertNotifier.notifyFindingInRange(this@ExplorationForegroundService, finding, liveSettings)
                     }
                 }
                 for (milestone in res.milestonesUnlocked) {
                     AlertNotifier.notifyMilestone(this@ExplorationForegroundService, milestone, liveSettings)
                 }
+                if (res.techCompletedTitle.isNotBlank()) {
+                    AlertNotifier.notifyTechUnlocked(this@ExplorationForegroundService, res.techCompletedTitle, liveSettings)
+                }
+                res.autopilot?.takeIf { it.totalActions > 0 }?.let { ap ->
+                    val g = ap.resourcesGained
+                    val summary = buildList {
+                        if (g.food > 0) add("+${g.food}F")
+                        if (g.wood > 0) add("+${g.wood}W")
+                        if (g.stone > 0) add("+${g.stone}S")
+                        if (g.science > 0) add("+${g.science} Sci")
+                        if (ap.coinsGained > 0) add("+${ap.coinsGained}c")
+                    }.joinToString(" ")
+                    AlertNotifier.notifyAutopilotSummary(
+                        this@ExplorationForegroundService,
+                        "Autopilot: ${ap.totalActions} action(s)",
+                        summary.ifBlank { "Collected supplies during your walk!" },
+                        liveSettings,
+                    )
+                }
 
                 val km = String.format("%.2f", res.player.walkedMeters / 1000.0)
                 val nextText = "Walked $km km • Era ${res.player.eraScore}"
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(ONGOING_NOTIF_ID, buildOngoingNotification(nextText))
+            }.onFailure { err ->
+                if (err is ApiException && err.status == 401) {
+                    stopServiceGracefully()
+                } else {
+                    ExplorationBus.emitError(
+                        BackgroundLocationError(
+                            serverUrl = session.serverUrl,
+                            token = token,
+                            accuracyM = accuracyM,
+                            errorCode = (err as? ApiException)?.code,
+                            message = err.message ?: "Network error",
+                        ),
+                    )
+                }
             }
         }
     }
@@ -170,6 +230,8 @@ class ExplorationForegroundService : Service() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun stopServiceGracefully() {
+        isTrackingStarted = false
+        activeIntervalMode = null
         ExplorationBus.setRunning(false)
         locationTracker.stop()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -177,6 +239,8 @@ class ExplorationForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isTrackingStarted = false
+        activeIntervalMode = null
         ExplorationBus.setRunning(false)
         locationTracker.stop()
         serviceScope.cancel()
@@ -200,11 +264,9 @@ class ExplorationForegroundService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ExplorationForegroundService::class.java).apply {
-                action = ACTION_STOP
-            }
+            val intent = Intent(context, ExplorationForegroundService::class.java)
             runCatching {
-                context.startService(intent)
+                context.stopService(intent)
             }
         }
     }
