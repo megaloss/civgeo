@@ -12,6 +12,8 @@ func TestHomeTierSpecsAndProgression(t *testing.T) {
 	lv2 := HomeTierSpecFor(2)
 	lv3 := HomeTierSpecFor(3)
 	lv4 := HomeTierSpecFor(4)
+	lv5 := HomeTierSpecFor(5)
+	lv6 := HomeTierSpecFor(6)
 
 	if lv1.BuildRadius != 8 || lv1.RelicSlots != 0 {
 		t.Fatalf("unexpected lv1 spec: %+v", lv1)
@@ -25,14 +27,38 @@ func TestHomeTierSpecsAndProgression(t *testing.T) {
 	if lv4.ScienceCost != 150 || lv4.RelicCount != 3 || lv4.MinRareRelics != 1 || lv4.RelicSlots != 2 {
 		t.Fatalf("unexpected lv4 spec: %+v", lv4)
 	}
-
-	info3 := BuildHomeTierInfo(3)
-	if info3 == nil || info3.NextLevel == nil || *info3.NextLevel != 4 || info3.NextScienceCost != 150 || info3.NextMinRareRelics != 1 {
-		t.Fatalf("unexpected tier info for level 3: %+v", info3)
+	if lv5.ScienceCost != 400 || lv5.WoodCost != 120 || lv5.StoneCost != 100 || lv5.CoalCost != 40 || lv5.CoinsCost != 500 ||
+		lv5.RelicCount != 4 || lv5.MinRareRelics != 1 || lv5.RequiredEra != 5 || lv5.RequiredTech != "steam_workshops" ||
+		lv5.BuildRadius != 14 || lv5.RelicSlots != 3 {
+		t.Fatalf("unexpected lv5 spec: %+v", lv5)
 	}
+	if lv6.ScienceCost != 900 || lv6.WoodCost != 250 || lv6.StoneCost != 200 || lv6.CoalCost != 100 || lv6.CoinsCost != 1250 ||
+		lv6.RelicCount != 5 || lv6.MinRareRelics != 2 || lv6.RequiredEra != 8 || lv6.BuildRadius != 16 || lv6.RelicSlots != 4 {
+		t.Fatalf("unexpected lv6 spec: %+v", lv6)
+	}
+
 	info4 := BuildHomeTierInfo(4)
-	if info4 == nil || info4.NextLevel != nil {
-		t.Fatalf("expected no next level at max tier 4, got %+v", info4)
+	if info4 == nil || info4.NextLevel == nil || *info4.NextLevel != 5 || info4.NextCoinsCost != 500 || info4.NextCoalCost != 40 || info4.NextRequiredEra != 5 {
+		t.Fatalf("unexpected tier info for level 4: %+v", info4)
+	}
+	info5 := BuildHomeTierInfo(5)
+	if info5 == nil || info5.NextLevel == nil || *info5.NextLevel != 6 || info5.NextCoinsCost != 1250 || info5.NextMinRareRelics != 2 || info5.NextRequiredEra != 8 {
+		t.Fatalf("unexpected tier info for level 5: %+v", info5)
+	}
+	info6 := BuildHomeTierInfo(6)
+	if info6 == nil || info6.NextLevel != nil {
+		t.Fatalf("expected no next level at max tier 6, got %+v", info6)
+	}
+
+	if BackpackCapForHomeLevel(5) != 800 || BackpackCapForHomeLevel(6) != 1000 {
+		t.Fatalf("unexpected backpack caps: lv5=%d lv6=%d", BackpackCapForHomeLevel(5), BackpackCapForHomeLevel(6))
+	}
+	if StructureHousingPopulation("hut", 5) != 13 || StructureHousingPopulation("hut", 6) != 18 {
+		t.Fatalf("unexpected hut housing: lv5=%d lv6=%d", StructureHousingPopulation("hut", 5), StructureHousingPopulation("hut", 6))
+	}
+	if StructurePowerDemand("hut", 4) != 0 || StructurePowerDemand("hut", 5) != 8 || StructurePowerDemand("hut", 6) != 15 {
+		t.Fatalf("unexpected hut power demand: lv4=%.0f lv5=%.0f lv6=%.0f",
+			StructurePowerDemand("hut", 4), StructurePowerDemand("hut", 5), StructurePowerDemand("hut", 6))
 	}
 }
 

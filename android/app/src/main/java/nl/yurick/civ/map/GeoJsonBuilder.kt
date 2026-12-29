@@ -71,7 +71,9 @@ object GeoJsonBuilder {
         if (status != "active") return "struct_building"
         return when (kind) {
             "hut" -> when {
-                level >= 4 -> "struct_hut_lv4"
+                level >= 6 -> "struct_hut_lv6"
+                level == 5 -> "struct_hut_lv5"
+                level == 4 -> "struct_hut_lv4"
                 level == 3 -> "struct_hut_lv3"
                 level == 2 -> "struct_hut_lv2"
                 else -> "struct_hut"

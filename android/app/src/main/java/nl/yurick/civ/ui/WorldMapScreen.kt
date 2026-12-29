@@ -1098,9 +1098,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "New framed walking layout with a slimmer top bar and a thumb-friendly bottom footer for Hub, Tech, Auto, Home, and Locate — no more buttons covering the map.",
-    "Resource nodes now stand out on crisp ivory medallions with golden in-range rims over a calmer storybook map.",
-    "Softened the Fog of War boundary into a gentle painted cloud bank.",
+    "Home Hut now upgrades to Level 5 (Grand Manor) and Level 6 (Starlight Sanctuary) with brand-new artwork!",
+    "Unlock Relic Display Slots 3 & 4, bigger Backpacks (800 / 1,000), wider build reach, more Housing, and a longer Starlight Beacon aura.",
+    "Upgrading past Level 4 uses Science, Wood, Stone, Coal, Coins, and Relics, and draws power from your personal Electricity Grid.",
 )
 
 @Composable
@@ -2186,6 +2186,8 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_hut_lv2", decodeSprite(context, R.drawable.struct_hut_lv2))
     style.addImage("struct_hut_lv3", decodeSprite(context, R.drawable.struct_hut_lv3))
     style.addImage("struct_hut_lv4", decodeSprite(context, R.drawable.struct_hut_lv4))
+    style.addImage("struct_hut_lv5", decodeSprite(context, R.drawable.struct_hut_lv5))
+    style.addImage("struct_hut_lv6", decodeSprite(context, R.drawable.struct_hut_lv6))
     style.addImage("struct_farm", decodeSprite(context, R.drawable.struct_farm))
     style.addImage("struct_farm_lv2", decodeSprite(context, R.drawable.struct_farm_lv2))
     style.addImage("struct_workshop_lv1", decodeSprite(context, R.drawable.struct_workshop_lv1))

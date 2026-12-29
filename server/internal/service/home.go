@@ -17,12 +17,14 @@ import (
 )
 
 const (
-	MaxHomeLevel        = 4
-	RelicSwapCooldown   = 24 * time.Hour // retained only for legacy references; slots now expire daily at 06:00 CET
-	BeaconBuffDuration  = 30 * time.Minute
-	BeaconRangeHexes    = 5
-	HomeStrideRangeHex  = 5
-	HomeUpgradeEraBonus = 25
+	MaxHomeLevel            = 6
+	RelicSwapCooldown       = 24 * time.Hour // retained only for legacy references; slots now expire daily at 06:00 CET
+	BeaconBuffDuration      = 30 * time.Minute
+	StarlightBeaconDuration = 45 * time.Minute
+	BeaconRangeHexes        = 5
+	HomeStrideRangeHex      = 5
+	HomeStrideRangeHexLv5   = 8
+	HomeUpgradeEraBonus     = 25
 )
 
 // relicResetZone is fixed CET (UTC+1, no DST shift) so daily Relic resets happen at 06:00 CET (05:00 UTC) year-round.
@@ -89,13 +91,19 @@ func ExpireStaleRelicSlots(ctx context.Context, q querier, playerID string, now 
 	return tag.RowsAffected(), nil
 }
 
-// HomeTierSpec defines upgrade cost, build radius, and Relic Display slots for each Home Hut tier.
+// HomeTierSpec defines upgrade cost, gates, build radius, and Relic Display slots for each Home Hut tier.
 type HomeTierSpec struct {
 	Level         int
 	Title         string
 	ScienceCost   int
+	WoodCost      int
+	StoneCost     int
+	CoalCost      int
+	CoinsCost     int
 	RelicCount    int
 	MinRareRelics int
+	RequiredEra   int
+	RequiredTech  string
 	BuildRadius   int
 	RelicSlots    int
 }
@@ -105,9 +113,11 @@ var homeTierSpecs = map[int]HomeTierSpec{
 	2: {Level: 2, Title: "Homestead", ScienceCost: 30, RelicCount: 1, MinRareRelics: 0, BuildRadius: 8, RelicSlots: 0},
 	3: {Level: 3, Title: "Lodge", ScienceCost: 75, RelicCount: 2, MinRareRelics: 0, BuildRadius: 12, RelicSlots: 1},
 	4: {Level: 4, Title: "Citadel", ScienceCost: 150, RelicCount: 3, MinRareRelics: 1, BuildRadius: 12, RelicSlots: 2},
+	5: {Level: 5, Title: "Grand Manor", ScienceCost: 400, WoodCost: 120, StoneCost: 100, CoalCost: 40, CoinsCost: 500, RelicCount: 4, MinRareRelics: 1, RequiredEra: 5, RequiredTech: "steam_workshops", BuildRadius: 14, RelicSlots: 3},
+	6: {Level: 6, Title: "Starlight Sanctuary", ScienceCost: 900, WoodCost: 250, StoneCost: 200, CoalCost: 100, CoinsCost: 1250, RelicCount: 5, MinRareRelics: 2, RequiredEra: 8, BuildRadius: 16, RelicSlots: 4},
 }
 
-// HomeTierSpecFor returns the tier definition for a Home Hut level (clamped to 1..4).
+// HomeTierSpecFor returns the tier definition for a Home Hut level (clamped to 1..6).
 func HomeTierSpecFor(level int) HomeTierSpec {
 	if level < 1 {
 		level = 1
@@ -136,8 +146,14 @@ func BuildHomeTierInfo(level int) *domain.HomeTierInfoDTO {
 		dto.NextLevel = &nextLvl
 		dto.NextTitle = next.Title
 		dto.NextScienceCost = next.ScienceCost
+		dto.NextWoodCost = next.WoodCost
+		dto.NextStoneCost = next.StoneCost
+		dto.NextCoalCost = next.CoalCost
+		dto.NextCoinsCost = next.CoinsCost
 		dto.NextRelicCount = next.RelicCount
 		dto.NextMinRareRelics = next.MinRareRelics
+		dto.NextRequiredEra = next.RequiredEra
+		dto.NextRequiredTech = next.RequiredTech
 	}
 	return dto
 }
@@ -895,12 +911,14 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 	var playerResRaw []byte
 	var lastH3 *string
 	var beaconExpiresAt *time.Time
+	var eraScore, coins int
 	err = tx.QueryRow(ctx, `
-		SELECT username, resources, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at
+		SELECT username, resources, CASE WHEN `+freshVerifiedLocationSQL+` THEN last_h3 ELSE NULL END, beacon_buff_expires_at,
+		       era_score, COALESCE(coins, 0)
 		FROM players
 		WHERE id = $1
 		FOR UPDATE
-	`, playerID).Scan(&username, &playerResRaw, &lastH3, &beaconExpiresAt)
+	`, playerID).Scan(&username, &playerResRaw, &lastH3, &beaconExpiresAt, &eraScore, &coins)
 	if err != nil {
 		return UpgradeHomeResponse{}, fmt.Errorf("lock player for home upgrade: %w", err)
 	}
@@ -916,19 +934,55 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 	}
 
 	if st.Level >= MaxHomeLevel {
-		return UpgradeHomeResponse{}, newAppError(http.StatusConflict, "max_home_level", "Home Hut is already at max Level 4 (Citadel)")
+		return UpgradeHomeResponse{}, newAppError(http.StatusConflict, "max_home_level", "Home Hut is already at max Level 6 (Starlight Sanctuary)")
 	}
 	nextTier := HomeTierSpecFor(st.Level + 1)
+
+	if nextTier.RequiredEra > 0 {
+		curEra := BuildEraProgress(eraScore).Era
+		if curEra < nextTier.RequiredEra {
+			return UpgradeHomeResponse{}, newAppError(
+				http.StatusForbidden,
+				"era_required",
+				fmt.Sprintf("reach Era %d to upgrade to %s", nextTier.RequiredEra, nextTier.Title),
+			)
+		}
+	}
+	if nextTier.RequiredTech != "" {
+		var hasTech bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM player_techs WHERE player_id = $1 AND tech_id = $2)
+		`, playerID, nextTier.RequiredTech).Scan(&hasTech); err != nil {
+			return UpgradeHomeResponse{}, fmt.Errorf("check tech gate for home upgrade: %w", err)
+		}
+		if !hasTech {
+			return UpgradeHomeResponse{}, newAppError(
+				http.StatusForbidden,
+				"tech_required",
+				fmt.Sprintf("unlock %s to upgrade to %s", nextTier.RequiredTech, nextTier.Title),
+			)
+		}
+	}
 
 	var playerRes domain.Resources
 	if err := json.Unmarshal(playerResRaw, &playerRes); err != nil {
 		return UpgradeHomeResponse{}, err
 	}
-	if playerRes.Science < nextTier.ScienceCost {
+	if playerRes.Science < nextTier.ScienceCost ||
+		playerRes.Wood < nextTier.WoodCost ||
+		playerRes.Stone < nextTier.StoneCost ||
+		playerRes.Coal < nextTier.CoalCost {
 		return UpgradeHomeResponse{}, newAppError(
 			http.StatusBadRequest,
 			"insufficient_resources",
-			fmt.Sprintf("need %d Science to upgrade to %s", nextTier.ScienceCost, nextTier.Title),
+			fmt.Sprintf("insufficient resources to upgrade to %s", nextTier.Title),
+		)
+	}
+	if coins < nextTier.CoinsCost {
+		return UpgradeHomeResponse{}, newAppError(
+			http.StatusBadRequest,
+			"insufficient_coins",
+			fmt.Sprintf("need %d Coins to upgrade to %s", nextTier.CoinsCost, nextTier.Title),
 		)
 	}
 
@@ -1001,7 +1055,12 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 		return UpgradeHomeResponse{}, fmt.Errorf("consume relics for home upgrade: %w", err)
 	}
 
-	newRes := playerRes.Sub(domain.Resources{Science: nextTier.ScienceCost})
+	newRes := playerRes.Sub(domain.Resources{
+		Wood:    nextTier.WoodCost,
+		Stone:   nextTier.StoneCost,
+		Coal:    nextTier.CoalCost,
+		Science: nextTier.ScienceCost,
+	})
 	newResRaw, err := json.Marshal(newRes)
 	if err != nil {
 		return UpgradeHomeResponse{}, err
@@ -1011,10 +1070,17 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE players
-		SET resources = $1, era_score = era_score + $2
+		SET resources = $1,
+		    coins = GREATEST(0, COALESCE(coins, 0) - $4),
+		    era_score = era_score + $2
 		WHERE id = $3
-	`, newResRaw, eraGain, playerID); err != nil {
-		return UpgradeHomeResponse{}, fmt.Errorf("deduct science for home upgrade: %w", err)
+	`, newResRaw, eraGain, playerID, nextTier.CoinsCost); err != nil {
+		return UpgradeHomeResponse{}, fmt.Errorf("deduct resources for home upgrade: %w", err)
+	}
+	if nextTier.CoinsCost > 0 {
+		if err := recordCoinLedger(ctx, tx, playerID, -nextTier.CoinsCost, "home_upgrade", &st.ID); err != nil {
+			return UpgradeHomeResponse{}, fmt.Errorf("record home upgrade coins: %w", err)
+		}
 	}
 	if _, err := grantEraRewards(ctx, tx, playerID); err != nil {
 		return UpgradeHomeResponse{}, err
@@ -1078,10 +1144,10 @@ func (s *StructureService) UpgradeHome(ctx context.Context, playerID string) (Up
 	}, nil
 }
 
-// SlotRelic mounts an unconsumed Relic into Home Hut Display Slot 1 (Lv.3+) or Slot 2 (Lv.4).
+// SlotRelic mounts an unconsumed Relic into Home Hut Display Slot 1 (Lv.3+), 2 (Lv.4+), 3 (Lv.5+), or 4 (Lv.6).
 func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotIndex int, findingClaimID string) (SlotRelicResponse, error) {
-	if slotIndex != 1 && slotIndex != 2 {
-		return SlotRelicResponse{}, newAppError(http.StatusBadRequest, "invalid_slot_index", "slot_index must be 1 or 2")
+	if slotIndex < 1 || slotIndex > 4 {
+		return SlotRelicResponse{}, newAppError(http.StatusBadRequest, "invalid_slot_index", "slot_index must be between 1 and 4")
 	}
 	if _, err := uuid.Parse(findingClaimID); err != nil {
 		return SlotRelicResponse{}, newAppError(http.StatusBadRequest, "invalid_claim_id", "finding_claim_id must be a UUID")
@@ -1113,10 +1179,7 @@ func (s *StructureService) SlotRelic(ctx context.Context, playerID string, slotI
 		return SlotRelicResponse{}, newAppError(http.StatusConflict, "structure_not_active", "Home Hut must be active to slot relics")
 	}
 
-	requiredLevel := 3
-	if slotIndex == 2 {
-		requiredLevel = 4
-	}
+	requiredLevel := slotIndex + 2
 	if hutLevel < requiredLevel {
 		return SlotRelicResponse{}, newAppError(
 			http.StatusForbidden,

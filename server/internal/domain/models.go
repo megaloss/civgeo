@@ -438,8 +438,14 @@ type HomeTierInfoDTO struct {
 	NextLevel         *int   `json:"next_level,omitempty"`
 	NextTitle         string `json:"next_title,omitempty"`
 	NextScienceCost   int    `json:"next_science_cost,omitempty"`
+	NextWoodCost      int    `json:"next_wood_cost,omitempty"`
+	NextStoneCost     int    `json:"next_stone_cost,omitempty"`
+	NextCoalCost      int    `json:"next_coal_cost,omitempty"`
+	NextCoinsCost     int    `json:"next_coins_cost,omitempty"`
 	NextRelicCount    int    `json:"next_relic_count,omitempty"`
 	NextMinRareRelics int    `json:"next_min_rare_relics,omitempty"`
+	NextRequiredEra   int    `json:"next_required_era,omitempty"`
+	NextRequiredTech  string `json:"next_required_tech,omitempty"`
 }
 
 // StructureDTO represents a co-op building placed on a hex.

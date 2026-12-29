@@ -2,11 +2,7 @@
 
 ## Open Items
 
-* [ ] **Home Hut Levels 5 & 6 (`Grand Manor` & `Starlight Sanctuary`) (`v0.28.0+`)**:
-  * **Lv.5 — Grand Manor** (Era V `Sovereign` + `steam_workshops`, draws `8 ⚡`): **`400 Science`, `120 Wood`, `100 Stone`, `40 Coal`, `500 Coins`, `4 Relics (1 Rare)`**; unlocks **3rd daily Relic slot**, **Backpack `800`**, **Housing `+13 Pop`**, **Build Radius `14`**, expanded Neighborhood Stride (`+25%` walk credit within `k <= 8`), and new `struct_hut_lv5.png` sprite.
-  * **Lv.6 — Starlight Sanctuary** (Era VIII `Starlight`, draws `15 ⚡`): **`900 Science`, `250 Wood`, `200 Stone`, `100 Coal`, `1,250 Coins`, `5 Relics (2 Rare)`**; unlocks **4th Relic slot** (or 1 permanent favorite slot), **Backpack `1,000`**, **Housing `+18 Pop`**, **Build Radius `16`**, upgraded **Starlight Beacon** (`+15%` Era for `45m`), and new `struct_hut_lv6.png` sprite.
-
-* [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.28.0+`)**:
+* [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
   * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
   * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
   * **Weekly Crown Auction**: Server-seeded Sunday `06:00 CET` auction offering 1–2 special items (unowned Relic or *Golden Hour Elixir*) so small groups still get exciting weekly bidding wars.
@@ -27,6 +23,8 @@
 ---
 
 ## Recently Completed
+
+* [x] **v0.28.0 (Build 48) — Home Hut Levels 5 & 6 (`Grand Manor` & `Starlight Sanctuary`)** (`GAME_DESIGN.md`, `030_home_levels_5_and_6.sql`, `models.go`, `home.go`, `backpack.go`, `economy_service.go`, `power.go`, `world_service.go`, `home_test.go`, `generate_sprite_catalog.py`, `ApiModels.kt`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`, `ActionSheets.kt`, `V022UiHelpersTest.kt`, `build.gradle.kts`, `releases.json`, `SPRITE_CATALOG.md`): Expanded `player_relic_slots.slot_index` to `1..4`, added Lv.5 (`Grand Manor`, `500c`, `40 Coal`, `8⚡`, Slot #3, Pack `800`, `+13 Pop`, reach `14`, Stride `k<=8`) and Lv.6 (`Starlight Sanctuary`, `1,250c`, `100 Coal`, `15⚡`, Slot #4, Pack `1,000`, `+18 Pop`, reach `16`, `45m` Starlight Beacon), generated `struct_hut_lv5.png` & `struct_hut_lv6.png`, and updated Upgrade HQ & Relic Slot UI.
 
 * [x] **v0.27.0 (Build 47) — Framed Walking HUD, Resource Medallions & Soft Cloud Fog** (`GAME_DESIGN.md`, `civ_map_style.json`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`, `build.gradle.kts`, `releases.json`, `android/README.md`): Replaced floating top card and 4-FAB stack with docked parchment Top Bar (`statusBarsPadding`, 2.5dp gold Era bar, single-line adaptive resources, GPS refresh dropdown) → unobstructed framed Map (Compass + centered Quick-Action pill) → docked Bottom Footer (`navigationBarsPadding`, Pack/Pop/Granary & Famine/Home status strip + 5 thumb-zone buttons: `Hub`, `Tech`, `Auto`, `Home`, `Locate`); softened background tiles/hex grid; added opaque ivory resource medallions with shadows & gold in-range rims and larger walking-zoom icons; softened fog/shroud edges into rounded blurred warm mist (`Opacity(1.0f)` preserved).
 

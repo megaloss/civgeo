@@ -58,6 +58,8 @@ All sprites follow one unified **Storybook Cel-Art Grammar** (inspired by classi
 | `struct_hut_lv2` | Home Homestead (Lv.2) | Structure | Interactive overlay | `#D45B3E`, `#F07C56`, `#E8B848` | Approved & Integrated |
 | `struct_hut_lv3` | Home Lodge (Lv.3) | Structure | Interactive overlay | `#2A7A5E`, `#46A882`, `#5CE4FF` | Approved & Integrated |
 | `struct_hut_lv4` | Home Citadel (Lv.4) | Structure | Interactive overlay | `#F4EEE0`, `#286EE0`, `#FFD448` | Approved & Integrated |
+| `struct_hut_lv5` | Home Grand Manor (Lv.5) | Structure | Interactive overlay | `#E8DAC0`, `#8E2846`, `#FFD448` | Approved & Integrated |
+| `struct_hut_lv6` | Home Starlight Sanctuary (Lv.6) | Structure | Interactive overlay | `#F6F2E8`, `#3B4EC8`, `#5CE4FF` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
 | `struct_farm_lv2` | Windmill Estate (Lv.2) | Structure | Tech / Upgrade art | `#D89A3E`, `#C84E3C`, `#FFE074` | Approved & Integrated |
 | `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Interactive overlay | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |

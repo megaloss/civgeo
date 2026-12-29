@@ -632,3 +632,15 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
   * **Docked Bottom Footer** (`navigationBarsPadding` above `◁ ○ □`, warm parchment `#F6F0E2`): Thin 1-line status strip showing **`Pack X/Y • Pop N • Granary X/Y (-F/h)`** (turning crimson for Famine or amber for Build Home onboarding, hidden on short viewports `< 520dp`) above 5 evenly spaced thumb-zone buttons: **Hub** (red badge), **Tech** (green badge), **Auto** / **Auto ON** (center green pill toggle), **Home**, and **Locate**.
 * **Map & Resource Readability**: Softens background tiles (`raster-saturation: -0.38`, `raster-contrast: -0.16`, `raster-brightness-min: 0.08`, `hex-outline` opacity `0.12`) so painted houses and lawns recede behind interactive tokens. Unoccupied ready resource nodes sit on opaque warm-ivory **"board-game" medallions** (`#FFFDF4` at `0.95` opacity) with soft drop shadows and crisp umber rims (gold when within `k <= 1` harvest reach), scaled larger around walking zoom (`z15–16`).
 * **Soft Cloud Fog Edges**: Replaces the harsh dark brown `fog-edge-shadow` border with wide, rounded Gaussian-blurred warm-mist layers (`#EAE4D4` / `#E6DFCE`, `LINE_JOIN_ROUND`, `Opacity(1.0f)` preserved so strict fog masking never leaks terrain).
+
+## 18. Home Hut Levels 5 & 6 — Grand Manor & Starlight Sanctuary (v0.28.0)
+
+Extends personal Home Hut progression beyond Lv.4 (`Citadel`) into mid/late-game with Coal, Coin, Era, Tech, Relic, and Electricity sinks:
+
+| Level | Title | Requirements | Cost | Perks |
+|---|---|---|---|---|
+| **Lv.5** | **Grand Manor** | Era V (`Sovereign`, `>= 3,000` Era) + `steam_workshops`, draws **`8 ⚡`** | `400 Science`, `120 Wood`, `100 Stone`, `40 Coal`, **`500 Coins`**, `4 Relics (1 Rare)` | **3rd daily Relic Display Slot**, **Backpack `800`**, **Housing `+13 Pop`**, **Build Radius `14`**, expanded **Neighborhood Stride (`k <= 8`)**, `struct_hut_lv5.png` |
+| **Lv.6** | **Starlight Sanctuary** | Era VIII (`Starlight`, `>= 20,000` Era), draws **`15 ⚡`** | `900 Science`, `250 Wood`, `200 Stone`, `100 Coal`, **`1,250 Coins`**, `5 Relics (2 Rare)` | **4th daily Relic Display Slot**, **Backpack `1,000`**, **Housing `+18 Pop`**, **Build Radius `16`**, upgraded **Starlight Beacon (`45m` buff duration for passing teammates)**, `struct_hut_lv6.png` |
+
+* `player_relic_slots.slot_index` expands via migration `030` from `1..2` to **`1..4`** (Slot 1 at Lv.3, Slot 2 at Lv.4, Slot 3 at Lv.5, Slot 4 at Lv.6). All slots continue to refresh daily at `06:00 CET`.
+* Coins spent on Home upgrades are logged in `coin_ledger` under `source = 'home_upgrade'`.

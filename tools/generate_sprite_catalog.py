@@ -61,6 +61,8 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_hut_lv2", "Home Homestead (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D45B3E", "#F07C56", "#E8B848"), True, "draw_struct_hut_lv2"),
     SpriteSpec("struct_hut_lv3", "Home Lodge (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#2A7A5E", "#46A882", "#5CE4FF"), True, "draw_struct_hut_lv3"),
     SpriteSpec("struct_hut_lv4", "Home Citadel (Lv.4)", "4. Co-op Faction Structures", "STRUCTURE", ("#F4EEE0", "#286EE0", "#FFD448"), True, "draw_struct_hut_lv4"),
+    SpriteSpec("struct_hut_lv5", "Home Grand Manor (Lv.5)", "4. Co-op Faction Structures", "STRUCTURE", ("#E8DAC0", "#8E2846", "#FFD448"), True, "draw_struct_hut_lv5"),
+    SpriteSpec("struct_hut_lv6", "Home Starlight Sanctuary (Lv.6)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E8", "#3B4EC8", "#5CE4FF"), True, "draw_struct_hut_lv6"),
     SpriteSpec("struct_farm", "Polder Farm (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84E3C", "#52B242", "#F4C244"), True, "draw_struct_farm"),
     SpriteSpec("struct_farm_lv2", "Windmill Estate (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFE074"), True, "draw_struct_farm_lv2"),
     SpriteSpec("struct_workshop_lv1", "Timber Lumber Mill (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B85234", "#8C5832", "#4BA8E0"), True, "draw_struct_workshop_lv1"),
@@ -1339,6 +1341,118 @@ def draw_struct_hut_lv4() -> Image.Image:
         d.line([(256, 298), (256, 382)], fill=OUTLINE, width=5)
 
     return _compose_pop((62, 410, 450, 468), (256, 232, 230, 174, (255, 212, 72)), paint)
+
+
+def draw_struct_hut_lv5() -> Image.Image:
+    def paint(_, d):
+        # Grand Manor (Lv.5): Burgundy-slate gabled manor wings, cream limestone masonry, gold crest & clock tower
+        _draw_stone_plinth(d, 58, 454, 372, 426, (216, 162, 46, 255))
+
+        # Wide symmetrical manor wings
+        d.rectangle([74, 246, 438, 386], fill=(224, 212, 188, 255), outline=OUTLINE, width=9)
+        d.rectangle([74, 246, 256, 386], fill=(244, 234, 212, 255))
+        d.line([(74, 246), (438, 246), (438, 386), (74, 386), (74, 246)], fill=OUTLINE, width=9)
+
+        # Steep burgundy-plum manor roofs with gold fascia trim
+        wing_roof = [(58, 252), (454, 252), (402, 176), (110, 176)]
+        d.polygon(wing_roof, fill=(138, 40, 68, 255))
+        d.polygon([(58, 252), (256, 252), (256, 176), (110, 176)], fill=(172, 62, 92, 255))
+        d.line(wing_roof + [wing_roof[0]], fill=OUTLINE, width=9)
+        d.line([(62, 252), (450, 252)], fill=(238, 188, 56, 255), width=8)
+
+        # Side dormer gables with golden mullioned windows
+        for gx in (106, 354):
+            d.rectangle([gx, 210, gx + 52, 248], fill=(244, 234, 212, 255), outline=OUTLINE, width=6)
+            gable = [(gx - 8, 212), (gx + 60, 212), (gx + 26, 168)]
+            d.polygon(gable, fill=(156, 48, 78, 255))
+            d.line(gable + [gable[0]], fill=OUTLINE, width=6)
+            d.rounded_rectangle([gx + 14, 218, gx + 38, 242], radius=6, fill=(255, 224, 110, 255), outline=OUTLINE, width=5)
+
+        # Tall central limestone clock tower with emerald-teal dome & gold finial
+        d.rectangle([194, 108, 318, 386], fill=(232, 222, 198, 255), outline=OUTLINE, width=9)
+        d.rectangle([194, 108, 256, 386], fill=(248, 240, 220, 255))
+        d.line([(194, 108), (318, 108), (318, 386), (194, 386), (194, 108)], fill=OUTLINE, width=9)
+        dome = [(182, 114), (330, 114), (256, 32)]
+        d.polygon(dome, fill=(116, 34, 62, 255))
+        d.polygon([(182, 114), (256, 114), (256, 32)], fill=(164, 58, 90, 255))
+        d.line(dome + [dome[0]], fill=OUTLINE, width=9)
+        d.ellipse([236, 14, 276, 54], fill=(255, 214, 72, 255), outline=OUTLINE, width=6)
+
+        # Ornate clock face on central tower
+        d.ellipse([222, 134, 290, 202], fill=(255, 248, 224, 255), outline=(218, 168, 42, 255), width=7)
+        d.ellipse([222, 134, 290, 202], outline=OUTLINE, width=5)
+        d.line([(256, 168), (256, 146)], fill=OUTLINE, width=5)
+        d.line([(256, 168), (274, 168)], fill=OUTLINE, width=5)
+
+        # Lit manor wing windows + grand arched double doors
+        for wx in (106, 150, 336, 380):
+            d.rounded_rectangle([wx, 286, wx + 28, 332], radius=8, fill=(255, 222, 104, 255), outline=OUTLINE, width=6)
+        d.rounded_rectangle([220, 286, 292, 386], radius=32, fill=(228, 176, 46, 255), outline=OUTLINE, width=8)
+        d.rounded_rectangle([230, 296, 282, 386], radius=24, fill=(116, 68, 36, 255), outline=OUTLINE, width=6)
+        d.line([(256, 298), (256, 384)], fill=OUTLINE, width=5)
+
+        # Twin courtyard lanterns & subtle sparkles
+        for lx in (198, 314):
+            d.ellipse([lx - 10, 326, lx + 10, 346], fill=(255, 232, 128, 255), outline=OUTLINE, width=4)
+        _draw_sparkle(d, 168, 56, 20, fill=(255, 238, 140, 255))
+        _draw_sparkle(d, 344, 56, 20, fill=(255, 238, 140, 255))
+
+    return _compose_pop((52, 412, 460, 470), (256, 230, 236, 182, (255, 212, 72)), paint)
+
+
+def draw_struct_hut_lv6() -> Image.Image:
+    def paint(_, d):
+        # Starlight Sanctuary (Lv.6): Marble celestial palace, indigo-gold domes, glowing cyan starlight crystal & halo
+        _draw_stone_plinth(d, 50, 462, 372, 428, (92, 228, 255, 255))
+
+        # Wide ivory marble colonnade wings
+        d.rectangle([68, 250, 444, 388], fill=(232, 230, 222, 255), outline=OUTLINE, width=9)
+        d.rectangle([68, 250, 256, 388], fill=(250, 248, 242, 255))
+        d.line([(68, 250), (444, 250), (444, 388), (68, 388), (68, 250)], fill=OUTLINE, width=9)
+        d.line([(68, 252), (444, 252)], fill=(238, 192, 62, 255), width=8)
+
+        # Twin flanking celestial domed observatories
+        for cx in (116, 396):
+            d.rectangle([cx - 38, 186, cx + 38, 254], fill=(242, 240, 232, 255), outline=OUTLINE, width=7)
+            d.pieslice([cx - 46, 128, cx + 46, 220], 180, 360, fill=(44, 68, 178, 255), outline=OUTLINE, width=8)
+            d.pieslice([cx - 46, 128, cx + 46, 220], 180, 270, fill=(78, 114, 228, 255))
+            d.line([(cx - 46, 174), (cx + 46, 174)], fill=(246, 200, 68, 255), width=6)
+            d.ellipse([cx - 10, 112, cx + 10, 132], fill=(92, 228, 255, 255), outline=OUTLINE, width=5)
+
+        # Central soaring sanctuary nave & celestial spire
+        d.rectangle([170, 136, 342, 388], fill=(236, 234, 226, 255), outline=OUTLINE, width=9)
+        d.rectangle([170, 136, 256, 388], fill=(252, 250, 244, 255))
+        d.line([(170, 136), (342, 136), (342, 388), (170, 388), (170, 136)], fill=OUTLINE, width=9)
+
+        # Indigo-royal dome + soaring gold spire
+        d.pieslice([158, 72, 354, 204], 180, 360, fill=(44, 62, 172, 255), outline=OUTLINE, width=9)
+        d.pieslice([158, 72, 354, 204], 180, 270, fill=(84, 118, 232, 255))
+        d.line([(160, 138), (352, 138)], fill=(248, 204, 70, 255), width=8)
+
+        # Floating Starlight Crystal & golden halo ring at apex
+        d.ellipse([212, 16, 300, 74], outline=(255, 218, 86, 255), width=6)
+        crystal = [(256, 4), (284, 42), (256, 80), (228, 42)]
+        d.polygon(crystal, fill=(92, 228, 255, 255))
+        d.polygon([(256, 4), (256, 80), (228, 42)], fill=(196, 248, 255, 255))
+        d.line(crystal + [crystal[0]], fill=OUTLINE, width=7)
+
+        # Glowing starlight stained-glass rose window + flanking cyan arches
+        d.ellipse([220, 162, 292, 234], fill=(92, 228, 255, 255), outline=(238, 192, 62, 255), width=8)
+        d.ellipse([220, 162, 292, 234], outline=OUTLINE, width=5)
+        d.ellipse([240, 182, 272, 214], fill=(255, 252, 220, 255))
+        for wx in (96, 134, 352, 390):
+            d.rounded_rectangle([wx, 286, wx + 26, 342], radius=12, fill=(102, 230, 255, 255), outline=OUTLINE, width=6)
+
+        # Grand golden sanctuary portal
+        d.rounded_rectangle([216, 278, 296, 388], radius=38, fill=(244, 196, 62, 255), outline=OUTLINE, width=8)
+        d.rounded_rectangle([226, 288, 286, 388], radius=30, fill=(44, 62, 162, 255), outline=OUTLINE, width=6)
+        d.ellipse([246, 318, 266, 338], fill=(142, 240, 255, 255))
+
+        # Orbiting starlight sparkles
+        for sx, sy, sr in ((164, 48, 22), (348, 48, 22), (76, 108, 16), (436, 108, 16)):
+            _draw_sparkle(d, sx, sy, sr, fill=(255, 248, 180, 255))
+
+    return _compose_pop((44, 412, 468, 472), (256, 224, 244, 192, (92, 228, 255)), paint)
 
 
 def draw_struct_farm() -> Image.Image:

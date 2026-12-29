@@ -333,8 +333,14 @@ data class HomeTierInfoDto(
     @SerialName("next_level") val nextLevel: Int? = null,
     @SerialName("next_title") val nextTitle: String? = null,
     @SerialName("next_science_cost") val nextScienceCost: Int = 0,
+    @SerialName("next_wood_cost") val nextWoodCost: Int = 0,
+    @SerialName("next_stone_cost") val nextStoneCost: Int = 0,
+    @SerialName("next_coal_cost") val nextCoalCost: Int = 0,
+    @SerialName("next_coins_cost") val nextCoinsCost: Int = 0,
     @SerialName("next_relic_count") val nextRelicCount: Int = 0,
     @SerialName("next_min_rare_relics") val nextMinRareRelics: Int = 0,
+    @SerialName("next_required_era") val nextRequiredEra: Int = 0,
+    @SerialName("next_required_tech") val nextRequiredTech: String? = null,
 )
 
 @Serializable

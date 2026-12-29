@@ -243,4 +243,14 @@ class V022UiHelpersTest {
         assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 3).contains("+60⚡"))
         assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 4).contains("+120⚡"))
     }
+
+    @Test
+    fun homeLevels5And6PerksAndHousing() {
+        assertEquals(13, nl.yurick.civ.ui.housingPopForStructure("hut", 5))
+        assertEquals(18, nl.yurick.civ.ui.housingPopForStructure("hut", 6))
+        assertTrue(nl.yurick.civ.ui.homeTierPerksSummary(5).contains("Backpack 800"))
+        assertTrue(nl.yurick.civ.ui.homeTierPerksSummary(5).contains("Slot #3"))
+        assertTrue(nl.yurick.civ.ui.homeTierPerksSummary(6).contains("Backpack 1,000"))
+        assertTrue(nl.yurick.civ.ui.homeTierPerksSummary(6).contains("Slot #4"))
+    }
 }

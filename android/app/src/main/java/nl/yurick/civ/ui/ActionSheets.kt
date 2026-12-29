@@ -342,6 +342,7 @@ private fun FindingSheetContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructureSheetContent(
     structure: StructureDto,
@@ -1063,15 +1064,23 @@ private fun StructureSheetContent(
         val nextLevel = tier?.nextLevel
         if (nextLevel == null) {
             Text(
-                text = "Citadel (Lv.4) max tier reached — both Relic Display Slots and Wayfarer's Beacon unlocked.",
+                text = "Starlight Sanctuary (Lv.6) max tier reached — all 4 Relic Display Slots and Starlight Beacon unlocked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
         } else {
             val hasSci = player.resources.science >= tier.nextScienceCost
+            val hasWood = player.resources.wood >= tier.nextWoodCost
+            val hasStone = player.resources.stone >= tier.nextStoneCost
+            val hasCoal = player.resources.coal >= tier.nextCoalCost
+            val hasCoins = player.coins >= tier.nextCoinsCost
             val hasRelics = totalRelicsOwned >= tier.nextRelicCount && rareOwned >= tier.nextMinRareRelics
+            val hasEra = tier.nextRequiredEra <= 0 || player.eraProgressOrDerived().era >= tier.nextRequiredEra
+            val reqTech = tier.nextRequiredTech?.takeIf { it.isNotBlank() }
+            val hasTech = reqTech == null || reqTech in player.unlockedTechs
             val rareNote = if (tier.nextMinRareRelics > 0) " (${tier.nextMinRareRelics} rare)" else ""
+            val canUpgrade = isInRange && hasSci && hasWood && hasStone && hasCoal && hasCoins && hasRelics && hasEra && hasTech
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -1110,9 +1119,21 @@ private fun StructureSheetContent(
                             )
                         }
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    if (!hasEra || !hasTech) {
+                        val gateParts = buildList {
+                            if (tier.nextRequiredEra > 0 && !hasEra) add("Era ${tier.nextRequiredEra}")
+                            if (reqTech != null && !hasTech) add(reqTech.replace('_', ' '))
+                        }
+                        Text(
+                            text = "Requires: ${gateParts.joinToString(" + ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1125,6 +1146,62 @@ private fun StructureSheetContent(
                                 fontWeight = FontWeight.Bold,
                                 color = if (hasSci) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             )
+                        }
+                        if (tier.nextWoodCost > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_wood), "Wood", Modifier.size(16.dp))
+                                Text(
+                                    text = "${tier.nextWoodCost}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasWood) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (tier.nextStoneCost > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_stone), "Stone", Modifier.size(16.dp))
+                                Text(
+                                    text = "${tier.nextStoneCost}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasStone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (tier.nextCoalCost > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_coal), "Coal", Modifier.size(16.dp))
+                                Text(
+                                    text = "${tier.nextCoalCost}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasCoal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (tier.nextCoinsCost > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_coin), "Coins", Modifier.size(16.dp))
+                                Text(
+                                    text = "${tier.nextCoinsCost}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasCoins) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1143,7 +1220,10 @@ private fun StructureSheetContent(
             }
             val upgradeLabel = when {
                 !isInRange -> "Walk closer (k <= 1) to Upgrade HQ"
-                !hasSci -> "Need ${tier.nextScienceCost} Science"
+                !hasEra -> "Reach Era ${tier.nextRequiredEra} first"
+                !hasTech -> "Unlock ${reqTech?.replace('_', ' ')} first"
+                !hasSci || !hasWood || !hasStone || !hasCoal -> "Need more resources"
+                !hasCoins -> "Need ${tier.nextCoinsCost} Coins"
                 !hasRelics -> "Need ${tier.nextRelicCount} Relic(s)$rareNote"
                 else -> "Upgrade to ${tier.nextTitle} (+25 Era)"
             }
@@ -1152,7 +1232,7 @@ private fun StructureSheetContent(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onUpgradeHome()
                 },
-                enabled = !isBusy && isInRange && hasSci && hasRelics,
+                enabled = !isBusy && canUpgrade,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(upgradeLabel)
@@ -1166,8 +1246,8 @@ private fun StructureSheetContent(
             fontWeight = FontWeight.Bold,
         )
         var pickingSlot by remember(structure.id, slottedRelics) { mutableStateOf<Int?>(null) }
-        for (slotIdx in listOf(1, 2)) {
-            val unlockLevel = if (slotIdx == 1) 3 else 4
+        for (slotIdx in 1..4) {
+            val unlockLevel = slotIdx + 2
             val unlocked = structure.level >= unlockLevel
             val mounted = slottedRelics.firstOrNull { it.slotIndex == slotIdx }
             val swapCooldownMins = mounted?.remainingSwapCooldownMinutes() ?: 0L
@@ -2115,7 +2195,9 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
     if (status != "active") return R.drawable.struct_building
     return when (kind) {
         "hut" -> when {
-            level >= 4 -> R.drawable.struct_hut_lv4
+            level >= 6 -> R.drawable.struct_hut_lv6
+            level == 5 -> R.drawable.struct_hut_lv5
+            level == 4 -> R.drawable.struct_hut_lv4
             level == 3 -> R.drawable.struct_hut_lv3
             level == 2 -> R.drawable.struct_hut_lv2
             else -> R.drawable.struct_hut
@@ -2241,7 +2323,9 @@ internal fun isStructureMajorOwner(structure: StructureDto, playerId: String): B
 
 internal fun housingPopForStructure(kind: String, level: Int): Int = when (kind) {
     "hut" -> when {
-        level >= 4 -> 9
+        level >= 6 -> 18
+        level == 5 -> 13
+        level == 4 -> 9
         level == 3 -> 6
         level == 2 -> 4
         else -> 2
@@ -2273,6 +2357,8 @@ internal fun homeTierPerksSummary(level: Int): String = when (level) {
     2 -> "+4 Pop • +25% Supply Cart inside k=5 & Remote Logistics"
     3 -> "+6 Pop • Relic Slot #1 & build reach k=12"
     4 -> "+9 Pop • Relic Slot #2 & Wayfarer's Beacon (+10% Era aura)"
+    5 -> "+13 Pop • Backpack 800 • Relic Slot #3 • Reach k=14 • Stride k=8 (8⚡)"
+    6 -> "+18 Pop • Backpack 1,000 • Relic Slot #4 • Reach k=16 • 45m Beacon (15⚡)"
     else -> "+2 Pop • 5-hex vision & 8-hex personal territory anchor"
 }
 

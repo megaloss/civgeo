@@ -58,7 +58,11 @@ func StructureHousingPopulation(kind string, level int) int {
 	switch kind {
 	case "hut":
 		switch {
-		case level >= 4:
+		case level >= 6:
+			return 18
+		case level == 5:
+			return 13
+		case level == 4:
 			return 9
 		case level == 3:
 			return 6

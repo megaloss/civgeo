@@ -1030,6 +1030,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	var ownHomeH3 string
 	var ownHomeLevel int
 	beaconActivated := false
+	beaconDuration := BeaconBuffDuration
 	for hutRows.Next() {
 		var bID, hH3 string
 		var hLvl int
@@ -1045,6 +1046,9 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		if movement.accepted && hLvl >= 4 {
 			if d, dErr := geo.GridDistance(currentH3, hH3); dErr == nil && d <= BeaconRangeHexes {
 				beaconActivated = true
+				if hLvl >= 6 {
+					beaconDuration = StarlightBeaconDuration
+				}
 			}
 		}
 	}
@@ -1056,7 +1060,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 	beaconActive := buffs.BeaconActive || beaconActivated
 	var newBeaconExpiresAt *time.Time
 	if beaconActivated {
-		targetExp := now.Add(BeaconBuffDuration)
+		targetExp := now.Add(beaconDuration)
 		if beaconExpiresAt != nil && beaconExpiresAt.After(targetExp) {
 			exp := *beaconExpiresAt
 			newBeaconExpiresAt = &exp
@@ -1092,7 +1096,11 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 			distanceGained *= 1.0 + float64(buffs.WalkDistancePct)/100.0
 		}
 		if distanceGained > 0 && ownHomeLevel >= 2 && ownHomeH3 != "" {
-			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= HomeStrideRangeHex {
+			strideRange := HomeStrideRangeHex
+			if ownHomeLevel >= 5 {
+				strideRange = HomeStrideRangeHexLv5
+			}
+			if d, dErr := geo.GridDistance(currentH3, ownHomeH3); dErr == nil && d <= strideRange {
 				distanceGained *= 1.25
 			}
 		}

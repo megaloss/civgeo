@@ -10,7 +10,11 @@ import (
 // for a player based on their personal Home Hut level.
 func BackpackCapForHomeLevel(homeLevel int) int {
 	switch {
-	case homeLevel >= 4:
+	case homeLevel >= 6:
+		return 1000
+	case homeLevel == 5:
+		return 800
+	case homeLevel == 4:
 		return 600
 	case homeLevel == 3:
 		return 450

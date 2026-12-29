@@ -16,7 +16,9 @@ func TestBackpackCapForHomeLevel(t *testing.T) {
 		{2, 350},
 		{3, 450},
 		{4, 600},
-		{5, 600},
+		{5, 800},
+		{6, 1000},
+		{7, 1000},
 	}
 	for _, tc := range cases {
 		if got := BackpackCapForHomeLevel(tc.level); got != tc.want {

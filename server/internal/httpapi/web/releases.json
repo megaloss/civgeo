@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.28.0",
+    "build": 48,
+    "date": "2026-12-29",
+    "title": "Home Hut Levels 5 & 6: Grand Manor & Starlight Sanctuary",
+    "highlights": [
+      "Extended Home Hut progression to Level 5 — Grand Manor (Era V + Steam Workshops, 8⚡: 400 Science, 120 Wood, 100 Stone, 40 Coal, 500 Coins, 4 Relics incl. 1 Rare) unlocking Relic Display Slot #3, Backpack 800, Housing +13 Pop, Build Radius 14, and expanded Neighborhood Stride (k <= 8).",
+      "Added Level 6 — Starlight Sanctuary (Era VIII Starlight, 15⚡: 900 Science, 250 Wood, 200 Stone, 100 Coal, 1,250 Coins, 5 Relics incl. 2 Rare) unlocking Relic Display Slot #4, Backpack 1,000, Housing +18 Pop, Build Radius 16, and a 45-minute Starlight Beacon aura.",
+      "Generated two new Minish Cap cel-art Home sprites (struct_hut_lv5 & struct_hut_lv6) and expanded Upgrade HQ to display full resource, Coin, Era, and Tech requirements."
+    ]
+  },
+  {
     "version": "0.27.0",
     "build": 47,
     "date": "2026-12-29",

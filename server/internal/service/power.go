@@ -25,9 +25,19 @@ const (
 )
 
 // StructurePowerDemand returns the hourly electricity draw (in ⚡) for a structure.
-// Lv.1 and Lv.2 structures always require 0 power; Lv.3+ require 5–12 ⚡.
+// Lv.1 and Lv.2 structures always require 0 power; Lv.3+ require 5–12 ⚡, and Home Lv.5/Lv.6 draw 8/15 ⚡.
 func StructurePowerDemand(kind string, level int) float64 {
-	if level < 3 || kind == "hut" || kind == "power_plant" || kind == "warehouse" {
+	if kind == "hut" {
+		switch {
+		case level >= 6:
+			return 15
+		case level == 5:
+			return 8
+		default:
+			return 0
+		}
+	}
+	if level < 3 || kind == "power_plant" || kind == "warehouse" {
 		return 0
 	}
 	switch kind {
