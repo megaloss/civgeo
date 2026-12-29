@@ -2,6 +2,7 @@
 
 ## Open Items
 
+* [ ] **Structure Ownership Map Ring (Android-Only)**: Differentiate structure ownership directly on the existing `structures-halo-layer` ground ring (`GeoJsonBuilder.kt` + `WorldMapScreen.kt`, ring-only with zero extra floating badges): crisp antique-gold ring (`#E0A800`, bolder stroke) for structures you own/Steward (your Home Hut, `stewardId == you`, or sole builder), soft teal ring (`#2B8A9C`) for co-owned structures (`myShareScore > 0`), and a quieter ivory ring (`#FFFDF4`, thinner/softer) for teammates' structures.
 * [ ] **Weekly Co-op Project History & Rollover Visibility**: Add a countdown to the Monday `00:00 UTC` rollover on the active Weekly Project card, display a compact **Past Weekly Projects** history (last 3–4 weeks with `Completed` / `Expired` badge, final progress, and player contribution) in the Town Hub **Co-op** tab (`GetSocialHub` + `SocialHubSheet.kt`), implement a **66% salvage refund on expiry** (when a weekly project rolls over unfinished, mark it `expired`, automatically refund `ROUND(amount * 0.66)` of each contributor's donated Wood/Stone/Food soft-overflow safe into Backpack guarded by `reward_claimed`, and log a Town Chronicle rollover entry), and add **active-player target scaling** (scale weekly resource targets to `active_players_72h` with a small-group floor so small factions can realistically complete projects while scaling up as the faction grows).
 
 * [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
