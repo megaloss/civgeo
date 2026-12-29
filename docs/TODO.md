@@ -2,22 +2,16 @@
 
 ## Open Items
 
-* [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.26.0`)**:
+* [ ] **Home Hut Levels 5 & 6 (`Grand Manor` & `Starlight Sanctuary`) (`v0.28.0+`)**:
+  * **Lv.5 — Grand Manor** (Era V `Sovereign` + `steam_workshops`, draws `8 ⚡`): **`400 Science`, `120 Wood`, `100 Stone`, `40 Coal`, `500 Coins`, `4 Relics (1 Rare)`**; unlocks **3rd daily Relic slot**, **Backpack `800`**, **Housing `+13 Pop`**, **Build Radius `14`**, expanded Neighborhood Stride (`+25%` walk credit within `k <= 8`), and new `struct_hut_lv5.png` sprite.
+  * **Lv.6 — Starlight Sanctuary** (Era VIII `Starlight`, draws `15 ⚡`): **`900 Science`, `250 Wood`, `200 Stone`, `100 Coal`, `1,250 Coins`, `5 Relics (2 Rare)`**; unlocks **4th Relic slot** (or 1 permanent favorite slot), **Backpack `1,000`**, **Housing `+18 Pop`**, **Build Radius `16`**, upgraded **Starlight Beacon** (`+15%` Era for `45m`), and new `struct_hut_lv6.png` sprite.
+
+* [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.28.0+`)**:
   * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
   * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
   * **Weekly Crown Auction**: Server-seeded Sunday `06:00 CET` auction offering 1–2 special items (unowned Relic or *Golden Hour Elixir*) so small groups still get exciting weekly bidding wars.
 
-* [ ] **Long-Term Depth & Endgame Expansion (`v0.27.0+`)**:
-  * **Eras VIII–X, Endless Ascension & 6 Mastery Techs**: Extend Era ladder past `10,000` (`Era 7 — Eternal`) to **Era 8 — Starlight (`20,000`)**, **Era 9 — Mythic (`40,000`)**, **Era 10 — Celestial (`75,000`)**, and **Endless Ascension (`100,000+`, `+25,000` per tier)**; add 6 walk-to-research Mastery Techs (*Master Forester*, *Master Architect*, *Master Alchemist*, *Grand Navigator*, *Astral Cartography*, *Celestial Crown*, `60–100 km` mandatory walk each).
-  * **Per-User Electricity Grid (Option A — Connected Territory + Nearest-First)**:
-    * **Lv.1 & Lv.2** structures require `0 ⚡`; **Lv.3+** electricity-driven structures draw **`5–12 ⚡`** each from their major owner's personal grid.
-    * **Nearest-First Allocation**: Power flows along the owner's connected territory chain; Lv.3+ structures are sorted closest-to-furthest from the owner's active fueled Power Plants (tie-break: highest level, then oldest). Surplus stays powered; only the furthest buildings pause passive output with an **Unpowered `⚡`** badge (no decay).
-    * **New `power_plant` Structure Line** (+ new sprites & *Lightning Gremlins*/*Boiler Jam* calamities):
-      * **Lv.1 Wood-Fired Boiler** (Era V `steam_workshops`): `+15 ⚡` while fueled with Wood (`1 Wood = 1h`, `120 Wood` hopper).
-      * **Lv.2 Coal Power Station** (Era VI `electric_mobility`): `+35 ⚡` while fueled with Coal (`1 Coal = 3h`, `120 Coal` hopper; Wood emergency fallback at `0.5×`).
-      * **Lv.3 Solar Array + Battery Bank** (Era VII `arcology_grid`): Clean fuel-free power tied to **real `Europe/Amsterdam` day/night** (`+60 ⚡` peak daytime, `0 ⚡` night) charging a personal **Battery Bank (`240 ⚡·h`)** to carry buildings overnight.
-      * **Lv.4 Starlight Core** (Era VIII+): Massive clean output (`+120 ⚡`) for Lv.4/Lv.5 megastructures.
-  * **New Resource — Coal (`coal`)**: Added to player inventory/Backpack/Warehouse, Shared Market Board & Wanted Orders, NPC vendor, and **weekly rotating `ore_coal` nodes** (urban/rock biomes) with original storybook cel-art sprites.
+* [ ] **Long-Term Depth & Endgame Expansion (`v0.28.0+`)**:
   * **Structure Levels 4 & 5 (Major-Owner Scaffolding)**: Extend `farm`, `workshop`, `academy`, `harbor`, `market`, `watchtower`, `outpost`, `monument`, and `warehouse` (currently max Lv.3; Warehouse Lv.2) with two-step major-owner scaffolding upgrades requiring Era V–VII techs, Electricity, unconsumed `ancient_ruin`/`rare_relic` claims, heavy Wood/Stone/Coal/Coins, higher Housing Population bonuses, expanded Market Boost caps/discounts & Daily Bargains, bigger Warehouse lockers, and new original storybook cel-art sprites.
   * **Rotating Monthly Faction Wonders**: Add recurring co-op mega-projects (*Clockwork Lighthouse*, *Royal Botanical Dome*, *Great Canal Aqueduct*) beyond the 3 one-time Wonders (`great_windmill`, `grand_observatory`, `horizon_spire`) as endless late-game resource/Coin/Granary sinks with Hall of Fame seasons.
   * **Explorer Mastery Badges & Profile Showcase**: Track lifetime milestones (`100 / 250 / 500 km`, `500 / 1,000` unique hexes, `31/31` Relic Vault, calamities fixed, trails finished, Market orders/auctions completed) and display badges on the **Town Hub Stats** tab and shareable parchment PNG card.
