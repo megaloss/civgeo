@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"time"
 
 	"civ-server/internal/domain"
 )
@@ -89,4 +92,41 @@ func loadPlayerHomeLevel(ctx context.Context, q querier, homeStructureID *string
 		return 0
 	}
 	return level
+}
+
+// FitsInBackpack reports whether adding gain's physical resources (Food + Wood + Stone + Coal)
+// stays within the player's Backpack cap. Pure Science gains always fit.
+func FitsInBackpack(current, gain domain.Resources, cap int) bool {
+	gainPhysical := PhysicalResourceTotal(gain)
+	if gainPhysical <= 0 || cap <= 0 {
+		return true
+	}
+	return PhysicalResourceTotal(current)+gainPhysical <= cap
+}
+
+func loadPlayerBackpackCap(ctx context.Context, q querier, playerID string, now time.Time) int {
+	var homeID *string
+	if err := q.QueryRow(ctx, `SELECT home_structure_id::text FROM players WHERE id = $1`, playerID).Scan(&homeID); err != nil {
+		return BackpackCapForHomeLevel(0)
+	}
+	cap := BackpackCapForHomeLevel(loadPlayerHomeLevel(ctx, q, homeID))
+	if buffs, _, err := loadPlayerActiveBuffs(ctx, q, playerID, nil, now); err == nil {
+		cap += buffs.BackpackCapBonus
+	}
+	return cap
+}
+
+func checkBackpackFits(ctx context.Context, q querier, playerID string, current, gain domain.Resources, now time.Time) error {
+	if PhysicalResourceTotal(gain) <= 0 {
+		return nil
+	}
+	cap := loadPlayerBackpackCap(ctx, q, playerID, now)
+	if !FitsInBackpack(current, gain, cap) {
+		return newAppError(
+			http.StatusConflict,
+			"backpack_full",
+			fmt.Sprintf("Backpack full (%d/%d) — deposit resources in a Warehouse or spend them first", PhysicalResourceTotal(current), cap),
+		)
+	}
+	return nil
 }

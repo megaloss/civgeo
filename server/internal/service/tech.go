@@ -1105,6 +1105,11 @@ func (s *WorldService) CancelTechResearch(ctx context.Context, playerID string) 
 
 	var curRes domain.Resources
 	_ = json.Unmarshal(resRaw, &curRes)
+	if paidFood > 0 {
+		if err := checkBackpackFits(ctx, tx, playerID, curRes, domain.Resources{Food: paidFood}, time.Now().UTC()); err != nil {
+			return ResearchTechResponse{}, err
+		}
+	}
 	curRes.Science += paidSci
 	curRes.Food += paidFood
 	coins += paidCoins

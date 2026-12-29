@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.yurick.civ.data.LeaderboardEntryDto
 import nl.yurick.civ.data.PlayerProfile
@@ -90,8 +91,17 @@ fun SocialHubSheet(
                     Tab(
                         selected = tabIndex == idx,
                         onClick = { tabIndex = idx },
-                        text = { Text(label, maxLines = 1) },
-                    )
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (tabIndex == idx) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                        )
+                    }
                 }
             }
 

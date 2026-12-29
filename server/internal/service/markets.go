@@ -923,6 +923,9 @@ func (s *MarketService) BuyListing(ctx context.Context, buyerID, structureID str
 			return BuyListingResponse{}, fmt.Errorf("debit buyer for relic: %w", err)
 		}
 	} else {
+		if err := checkBackpackFits(ctx, tx, buyerID, buyer.res, addResourceAmount(domain.Resources{}, listing.Resource, listing.Qty), time.Now().UTC()); err != nil {
+			return BuyListingResponse{}, err
+		}
 		buyerRes, ok := addResourceAmountChecked(buyer.res, listing.Resource, listing.Qty)
 		if !ok {
 			return BuyListingResponse{}, invalidTradeSize("purchase would overflow buyer resources")
@@ -1048,6 +1051,9 @@ func (s *MarketService) CancelListing(ctx context.Context, sellerID, structureID
 	} else {
 		if _, err := validateMarketResource(listing.Resource); err != nil {
 			return CancelListingResponse{}, fmt.Errorf("listing contains an invalid resource: %w", err)
+		}
+		if err := checkBackpackFits(ctx, tx, sellerID, res, addResourceAmount(domain.Resources{}, listing.Resource, listing.Qty), time.Now().UTC()); err != nil {
+			return CancelListingResponse{}, err
 		}
 		newRes, ok := addResourceAmountChecked(res, listing.Resource, listing.Qty)
 		if !ok {
@@ -1409,6 +1415,9 @@ func (s *MarketService) NPCBuy(ctx context.Context, playerID, structureID, resou
 	units, ok := checkedMulPositive(batches, NPCTradeBatchSize)
 	if !ok {
 		return NPCTradeResponse{}, invalidTradeSize("trade size is too large")
+	}
+	if err := checkBackpackFits(ctx, tx, playerID, res, addResourceAmount(domain.Resources{}, resName, units), time.Now().UTC()); err != nil {
+		return NPCTradeResponse{}, err
 	}
 	newRes, ok := addResourceAmountChecked(res, resName, units)
 	if !ok {

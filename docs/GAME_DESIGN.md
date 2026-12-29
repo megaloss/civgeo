@@ -644,3 +644,18 @@ Extends personal Home Hut progression beyond Lv.4 (`Citadel`) into mid/late-game
 
 * `player_relic_slots.slot_index` expands via migration `030` from `1..2` to **`1..4`** (Slot 1 at Lv.3, Slot 2 at Lv.4, Slot 3 at Lv.5, Slot 4 at Lv.6). All slots continue to refresh daily at `06:00 CET`.
 * Coins spent on Home upgrades are logged in `coin_ledger` under `source = 'home_upgrade'`.
+
+## 19. Backpack Capacity Enforcement & Fair Soft-Overflow (v0.28.1)
+
+Prevents using free escrow or Market purchases as an unlimited workaround around **Warehouses**, while keeping earned/involuntary payouts fair:
+
+* **Enforced (`409 backpack_full` when physical `Food + Wood + Stone + Coal` would exceed Backpack cap)**:
+  * Manual Market `CancelListing` (non-relic).
+  * `CancelBlueprint` (cancelling owner's refund).
+  * `CancelStructureUpgrade` (cancelling owner's refund).
+  * `CancelResearch` (when `paid_food > 0`).
+  * Voluntary Market purchases: `NPCBuy` (physical resources), `BuyListing` (non-relic physical resources), and fixed-resource Daily Bargains (`ClaimMarketSpecial`).
+* **Fair Soft-Overflow (allowed above Backpack cap so earned/offline items are never lost)**:
+  * Era milestone rewards, Findings/Caches, Wandering Spawns, Daily Contracts, 3-Beacon Trail Chests, and Lucky Mystery Crates.
+  * Passive structure owner payouts when a teammate collects, Structure Buyout seller payouts, Wanted Buy Order offline buyer deliveries, 72h listing auto-expiry, account-reset teammate refunds, non-cancelling co-op contributor refunds on blueprint/upgrade cancel, and Demolish 25% salvage.
+* **Town Hub Tab Strip**: Uses compact horizontal padding and `labelMedium` with `softWrap = false` so all 5 tabs (`Daily`, `Co-op`, `Feed`, `Ranks`, `Stats`) render cleanly without clipping `"Co-op"` on narrow phone screens.

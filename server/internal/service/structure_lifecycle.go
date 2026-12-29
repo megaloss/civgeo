@@ -460,6 +460,11 @@ func (s *StructureService) CancelBlueprint(ctx context.Context, playerID, struct
 		if err := json.Unmarshal(raw, &res); err != nil {
 			return CancelBlueprintResponse{}, err
 		}
+		if pid == playerID {
+			if err := checkBackpackFits(ctx, tx, pid, res, refunds[pid], time.Now().UTC()); err != nil {
+				return CancelBlueprintResponse{}, err
+			}
+		}
 		newRes, ok := addResourcesChecked(res, refunds[pid])
 		if !ok {
 			return CancelBlueprintResponse{}, invalidTradeSize("refund would overflow contributor resources")

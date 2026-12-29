@@ -511,6 +511,9 @@ func (s *MarketService) ClaimMarketSpecial(ctx context.Context, playerID, struct
 
 	if chosen.Kind == "bargain" {
 		gainRes = addResourceAmount(gainRes, chosen.Resource, chosen.Qty)
+		if err := checkBackpackFits(ctx, tx, playerID, res, gainRes, now); err != nil {
+			return ClaimMarketSpecialResponse{}, err
+		}
 		summary = fmt.Sprintf("Bought %s (%d %s)!", chosen.Title, chosen.Qty, chosen.Resource)
 	} else {
 		// Lucky Mystery Crate roll.

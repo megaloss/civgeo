@@ -2,7 +2,6 @@
 
 ## Open Items
 
-* [ ] **Town Hub `"Co-op"` Tab Truncation Fix**: Fix `"Co-op"` clipping to `"Co-o"` in the 5-tab `TabRow` (`Daily`, `Co-op`, `Feed`, `Ranks`, `Stats`) in `SocialHubSheet.kt` by tightening horizontal tab padding / using `labelSmall` (`softWrap = false`) or a compact/scrollable tab strip so all 5 tab labels render cleanly on narrow phone screens.
 * [ ] **Weekly Co-op Project History & Rollover Visibility**: Add a countdown to the Monday `00:00 UTC` rollover on the active Weekly Project card, display a compact **Past Weekly Projects** history (last 3–4 weeks with `Completed` / `Expired` badge, final progress, and player contribution) in the Town Hub **Co-op** tab (`GetSocialHub` + `SocialHubSheet.kt`), implement a **66% salvage refund on expiry** (when a weekly project rolls over unfinished, mark it `expired`, automatically refund `ROUND(amount * 0.66)` of each contributor's donated Wood/Stone/Food soft-overflow safe into Backpack guarded by `reward_claimed`, and log a Town Chronicle rollover entry), and add **active-player target scaling** (scale weekly resource targets to `active_players_72h` with a small-group floor so small factions can realistically complete projects while scaling up as the faction grows).
 
 * [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
@@ -26,6 +25,8 @@
 ---
 
 ## Recently Completed
+
+* [x] **v0.28.1 (Build 49) — Backpack Cap Hardening & Town Hub `"Co-op"` Tab Fix** (`GAME_DESIGN.md`, `backpack.go`, `markets.go`, `market_phase1.go`, `structure_lifecycle.go`, `structure_upgrades.go`, `tech.go`, `v021_test.go`, `SocialHubSheet.kt`, `WorldMapScreen.kt`, `build.gradle.kts`, `releases.json`): Enforced `409 backpack_full` via `checkBackpackFits` on voluntary escrow cancels (manual `CancelListing`, cancelling owner's `CancelBlueprint`/`CancelStructureUpgrade`, `CancelResearch` with `paid_food > 0`) and Market purchases (`NPCBuy`, non-relic `BuyListing`, Daily Bargains) while keeping earned/involuntary payouts soft-overflow; fixed `"Co-op"` tab truncation in `SocialHubSheet.kt` using compact `labelMedium` content-lambda tabs.
 
 * [x] **v0.28.0 (Build 48) — Home Hut Levels 5 & 6 (`Grand Manor` & `Starlight Sanctuary`)** (`GAME_DESIGN.md`, `030_home_levels_5_and_6.sql`, `models.go`, `home.go`, `backpack.go`, `economy_service.go`, `power.go`, `world_service.go`, `home_test.go`, `generate_sprite_catalog.py`, `ApiModels.kt`, `GeoJsonBuilder.kt`, `WorldMapScreen.kt`, `ActionSheets.kt`, `V022UiHelpersTest.kt`, `build.gradle.kts`, `releases.json`, `SPRITE_CATALOG.md`): Expanded `player_relic_slots.slot_index` to `1..4`, added Lv.5 (`Grand Manor`, `500c`, `40 Coal`, `8⚡`, Slot #3, Pack `800`, `+13 Pop`, reach `14`, Stride `k<=8`) and Lv.6 (`Starlight Sanctuary`, `1,250c`, `100 Coal`, `15⚡`, Slot #4, Pack `1,000`, `+18 Pop`, reach `16`, `45m` Starlight Beacon), generated `struct_hut_lv5.png` & `struct_hut_lv6.png`, and updated Upgrade HQ & Relic Slot UI.
 

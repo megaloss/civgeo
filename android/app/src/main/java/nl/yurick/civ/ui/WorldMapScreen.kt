@@ -1098,9 +1098,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Home Hut now upgrades to Level 5 (Grand Manor) and Level 6 (Starlight Sanctuary) with brand-new artwork!",
-    "Unlock Relic Display Slots 3 & 4, bigger Backpacks (800 / 1,000), wider build reach, more Housing, and a longer Starlight Beacon aura.",
-    "Upgrading past Level 4 uses Science, Wood, Stone, Coal, Coins, and Relics, and draws power from your personal Electricity Grid.",
+    "Fixed the Town Hub 'Co-op' tab label getting cut off on compact screens.",
+    "Backpack capacity is now checked when buying resources at Markets or cancelling your own listings, blueprints, upgrades, and Food research — use Warehouses for extra storage.",
+    "Rewards, findings, passive structure payouts, and expired listings still safely overflow so you never lose earned supplies.",
 )
 
 @Composable

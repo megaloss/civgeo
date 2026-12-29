@@ -101,3 +101,21 @@ func TestScaleAutopilotResources(t *testing.T) {
 		t.Fatalf("scale 1.0 should preserve exact values: %+v", full)
 	}
 }
+
+func TestFitsInBackpack(t *testing.T) {
+	if !FitsInBackpack(domain.Resources{Food: 100, Wood: 100}, domain.Resources{Stone: 50}, 250) {
+		t.Fatal("exact cap should fit")
+	}
+	if !FitsInBackpack(domain.Resources{Food: 100, Wood: 50}, domain.Resources{Stone: 50}, 250) {
+		t.Fatal("within cap should fit")
+	}
+	if FitsInBackpack(domain.Resources{Food: 100, Wood: 100, Stone: 40}, domain.Resources{Wood: 11}, 250) {
+		t.Fatal("over cap should not fit")
+	}
+	if !FitsInBackpack(domain.Resources{Food: 200, Wood: 100}, domain.Resources{Science: 50}, 250) {
+		t.Fatal("pure science gain should always fit even when over cap")
+	}
+	if FitsInBackpack(domain.Resources{Food: 100, Wood: 100, Stone: 40, Coal: 10}, domain.Resources{Coal: 1}, 250) {
+		t.Fatal("coal must count toward physical backpack cap")
+	}
+}

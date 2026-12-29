@@ -704,6 +704,11 @@ func (s *StructureService) CancelStructureUpgrade(ctx context.Context, playerID,
 		}
 		var pr domain.Resources
 		_ = json.Unmarshal(pRaw, &pr)
+		if pid == playerID {
+			if err := checkBackpackFits(ctx, tx, pid, pr, ref.res, time.Now().UTC()); err != nil {
+				return UpgradeStructureResponse{}, err
+			}
+		}
 		updRaw, _ := json.Marshal(pr.Add(ref.res))
 		if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1, coins = coins + $2 WHERE id = $3`, updRaw, ref.coins, pid); err != nil {
 			return UpgradeStructureResponse{}, err

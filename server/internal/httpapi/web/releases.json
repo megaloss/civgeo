@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.28.1",
+    "build": 49,
+    "date": "2026-12-29",
+    "title": "Backpack Cap Hardening & Town Hub Co-op Tab Fix",
+    "highlights": [
+      "Fixed the Town Hub 'Co-op' tab label getting cut off on compact phone screens by tightening horizontal tab padding and using compact single-line labels.",
+      "Enforced Backpack capacity (409 backpack_full) on voluntary escrow cancellations and Market purchases: manual Market listing cancels, cancelling your own Blueprint/Upgrade scaffolding, cancelling Food research, NPC vendor buys, P2P non-relic buys, and fixed-resource Daily Bargains.",
+      "Preserved fair soft-overflow for earned rewards, Findings/Caches, Trail Chests, Lucky Mystery Crates, passive structure owner payouts, offline Buy Order deliveries, 72h listing auto-expiry, and non-cancelling co-op contributor refunds."
+    ]
+  },
+  {
     "version": "0.28.0",
     "build": 48,
     "date": "2026-12-29",
