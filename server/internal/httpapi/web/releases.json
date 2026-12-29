@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.26.3",
+    "build": 46,
+    "date": "2026-12-29",
+    "title": "Adaptive Top HUD & Resilient Background / Autopilot GPS Handoff",
+    "highlights": [
+      "Restructured the top status bar into full-width rows (identity + controls, dedicated Era badge & next-era progress, compass/pack, and Pop/Granary) so Era Score and long usernames never wrap or squeeze each other.",
+      "Made the resource strip adaptive (compact icons/text on narrow or scaled screens, non-wrapping chips, and compact 10k+/1M+ counts) so Food, Wood, Stone, Coal, Science, Coins, and Relic Vault stay crisp.",
+      "Fixed Pocket Autopilot and Background Exploration GPS handoff: automatic foreground fallback if the background service stops or fails, idempotent start/stop without races, out-of-order response protection, immediate GPS refresh on resume and My Location tap, and background Autopilot/Research notifications."
+    ]
+  },
+  {
     "version": "0.26.2",
     "build": 45,
     "date": "2026-12-28",

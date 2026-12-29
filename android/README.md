@@ -14,11 +14,11 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `MapLibreAuth.kt` — Origin-scoped OkHttp interceptor attaching the active Bearer JWT only to MapLibre requests targeting the configured CivGeo API base URL (never to third-party glyph CDNs).
   * `SessionStore.kt` — `SharedPreferences` persistence for JWT, username, editable Server URL, and `GameSettings`. It stores no map-detail cache.
 * `location/`
-  * `LocationTracker.kt` — Foreground `FusedLocationProviderClient` updates with configurable **High (6s)**, **Balanced (12s)**, and **Saver (25s)** profiles.
+  * `LocationTracker.kt` — Foreground `FusedLocationProviderClient` updates with configurable **High (6s)**, **Balanced (12s)**, and **Saver (25s)** profiles, immediate high-accuracy fix requests (`requestImmediateFix`), and fresh `lastLocation` filtering.
   * `CompassTracker.kt` — Tilt-compensated, display-rotation-aware compass heading without 90° pitch gimbal-lock flips.
   * `AlertNotifier.kt` — Notification channels and vibration/sound alerts filtered by player preferences.
-  * `ExplorationBus.kt` — Process-local `SharedFlow` syncing background GPS updates and stop signals with `GameViewModel`; events carry session identity.
-  * `ExplorationForegroundService.kt` — TargetSDK 35-safe foreground location service with ongoing notification and **Stop** action.
+  * `ExplorationBus.kt` — Process-local `SharedFlow` syncing raw GPS fixes, background GPS responses, error states, and service running state with `GameViewModel`; events carry session identity.
+  * `ExplorationForegroundService.kt` — TargetSDK 35-safe foreground location service with ongoing notification, **Stop** action, idempotent start/stop lifecycle, sequence ordering, and background finding/tech/autopilot alerts.
 * `map/GeoJsonBuilder.kt` — Pure Kotlin GeoJSON generator for authenticated fog/active H3 boundaries, territory, placement previews, and active-only findings, claimed relics, structures, nearby players, and self marker. Non-active hexes cannot emit terrain or gameplay overlays.
 * `ui/`
   * `MapStateReducer.kt` — Pure cache rules: location replaces whole hex objects; active-to-shrouded transitions purge terrain-dependent findings, structures, claimed relics, nearby players, and selections. Bootstrap replaces the complete hex map.
@@ -28,7 +28,7 @@ See [docs/VISUAL_STYLE.md](../docs/VISUAL_STYLE.md) for the **"Acrylic on Primed
   * `SettingsScreen.kt` — Background exploration, GPS profile, Heading-Up camera, alerts, allowlisted **Tester Feedback** dialog (**Bug Report** / **Idea** with opt-in hex), Server URL, password change, location recovery, away-rule help, gameplay reset, app version, and logout.
   * `MarketSheet.kt` — P2P listings, NPC buy/sell, and Steward tax collection.
   * `ActionSheets.kt` — Existing illustrated building, contribution, harvesting, claiming, wandering-event, lifecycle, Home, Relic (daily `06:00 CET` expiry countdown & 31 unique perks), Granary, **Ready to Collect** passive output preview (25%/75% split & 50% non-owner gate), and private per-player **Warehouse Locker** deposit/withdraw controls.
-  * `WorldMapScreen.kt` — Also houses the top-bar **Auto** Pocket Autopilot toggle pill and **`Pack X/Y`** total backpack capacity counter.
+  * `WorldMapScreen.kt` — Also houses the adaptive full-width top HUD (compact `10k+`/`1M+` counts, non-wrapping Era badge & resource strip via `BoxWithConstraints` + `FlowRow`), **Auto** Pocket Autopilot toggle pill, **`Pack X/Y`** total backpack capacity counter, and automatic foreground/background GPS fallback.
   * `SocialHubSheet.kt` & `StatsShareCard.kt` — 5-tab **Town Hub** bottom sheet (**Daily**, **Co-op**, **Feed**, **Ranks**, **Stats** with player/faction stats & `1080×1350` parchment PNG share card via `FileProvider`).
 
 ## Protected painted cel-art map stack (bottom → top)

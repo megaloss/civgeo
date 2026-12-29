@@ -227,7 +227,7 @@ class V022UiHelpersTest {
         assertTrue(base.copy(unlockedTechs = listOf("steam_workshops")).isCoalUnlocked())
         assertTrue(base.copy(resources = base.resources.copy(coal = 5)).isCoalUnlocked())
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..4)
-        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.any { it.contains("Coal") })
+        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.all { it.isNotBlank() })
     }
 
     @Test
@@ -242,6 +242,5 @@ class V022UiHelpersTest {
         assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 2).contains("+35⚡"))
         assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 3).contains("+60⚡"))
         assertTrue(nl.yurick.civ.ui.structureUpgradePerksSummary("power_plant", 4).contains("+120⚡"))
-        assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.any { it.contains("Power Plant") })
     }
 }

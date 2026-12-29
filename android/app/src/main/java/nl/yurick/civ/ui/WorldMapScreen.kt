@@ -1118,9 +1118,9 @@ private fun TrailCompleteDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Power Plant is now available in the Start Co-op Structure menu once you unlock Steam Workshops!",
-    "Fixed collected Coal disappearing from your inventory and made Coal always wrap cleanly into view in the top resource bar.",
-    "Improved GPS re-anchoring when walking slowly or returning Home after a drive so the status dot turns green promptly.",
+    "Improved the top status bar layout so your Era badge, Era Score, and all resources (including Coal) stay crisp and never wrap awkwardly on narrow screens.",
+    "Fixed GPS handoff when switching Pocket Autopilot or Background Exploration on and off so your location keeps updating smoothly with automatic fallback.",
+    "Tapping the My Location button or returning from the background now requests a fresh GPS fix right away, and background mode delivers Autopilot and Research alerts.",
 )
 
 @Composable
