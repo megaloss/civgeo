@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.27.0",
+    "build": 47,
+    "date": "2026-12-29",
+    "title": "Framed Walking HUD, Resource Medallions & Soft Cloud Fog",
+    "highlights": [
+      "Rebuilt the map screen into a clean 3-zone framed layout: slim docked Top Bar (identity, GPS dot with Refresh GPS option, Era pill + 2.5dp gold progress bar, and single-line resource strip), unobstructed center Map, and docked thumb-zone Bottom Footer (Pack/Pop/Granary + Famine/Build-Home status strip and Hub, Tech, Auto, Home, Locate buttons).",
+      "Kept MapLibre attribution cleanly above the footer and replaced the overlapping 4-FAB column with a single compact Compass pill and centered Quick-Action pill.",
+      "Boosted map and resource readability with calmer low-contrast base tiles, softer hex grid lines, opaque ivory resource medallions with drop shadows and golden in-range rims, and larger resource icons at walking zoom.",
+      "Softened Fog of War and Shroud boundaries into wide, rounded Gaussian-blurred warm-mist cloud edges while keeping strict opaque fog masking intact."
+    ]
+  },
+  {
     "version": "0.26.3",
     "build": 46,
     "date": "2026-12-29",

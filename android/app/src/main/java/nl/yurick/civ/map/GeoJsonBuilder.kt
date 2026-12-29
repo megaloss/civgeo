@@ -297,6 +297,7 @@ object GeoJsonBuilder {
         occupiedH3: Set<String>,
         nowEpochMs: Long = System.currentTimeMillis(),
         seasonTheme: String = "",
+        inRangeH3: Set<String> = emptySet(),
     ): String {
         val features = buildJsonArray {
             for (hex in hexes) {
@@ -323,6 +324,7 @@ object GeoJsonBuilder {
                             put("h3_index", hex.h3Index)
                             put("sprite", seasonalIcon(sprite, seasonTheme))
                             put("action_label", actionLabel)
+                            put("is_in_range", hex.h3Index in inRangeH3)
                         },
                     ),
                 )

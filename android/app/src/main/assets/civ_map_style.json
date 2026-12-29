@@ -27,8 +27,10 @@
       "source": "overworld-tiles",
       "paint": {
         "raster-fade-duration": 150,
-        "raster-saturation": -0.15,
-        "raster-brightness-max": 0.96
+        "raster-saturation": -0.38,
+        "raster-contrast": -0.16,
+        "raster-brightness-min": 0.08,
+        "raster-brightness-max": 0.94
       }
     }
   ]

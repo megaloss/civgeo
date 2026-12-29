@@ -623,3 +623,12 @@ CivGeo supports purely visual, server-controlled seasonal themes driven by the `
 
 ### Next Iterations
 * **Multi-Faction Territory Control**: Rival factions (optionally grouped by Kin) contesting `Outpost` borders.
+
+## 17. Framed Walking HUD, Map Readability & Soft Cloud Fog (v0.27.0)
+
+* **Framed Walking HUD**: Splits the map screen into three clean docked zones so buttons never cover gameplay or collide with Android navigation controls:
+  * **Docked Top Bar** (`statusBarsPadding`, warm parchment `#F6F0E2`): Row 1 holds Kin avatar, ellipsizing username, GPS status dot (with one-tap `"Refresh GPS now"` when amber/red), optional `BG` badge, antique-gold **Era pill** (toggles the expandable stats drawer), expand chevron, refresh, and settings. Directly underneath sits a **2.5dp gold Era progress bar** and Row 2's single-line adaptive **resource strip** (Food, Wood, Stone, era-gated Coal, Science, Coins, Relic Vault).
+  * **Framed Center Map** (`weight(1f)`): Completely unobstructed edges with MapLibre attribution cleanly above the footer. Only the compact **Compass** pill (bottom-right), contextual **Quick-Action** pill / Relocate banner (bottom-center), active Trail card, and snackbars float over the map.
+  * **Docked Bottom Footer** (`navigationBarsPadding` above `◁ ○ □`, warm parchment `#F6F0E2`): Thin 1-line status strip showing **`Pack X/Y • Pop N • Granary X/Y (-F/h)`** (turning crimson for Famine or amber for Build Home onboarding, hidden on short viewports `< 520dp`) above 5 evenly spaced thumb-zone buttons: **Hub** (red badge), **Tech** (green badge), **Auto** / **Auto ON** (center green pill toggle), **Home**, and **Locate**.
+* **Map & Resource Readability**: Softens background tiles (`raster-saturation: -0.38`, `raster-contrast: -0.16`, `raster-brightness-min: 0.08`, `hex-outline` opacity `0.12`) so painted houses and lawns recede behind interactive tokens. Unoccupied ready resource nodes sit on opaque warm-ivory **"board-game" medallions** (`#FFFDF4` at `0.95` opacity) with soft drop shadows and crisp umber rims (gold when within `k <= 1` harvest reach), scaled larger around walking zoom (`z15–16`).
+* **Soft Cloud Fog Edges**: Replaces the harsh dark brown `fog-edge-shadow` border with wide, rounded Gaussian-blurred warm-mist layers (`#EAE4D4` / `#E6DFCE`, `LINE_JOIN_ROUND`, `Opacity(1.0f)` preserved so strict fog masking never leaks terrain).
