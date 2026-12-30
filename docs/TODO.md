@@ -2,6 +2,8 @@
 
 ## Open Items
 
+* [ ] **Calamity Cleared Celebration Modal & Artwork**: Replace the plain text popup when a player resolves a calamity with a storybook celebration card/modal featuring custom cel-art / calamity illustration, the funny resolution story, and reward badges (`+15c`, `+15 Era`, Steward equity).
+* [ ] **Mirror Majority-Owner Upgrade Equity Check on Android (`ActionSheets.kt`)**: Update `isStructureMajorOwner` on the next APK release to rank by total equity score (`wood + stone + food + granary_food_fed * 1.5`) first to match server `resolveMajorOwnerID`.
 * [ ] **Structure Ownership Map Ring (Android-Only)**: Differentiate structure ownership directly on the existing `structures-halo-layer` ground ring (`GeoJsonBuilder.kt` + `WorldMapScreen.kt`, ring-only with zero extra floating badges): crisp antique-gold ring (`#E0A800`, bolder stroke) for structures you own/Steward (your Home Hut, `stewardId == you`, or sole builder), soft teal ring (`#2B8A9C`) for co-owned structures (`myShareScore > 0`), and a quieter ivory ring (`#FFFDF4`, thinner/softer) for teammates' structures.
 * [ ] **Weekly Co-op Project History & Rollover Visibility**: Add a countdown to the Monday `00:00 UTC` rollover on the active Weekly Project card, display a compact **Past Weekly Projects** history (last 3–4 weeks with `Completed` / `Expired` badge, final progress, and player contribution) in the Town Hub **Co-op** tab (`GetSocialHub` + `SocialHubSheet.kt`), implement a **66% salvage refund on expiry** (when a weekly project rolls over unfinished, mark it `expired`, automatically refund `ROUND(amount * 0.66)` of each contributor's donated Wood/Stone/Food soft-overflow safe into Backpack guarded by `reward_claimed`, and log a Town Chronicle rollover entry), and add **active-player target scaling** (scale weekly resource targets to `active_players_72h` with a small-group floor so small factions can realistically complete projects while scaling up as the faction grows).
 
@@ -26,6 +28,8 @@
 ---
 
 ## Recently Completed
+
+* [x] **Coal Steward Bonus Fix & Upgrade Ownership Alignment (Server-Only)** (`GAME_DESIGN.md`, `shares.go`, `structure_upgrades.go`, `power_test.go`): Included `Coal: boostInt20(base.Coal)` in `ApplyStewardHarvestBonus` (fixing dropped `ore_coal` harvests inside Steward territory), aligned `resolveMajorOwnerID` with total Steward equity score (`wood + stone + food + granary_food_fed * 1.5`), and credited dropped Coal in live DB (`Tom +35`, `yurick +16`).
 
 * [x] **Granary Capacity Scaling, +20% Farm Harvest Tithe & `HexFirstDiscovered` Banner Fix (Server-Only)** (`GAME_DESIGN.md`, `economy_service.go`, `structure_service.go`, `visibility.go`, `economy_test.go`): Scaled Faction Granary cap by active structure levels (Outpost `+150/250/400`, Monument `+250/400/600`, Farm `+50/100/150`, Home Hut `+25 × level`); added an active `+20%` Farm Harvest Tithe (min `1`, capped at `granary_cap`, clears Famine) on physical Farm harvests; removed `HexFirstDiscovered` from `regionEventPublicFields` to stop `"HexFirstDiscovered nearby"` banner spam on location pings.
 

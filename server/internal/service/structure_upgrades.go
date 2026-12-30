@@ -213,8 +213,8 @@ func resolveMajorOwnerID(ctx context.Context, tx pgx.Tx, structureID, fallbackBu
 		SELECT player_id::text
 		FROM structure_shares
 		WHERE structure_id = $1 AND (wood + stone + food) > 0
-		ORDER BY (wood + stone + food) DESC,
-		         (wood + stone + food + granary_food_fed * 1.5) DESC,
+		ORDER BY (wood + stone + food + granary_food_fed * 1.5) DESC,
+		         (wood + stone + food) DESC,
 		         updated_at ASC,
 		         player_id ASC
 		LIMIT 1

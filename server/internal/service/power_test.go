@@ -199,6 +199,10 @@ func TestPowerPlantRefuelUnpoweredAndCoalMarketPostgres(t *testing.T) {
 
 func TestCoalPreservedAcrossHarvestBonusHelpers(t *testing.T) {
 	base := domain.Resources{Food: 4, Wood: 5, Stone: 6, Coal: 5, Science: 2}
+	stew, stewApplied := ApplyStewardHarvestBonus(domain.Resources{Coal: 5})
+	if !stewApplied || stew.Coal != 6 {
+		t.Fatalf("ApplyStewardHarvestBonus dropped/wrong coal: applied=%v got=%d want 6 (%+v)", stewApplied, stew.Coal, stew)
+	}
 	pct := ApplyPercentBonus(base, 20)
 	if pct.Coal != 6 {
 		t.Fatalf("ApplyPercentBonus dropped/wrong coal: got %d want 6 (%+v)", pct.Coal, pct)

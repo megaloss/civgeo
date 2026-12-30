@@ -107,6 +107,7 @@ func ApplyStewardHarvestBonus(base domain.Resources) (domain.Resources, bool) {
 		Food:    boostInt20(base.Food),
 		Wood:    boostInt20(base.Wood),
 		Stone:   boostInt20(base.Stone),
+		Coal:    boostInt20(base.Coal),
 		Science: boostInt20(base.Science),
 	}
 	return boosted, boosted != base
