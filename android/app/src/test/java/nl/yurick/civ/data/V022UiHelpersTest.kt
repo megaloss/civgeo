@@ -149,12 +149,34 @@ class V022UiHelpersTest {
                 StructureShareDto(playerId = "feeder", username = "feeder", wood = 0, stone = 0, granaryFoodFed = 500),
             ),
         )
-        assertTrue(nl.yurick.civ.ui.isStructureMajorOwner(shared, "major"))
-        org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureMajorOwner(shared, "minor"))
+        assertTrue(nl.yurick.civ.ui.isStructureMajorOwner(shared, "minor"))
+        org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureMajorOwner(shared, "major"))
         org.junit.Assert.assertFalse(nl.yurick.civ.ui.isStructureMajorOwner(shared, "feeder"))
 
         val legacy = shared.copy(contributors = emptyList())
         assertTrue(nl.yurick.civ.ui.isStructureMajorOwner(legacy, "minor"))
+
+        assertEquals(
+            "owner",
+            nl.yurick.civ.map.GeoJsonBuilder.structureOwnershipRole(
+                shared.copy(stewardId = "minor"),
+                "minor",
+            ),
+        )
+        assertEquals(
+            "co_owner",
+            nl.yurick.civ.map.GeoJsonBuilder.structureOwnershipRole(
+                shared.copy(stewardId = "minor", myShareScore = 50.0),
+                "major",
+            ),
+        )
+        assertEquals(
+            "other",
+            nl.yurick.civ.map.GeoJsonBuilder.structureOwnershipRole(
+                shared.copy(stewardId = "minor", myShareScore = 0.0),
+                "outsider",
+            ),
+        )
 
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.size in 2..6)
         assertTrue(nl.yurick.civ.ui.CURRENT_VERSION_WHATS_NEW.all { it.isNotBlank() })

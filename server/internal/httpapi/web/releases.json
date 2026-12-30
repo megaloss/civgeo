@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.28.2",
+    "build": 50,
+    "date": "2026-12-30",
+    "title": "Calamity Celebration Modal, Ownership Map Rings & Equity-Aligned Upgrades",
+    "highlights": [
+      "Added a storybook Calamity Cleared celebration dialog featuring a framed cel-art illustration, the funny resolution story card, and reward badges (+Coins, +Era, +Steward Equity).",
+      "Structures on the map now show ownership directly on their ground ring: antique gold for structures you own or Steward, soft teal for shared equity, and subtle ivory for teammates.",
+      "Aligned Android's upgrade eligibility check with total Steward equity so majority stewards see and can start upgrades immediately."
+    ]
+  },
+  {
     "version": "0.28.1",
     "build": 49,
     "date": "2026-12-29",

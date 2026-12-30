@@ -2314,8 +2314,8 @@ internal fun isStructureMajorOwner(structure: StructureDto, playerId: String): B
     if (funders.isEmpty()) return structure.builderId == playerId
     val major = funders.maxWithOrNull(
         compareBy<StructureShareDto>(
-            { it.wood + it.stone + it.food },
             { it.wood + it.stone + it.food + it.granaryFoodFed * 1.5 },
+            { it.wood + it.stone + it.food },
         ).thenByDescending { it.playerId },
     )
     return major?.playerId == playerId

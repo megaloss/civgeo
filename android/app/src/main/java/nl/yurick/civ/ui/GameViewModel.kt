@@ -57,6 +57,15 @@ data class TrailCompletionReward(
     val era: Int,
 )
 
+data class CalamityClearedCelebration(
+    val title: String,
+    val calamityKind: String,
+    val resolutionMessage: String,
+    val coinsGained: Int,
+    val eraScoreGained: Int,
+    val stewardBonusFood: Int,
+)
+
 sealed interface SelectedSheet {
     data class Finding(val finding: FindingDto) : SelectedSheet
     data class Wandering(val spawn: nl.yurick.civ.data.WanderingSpawnDto) : SelectedSheet
@@ -102,6 +111,7 @@ data class GameUiState(
     val marketError: String? = null,
     val pendingClaimCelebration: ClaimFindingResponse? = null,
     val pendingTrailCompletion: TrailCompletionReward? = null,
+    val pendingCalamityCelebration: CalamityClearedCelebration? = null,
     val floatingRewards: List<FloatingRewardVfx> = emptyList(),
     val showSafetyDisclaimer: Boolean = false,
     val nearbyPlayers: List<NearbyPlayerDto> = emptyList(),
@@ -1712,12 +1722,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (_state.value.token != token || _state.value.serverUrl != url) return@launch
                 SoundEffects.play(getApplication(), CivSound.MILESTONE_FANFARE, _state.value.settings.soundEffectsEnabled, _state.value.settings.sfxVolume)
                 val story = res.resolutionMessage.takeIf { it.isNotBlank() } ?: "Cleared ${res.title}!"
+                emitFloatingResources(Resources(), res.coinsGained, res.eraScoreGained)
                 _state.update { prev ->
                     prev.copy(
                         isSyncing = false,
                         player = res.player,
                         activeStormsById = prev.activeStormsById - stormId,
                         selectedSheet = null,
+                        pendingCalamityCelebration = CalamityClearedCelebration(
+                            title = res.title,
+                            calamityKind = res.calamityKind,
+                            resolutionMessage = story,
+                            coinsGained = res.coinsGained,
+                            eraScoreGained = res.eraScoreGained,
+                            stewardBonusFood = res.stewardBonusFood,
+                        ),
                         bannerMessage = "$story (+${res.coinsGained}c, +${res.eraScoreGained} Era)",
                     )
                 }
@@ -2267,6 +2286,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissTrailCompletion() {
         _state.update { it.copy(pendingTrailCompletion = null) }
+    }
+
+    fun dismissCalamityCelebration() {
+        _state.update { it.copy(pendingCalamityCelebration = null) }
     }
 
     fun dismissSafetyDisclaimer() {

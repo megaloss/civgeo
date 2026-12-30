@@ -558,6 +558,17 @@ object GeoJsonBuilder {
         return featureCollection(features)
     }
 
+    internal fun structureOwnershipRole(structure: StructureDto, viewerPlayerId: String?): String {
+        if (viewerPlayerId.isNullOrBlank()) return "other"
+        if (structure.kind == "hut") return if (structure.builderId == viewerPlayerId) "owner" else "other"
+        if (structure.stewardId == viewerPlayerId ||
+            (structure.stewardId.isNullOrBlank() && structure.builderId == viewerPlayerId)
+        ) {
+            return "owner"
+        }
+        return if (structure.myShareScore > 0.0) "co_owner" else "other"
+    }
+
     fun buildStructuresGeoJson(
         structures: Collection<StructureDto>,
         hexesById: Map<String, HexDto>,
@@ -588,6 +599,22 @@ object GeoJsonBuilder {
                         "harbor" -> "hud_coin"
                         else -> ""
                     }
+                    val ownership = structureOwnershipRole(s, viewerPlayerId)
+                    val ringColor = when (ownership) {
+                        "owner" -> "#E0A800"
+                        "co_owner" -> "#2B8A9C"
+                        else -> "#FFFDF4"
+                    }
+                    val ringWidth = when (ownership) {
+                        "owner" -> 3.0
+                        "co_owner" -> 2.4
+                        else -> 1.5
+                    }
+                    val ringOpacity = when (ownership) {
+                        "owner" -> 0.36
+                        "co_owner" -> 0.26
+                        else -> 0.18
+                    }
                     add(
                         pointFeature(
                             lon = lon,
@@ -603,6 +630,10 @@ object GeoJsonBuilder {
                                 put("connected", s.connected)
                                 put("build_radius", s.buildRadius)
                                 put("in_territory", s.inTerritory)
+                                put("ownership", ownership)
+                                put("ring_color", ringColor)
+                                put("ring_width", ringWidth)
+                                put("ring_opacity", ringOpacity)
                                 put("collect_ready", collectReady)
                                 put("collect_icon", collectIcon)
                                 put("label", structureLabel(s.kind, s.status, s.storedFood, s.level, s.isForSale))

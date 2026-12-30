@@ -978,6 +978,13 @@ fun WorldMapScreen(
             )
         }
 
+        state.pendingCalamityCelebration?.let { celebration ->
+            CalamityClearedDialog(
+                celebration = celebration,
+                onDismiss = viewModel::dismissCalamityCelebration,
+            )
+        }
+
         if (state.showSafetyDisclaimer && state.player != null) {
             FairyTaleDisclaimerDialog(onAccept = viewModel::dismissSafetyDisclaimer)
         }
@@ -1096,11 +1103,165 @@ private fun TrailCompleteDialog(
     )
 }
 
+private fun calamityDrawableRes(calamityKind: String): Int = when (calamityKind) {
+    "lice_outbreak" -> R.drawable.calamity_lice
+    "ink_gremlins" -> R.drawable.calamity_gremlins
+    "locust_swarm" -> R.drawable.calamity_locusts
+    "cabbage_gnomes" -> R.drawable.calamity_gnomes
+    "beaver_dam" -> R.drawable.calamity_beaver
+    "gale_sails" -> R.drawable.calamity_gale
+    "duck_blockade" -> R.drawable.calamity_ducks
+    "driftwood_jam" -> R.drawable.calamity_driftwood
+    "lightning_gremlins", "boiler_jam" -> R.drawable.calamity_lightning
+    else -> R.drawable.calamity_storm
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalamityClearedDialog(
+    celebration: CalamityClearedCelebration,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFFFF8E8),
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = Color(0xFFFFF3C4),
+                    border = BorderStroke(2.dp, Color(0xFFD4A359)),
+                    modifier = Modifier.size(92.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(calamityDrawableRes(celebration.calamityKind)),
+                            contentDescription = celebration.title,
+                            modifier = Modifier.size(72.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Calamity Cleared!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF2E7D32),
+                )
+                Text(
+                    text = celebration.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF3E2A1A),
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    color = Color(0xFFF3E9D2),
+                    border = BorderStroke(1.dp, Color(0xFFD9C7A3)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = celebration.resolutionMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF3E2A1A),
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (celebration.coinsGained > 0) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                            color = Color(0xFFFFF3C4),
+                            border = BorderStroke(1.dp, Color(0xFFD4A359)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_coin), null, Modifier.size(16.dp))
+                                Text(
+                                    "+${celebration.coinsGained}c",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF3E2A1A),
+                                )
+                            }
+                        }
+                    }
+                    if (celebration.eraScoreGained > 0) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                            color = Color(0xFFE8F5E9),
+                            border = BorderStroke(1.dp, Color(0xFF66BB6A)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_era), null, Modifier.size(16.dp))
+                                Text(
+                                    "+${celebration.eraScoreGained} Era",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32),
+                                )
+                            }
+                        }
+                    }
+                    if (celebration.stewardBonusFood > 0) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                            color = Color(0xFFE0F2F1),
+                            border = BorderStroke(1.dp, Color(0xFF2B8A9C)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Image(painterResource(R.drawable.hud_food), null, Modifier.size(16.dp))
+                                Text(
+                                    "+${celebration.stewardBonusFood} Equity",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF00695C),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Huzzah!")
+            }
+        },
+    )
+}
+
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Fixed the Town Hub 'Co-op' tab label getting cut off on compact screens.",
-    "Backpack capacity is now checked when buying resources at Markets or cancelling your own listings, blueprints, upgrades, and Food research — use Warehouses for extra storage.",
-    "Rewards, findings, passive structure payouts, and expired listings still safely overflow so you never lose earned supplies.",
+    "Resolving a calamity now celebrates your rescue with a storybook card, artwork, and reward badges.",
+    "Structures on the map now show ownership right on their ground ring: gold for yours, teal for shared equity, and subtle ivory for teammates.",
+    "Structure upgrade eligibility now matches the Steward equity badge so majority stewards can start upgrades cleanly.",
 )
 
 @Composable
@@ -2621,9 +2782,9 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addLayer(
         CircleLayer("structures-halo-layer", SRC_STRUCTURES).withProperties(
             circleColor(Expression.get("color")),
-            circleOpacity(0.28f),
-            circleStrokeColor("#FFFDF4"),
-            circleStrokeWidth(2.2f),
+            circleOpacity(Expression.get("ring_opacity")),
+            circleStrokeColor(Expression.get("ring_color")),
+            circleStrokeWidth(Expression.get("ring_width")),
             circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             circleRadius(
                 Expression.interpolate(
