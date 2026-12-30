@@ -112,6 +112,60 @@ func StructureHousingPopulation(kind string, level int) int {
 	}
 }
 
+// StructureGranaryCapBonus returns the Faction Granary capacity bonus contributed
+// by an active structure at its current level.
+func StructureGranaryCapBonus(kind string, level int) int {
+	if level < 1 {
+		level = 1
+	}
+	switch kind {
+	case "outpost":
+		switch {
+		case level >= 3:
+			return 400
+		case level == 2:
+			return 250
+		default:
+			return 150
+		}
+	case "monument":
+		switch {
+		case level >= 3:
+			return 600
+		case level == 2:
+			return 400
+		default:
+			return 250
+		}
+	case "farm":
+		switch {
+		case level >= 3:
+			return 150
+		case level == 2:
+			return 100
+		default:
+			return 50
+		}
+	case "hut":
+		return 25 * level
+	default:
+		return 0
+	}
+}
+
+// FarmHarvestTithe returns the bonus 20% Granary Food tithe (min 1) generated
+// when a player physically harvests a Polder Farm.
+func FarmHarvestTithe(harvested int) int {
+	if harvested <= 0 {
+		return 0
+	}
+	tithe := int(math.Round(float64(harvested) * 0.20))
+	if tithe < 1 {
+		return 1
+	}
+	return tithe
+}
+
 // ComputeFactionMetricsDetailed calculates total population (min 1), housing vs. territory breakdown,
 // deduplicated active vision hexes, and granary cap.
 func ComputeFactionMetricsDetailed(structures []domain.StructureDTO) (population, housingPop, territoryPop, uniqueVisionHexes, granaryCap int) {
@@ -123,11 +177,7 @@ func ComputeFactionMetricsDetailed(structures []domain.StructureDTO) (population
 			continue
 		}
 		housingPop += StructureHousingPopulation(st.Kind, st.Level)
-		if st.Kind == "outpost" {
-			granaryCap += GranaryOutpostBonus
-		} else if st.Kind == "monument" {
-			granaryCap += GranaryMonumentBonus
-		}
+		granaryCap += StructureGranaryCapBonus(st.Kind, st.Level)
 		if st.VisionRadius < 0 {
 			continue
 		}

@@ -659,3 +659,13 @@ Prevents using free escrow or Market purchases as an unlimited workaround around
   * Era milestone rewards, Findings/Caches, Wandering Spawns, Daily Contracts, 3-Beacon Trail Chests, and Lucky Mystery Crates.
   * Passive structure owner payouts when a teammate collects, Structure Buyout seller payouts, Wanted Buy Order offline buyer deliveries, 72h listing auto-expiry, account-reset teammate refunds, non-cancelling co-op contributor refunds on blueprint/upgrade cancel, and Demolish 25% salvage.
 * **Town Hub Tab Strip**: Uses compact horizontal padding and `labelMedium` with `softWrap = false` so all 5 tabs (`Daily`, `Co-op`, `Feed`, `Ranks`, `Stats`) render cleanly without clipping `"Co-op"` on narrow phone screens.
+
+## 20. Scaling Granary Capacity, Active Farm Harvest Tithe & Quiet Region Events (Server-Only)
+
+* **Granary Capacity Scaling**: `GranaryBaseCap (100)` plus active structure bonuses:
+  * **Outpost**: Lv.1 `+150`, Lv.2 `+250`, Lv.3+ `+400`
+  * **Monument**: Lv.1 `+250`, Lv.2 `+400`, Lv.3+ `+600`
+  * **Polder Farm**: Lv.1 `+50`, Lv.2 `+100`, Lv.3+ `+150`
+  * **Home Hut**: `+25 × level` (Lv.1 `+25` … Lv.6 `+150`)
+* **Active Farm Harvest Tithe (+20%)**: Physically harvesting a Polder Farm automatically adds a bonus `20%` of the harvested Food (minimum `1` when `harvested > 0`, capped at `granary_cap`) directly to the Faction Granary on top of the player's Backpack haul (clearing Famine if `granary_food > 0`). Keeps walking to Farms rewarding rather than passively refilling idle silos.
+* **Region Events (`HexFirstDiscovered`)**: Exclude `HexFirstDiscovered` from `LocationResponse.Events` (`regionEventPublicFields`) so clients no longer show noisy `"HexFirstDiscovered nearby"` banners on location pings (personal discoveries already use `newly_discovered_h3`).

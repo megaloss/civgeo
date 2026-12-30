@@ -45,6 +45,7 @@ type ContributeResponse struct {
 type HarvestFarmResponse struct {
 	Structure           domain.StructureDTO  `json:"structure"`
 	FoodHarvested       int                  `json:"food_harvested"`
+	GranaryTithe        int                  `json:"granary_tithe,omitempty"`
 	StewardBonusApplied bool                 `json:"steward_bonus_applied"`
 	RelicBonusApplied   bool                 `json:"relic_bonus_applied"`
 	Player              domain.PlayerProfile `json:"player"`
@@ -1021,10 +1022,27 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 		return HarvestFarmResponse{}, fmt.Errorf("credit harvested farm food: %w", err)
 	}
 
+	tithe := FarmHarvestTithe(harvested)
+	if tithe > 0 {
+		econ, econErr := LoadFactionEconomy(ctx, tx, playerFactionID, nil)
+		if econErr != nil {
+			return HarvestFarmResponse{}, fmt.Errorf("load faction economy for farm tithe: %w", econErr)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE factions
+			SET granary_food = LEAST($1::double precision, granary_food + $2::double precision),
+			    famine_started_at = CASE WHEN LEAST($1::double precision, granary_food + $2::double precision) > 0 THEN NULL ELSE famine_started_at END
+			WHERE id = $3
+		`, float64(econ.GranaryCap), float64(tithe), playerFactionID); err != nil {
+			return HarvestFarmResponse{}, fmt.Errorf("credit farm harvest granary tithe: %w", err)
+		}
+	}
+
 	ev, err := insertRegionEvent(ctx, tx, parentH3, "FarmHarvested", map[string]any{
 		"structure_id":   st.ID,
 		"h3_index":       st.H3Index,
 		"food_harvested": harvested,
+		"granary_tithe":  tithe,
 		"steward_bonus":  stewardBonus,
 		"player_id":      playerID,
 		"username":       username,
@@ -1062,6 +1080,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	return HarvestFarmResponse{
 		Structure:           st,
 		FoodHarvested:       harvested,
+		GranaryTithe:        tithe,
 		StewardBonusApplied: stewardBonus,
 		RelicBonusApplied:   relicBonus,
 		Player:              profile,

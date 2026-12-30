@@ -17,7 +17,6 @@ var regionEventCellFields = []string{"h3_index", "old_h3", "new_h3", "center_h3"
 // each event type API clients may receive. Actor, structure, finding, job, and
 // contributor identifiers are deliberately excluded, even on a visible cell.
 var regionEventPublicFields = map[string][]string{
-	"HexFirstDiscovered":          {},
 	"MilestoneReached":            {"milestones", "walked_meters"},
 	"FindingClaimed":              {"kind", "claim_mode", "title", "sprite_key"},
 	"WanderingClaimed":            {"kind", "title"},

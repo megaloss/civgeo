@@ -24,11 +24,11 @@ func TestFarmBlueprintAndMetrics(t *testing.T) {
 	}
 
 	origin := "8a196bb062cffff"
-	// Single active farm Lv.1 -> housing 2 + territory (7/20 = 0) = pop 2, cap 100
+	// Single active farm Lv.1 -> housing 2 + territory (7/20 = 0) = pop 2, cap 100 + 50 = 150
 	pop, housing, terr, uniq, cap := ComputeFactionMetricsDetailed([]domain.StructureDTO{
 		{ID: "f-1", H3Index: origin, Kind: "farm", Status: "active", Level: 1, VisionRadius: 1},
 	})
-	if pop != 2 || housing != 2 || terr != 0 || uniq != 7 || cap != 100 {
+	if pop != 2 || housing != 2 || terr != 0 || uniq != 7 || cap != 150 {
 		t.Fatalf("unexpected farm metrics: pop=%d housing=%d terr=%d uniq=%d cap=%d", pop, housing, terr, uniq, cap)
 	}
 
@@ -43,7 +43,7 @@ func TestFarmBlueprintAndMetrics(t *testing.T) {
 		{ID: "o-uc", H3Index: pickHexAlongRay(t, origin, 4), Kind: "outpost", Status: "under_construction", Level: 1, VisionRadius: 3},
 	}
 	pop, housing, terr, uniq, cap = ComputeFactionMetricsDetailed(structs)
-	expectedCap := 100 + 150 + 250 // only active outpost & monument count
+	expectedCap := 100 + 25 + 150 + 250 // only active hut, outpost & monument count
 	if cap != expectedCap {
 		t.Fatalf("expected granary cap %d, got %d", expectedCap, cap)
 	}
@@ -115,6 +115,47 @@ func TestScaleResourcesForDecay(t *testing.T) {
 	}
 	if got := ScaleResourcesForDecay(domain.Resources{Wood: 45, Stone: 25}); got != (domain.Resources{Wood: 27, Stone: 15}) {
 		t.Fatalf("unexpected decayed farm progress: %+v", got)
+	}
+}
+
+func TestStructureGranaryCapBonusAndFarmTithe(t *testing.T) {
+	capCases := []struct {
+		kind  string
+		level int
+		want  int
+	}{
+		{"outpost", 1, 150},
+		{"outpost", 2, 250},
+		{"outpost", 3, 400},
+		{"monument", 1, 250},
+		{"monument", 2, 400},
+		{"monument", 3, 600},
+		{"farm", 1, 50},
+		{"farm", 2, 100},
+		{"farm", 3, 150},
+		{"hut", 1, 25},
+		{"hut", 4, 100},
+		{"hut", 6, 150},
+		{"watchtower", 2, 0},
+	}
+	for _, tc := range capCases {
+		if got := StructureGranaryCapBonus(tc.kind, tc.level); got != tc.want {
+			t.Fatalf("StructureGranaryCapBonus(%q, %d) = %d, want %d", tc.kind, tc.level, got, tc.want)
+		}
+	}
+
+	titheCases := map[int]int{
+		0:   0,
+		1:   1,
+		5:   1,
+		10:  2,
+		25:  5,
+		120: 24,
+	}
+	for harvested, want := range titheCases {
+		if got := FarmHarvestTithe(harvested); got != want {
+			t.Fatalf("FarmHarvestTithe(%d) = %d, want %d", harvested, got, want)
+		}
 	}
 }
 
