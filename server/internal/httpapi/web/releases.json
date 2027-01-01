@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.28.3",
+    "build": 51,
+    "date": "2027-01-01",
+    "title": "Complete Structure Upgrade Artwork & Coal UI/SFX Polish",
+    "highlights": [
+      "Generated 9 brand-new Minish Cap cel-art sprites covering every remaining building upgrade: Greenhouse Complex (Farm Lv.3), Guild & World Exchange (Market Lv.2–3), Solar Fab (Workshop Lv.3), Research Institute (Academy Lv.3), Hydro Grid (Harbor Lv.3), Radar Tower (Watchtower Lv.3), Rail Station (Outpost Lv.3), and Horizon Spire (Monument Lv.3).",
+      "Coal Seams now display Coal yields on hex sheets, pop floating Coal icons, appear in Autopilot summary banners, and play pickaxe audio when mined.",
+      "Fixed Home Hut map labels to properly display Grand Manor (Lv.5) and Starlight Sanctuary (Lv.6)."
+    ]
+  },
+  {
     "version": "0.28.2",
     "build": 50,
     "date": "2026-12-30",

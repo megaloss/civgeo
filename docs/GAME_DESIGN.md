@@ -676,3 +676,10 @@ Prevents using free escrow or Market purchases as an unlimited workaround around
 * **Calamity Cleared Celebration Modal**: Resolving a calamity opens a storybook celebration dialog displaying the calamity's Minish Cap cel-art illustration in a framed medallion, the funny per-calamity resolution story card, and illustrated reward badges (`+Coins`, `+Era`, `+Steward Equity`).
 * **Structure Ownership Map Rings (Ring-Only)**: `structures-halo-layer` distinguishes ownership directly on the ground ring without adding extra floating icons — antique gold (`#E0A800`, `3.0` stroke) for structures you own/Steward, soft teal (`#2B8A9C`, `2.4` stroke) for co-owned structures (`my_share_score > 0`), and quiet ivory (`#FFFDF4`, `1.5` stroke) for teammates' structures.
 * **Majority-Owner Upgrade Equity Alignment**: Android `isStructureMajorOwner` ranks contributors with `> 0` build materials by total equity score (`wood + stone + food + granary_food_fed * 1.5`) first to match server `resolveMajorOwnerID`.
+
+## 22. Complete Structure Upgrade Art (Lv.2–3) & Coal UI Polish (v0.28.3)
+
+* **9 New Minish Cap Structure Upgrade Sprites**: Completes unique cel-art for every active structure upgrade tier across the game (`110` catalog sprites total):
+  * `struct_farm_lv3` (*Greenhouse Complex*), `struct_market_lv2` (*Guild Exchange*), `struct_market_lv3` (*World Exchange*), `struct_workshop_lv3` (*Solar Fab*), `struct_academy_lv3` (*Research Institute*), `struct_harbor_lv3` (*Hydro Grid*), `struct_watchtower_lv3` (*Radar Tower*), `struct_outpost_lv3` (*Rail Station*), `struct_monument_lv3` (*Horizon Spire*).
+* **Coal UI, VFX & SFX Polish**: Includes `coal` in `formatResources`, floating `hud_coal` `+N` VFX (`emitFloatingResources`), Autopilot summary banners, and maps `"ore_coal"` to `CivSound.STONE_CLINK`.
+* **Home Hut Lv.5/6 Map Labels**: `structureLabel` displays `"Grand Manor (Lv.5)"` and `"Starlight Sanctuary (Lv.6)"` instead of clamping to `"Citadel (Lv.4)"`.

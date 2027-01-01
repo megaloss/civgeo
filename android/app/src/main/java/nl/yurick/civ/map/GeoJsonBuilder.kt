@@ -78,8 +78,16 @@ object GeoJsonBuilder {
                 level == 2 -> "struct_hut_lv2"
                 else -> "struct_hut"
             }
-            "farm" -> if (level >= 2) "struct_farm_lv2" else "struct_farm"
-            "workshop" -> if (level >= 2) "struct_workshop_lv2" else "struct_workshop_lv1"
+            "farm" -> when {
+                level >= 3 -> "struct_farm_lv3"
+                level == 2 -> "struct_farm_lv2"
+                else -> "struct_farm"
+            }
+            "workshop" -> when {
+                level >= 3 -> "struct_workshop_lv3"
+                level == 2 -> "struct_workshop_lv2"
+                else -> "struct_workshop_lv1"
+            }
             "warehouse" -> if (level >= 2) "struct_warehouse_lv2" else "struct_warehouse_lv1"
             "power_plant" -> when {
                 level >= 4 -> "struct_power_lv4"
@@ -87,19 +95,45 @@ object GeoJsonBuilder {
                 level == 2 -> "struct_power_lv2"
                 else -> "struct_power_lv1"
             }
-            "academy" -> if (level >= 2) "struct_academy_lv2" else "struct_academy_lv1"
-            "harbor" -> if (level >= 2) "struct_harbor_lv2" else "struct_harbor_lv1"
-            "market" -> "struct_market"
-            "outpost" -> if (level >= 2) "struct_outpost_lv2" else "struct_outpost"
-            "monument" -> if (level >= 2) "struct_monument_lv2" else "struct_monument"
-            else -> if (level >= 2) "struct_watchtower_lv2" else "struct_watchtower"
+            "academy" -> when {
+                level >= 3 -> "struct_academy_lv3"
+                level == 2 -> "struct_academy_lv2"
+                else -> "struct_academy_lv1"
+            }
+            "harbor" -> when {
+                level >= 3 -> "struct_harbor_lv3"
+                level == 2 -> "struct_harbor_lv2"
+                else -> "struct_harbor_lv1"
+            }
+            "market" -> when {
+                level >= 3 -> "struct_market_lv3"
+                level == 2 -> "struct_market_lv2"
+                else -> "struct_market"
+            }
+            "outpost" -> when {
+                level >= 3 -> "struct_outpost_lv3"
+                level == 2 -> "struct_outpost_lv2"
+                else -> "struct_outpost"
+            }
+            "monument" -> when {
+                level >= 3 -> "struct_monument_lv3"
+                level == 2 -> "struct_monument_lv2"
+                else -> "struct_monument"
+            }
+            else -> when {
+                level >= 3 -> "struct_watchtower_lv3"
+                level == 2 -> "struct_watchtower_lv2"
+                else -> "struct_watchtower"
+            }
         }
     }
 
     fun structureLabel(kind: String, status: String, storedFood: Double = 0.0, level: Int = 1, isForSale: Boolean = false): String {
         val name = when (kind) {
             "hut" -> when {
-                level >= 4 -> "Citadel (Lv.4)"
+                level >= 6 -> "Starlight Sanctuary (Lv.6)"
+                level == 5 -> "Grand Manor (Lv.5)"
+                level == 4 -> "Citadel (Lv.4)"
                 level == 3 -> "Lodge (Lv.3)"
                 level == 2 -> "Homestead (Lv.2)"
                 else -> "Home Hut"

@@ -68,7 +68,7 @@ object SoundEffects {
     fun soundForResourceNode(node: String?): CivSound? = when (node) {
         "tree_oak", "tree_pine" -> CivSound.WOOD_CHOP
         "food_fish" -> CivSound.WATER_SPLASH
-        "rock_boulder", "rock_quarry" -> CivSound.STONE_CLINK
+        "rock_boulder", "rock_quarry", "ore_coal" -> CivSound.STONE_CLINK
         "food_wheat", "food_berries", "food_cow" -> CivSound.FOOD_HARVEST
         "civic_study" -> CivSound.SCIENCE_CHIME
         else -> null

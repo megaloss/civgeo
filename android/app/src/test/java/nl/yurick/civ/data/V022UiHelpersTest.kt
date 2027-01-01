@@ -183,6 +183,25 @@ class V022UiHelpersTest {
     }
 
     @Test
+    fun v0283StructureUpgradeSpritesAndCoalSfx() {
+        assertEquals("struct_farm_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("farm", "active", 3))
+        assertEquals("struct_market_lv2", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("market", "active", 2))
+        assertEquals("struct_market_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("market", "active", 3))
+        assertEquals("struct_workshop_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("workshop", "active", 3))
+        assertEquals("struct_academy_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("academy", "active", 3))
+        assertEquals("struct_harbor_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("harbor", "active", 3))
+        assertEquals("struct_watchtower_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("watchtower", "active", 3))
+        assertEquals("struct_outpost_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("outpost", "active", 3))
+        assertEquals("struct_monument_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("monument", "active", 3))
+        assertEquals("Grand Manor (Lv.5)", nl.yurick.civ.map.GeoJsonBuilder.structureLabel("hut", "active", level = 5))
+        assertEquals("Starlight Sanctuary (Lv.6)", nl.yurick.civ.map.GeoJsonBuilder.structureLabel("hut", "active", level = 6))
+        assertEquals(
+            nl.yurick.civ.audio.CivSound.STONE_CLINK,
+            nl.yurick.civ.audio.SoundEffects.soundForResourceNode("ore_coal"),
+        )
+    }
+
+    @Test
     fun marketPhase1ModelsDeserialize() {
         val raw = """
             {

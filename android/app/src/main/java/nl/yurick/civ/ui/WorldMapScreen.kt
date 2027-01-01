@@ -1259,9 +1259,9 @@ private fun CalamityClearedDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Resolving a calamity now celebrates your rescue with a storybook card, artwork, and reward badges.",
-    "Structures on the map now show ownership right on their ground ring: gold for yours, teal for shared equity, and subtle ivory for teammates.",
-    "Structure upgrade eligibility now matches the Steward equity badge so majority stewards can start upgrades cleanly.",
+    "Added brand-new storybook artwork for all 9 remaining building upgrades: Greenhouse Complex, Guild & World Exchange, Solar Fab, Research Institute, Hydro Grid, Radar Tower, Rail Station, and Horizon Spire.",
+    "Coal Seams now display Coal yields, play pickaxe audio, pop floating Coal icons, and appear in Autopilot summaries.",
+    "Fixed Home Hut map labels to properly display Grand Manor (Lv.5) and Starlight Sanctuary (Lv.6).",
 )
 
 @Composable
@@ -2351,8 +2351,10 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_hut_lv6", decodeSprite(context, R.drawable.struct_hut_lv6))
     style.addImage("struct_farm", decodeSprite(context, R.drawable.struct_farm))
     style.addImage("struct_farm_lv2", decodeSprite(context, R.drawable.struct_farm_lv2))
+    style.addImage("struct_farm_lv3", decodeSprite(context, R.drawable.struct_farm_lv3))
     style.addImage("struct_workshop_lv1", decodeSprite(context, R.drawable.struct_workshop_lv1))
     style.addImage("struct_workshop_lv2", decodeSprite(context, R.drawable.struct_workshop_lv2))
+    style.addImage("struct_workshop_lv3", decodeSprite(context, R.drawable.struct_workshop_lv3))
     style.addImage("struct_warehouse_lv1", decodeSprite(context, R.drawable.struct_warehouse_lv1))
     style.addImage("struct_warehouse_lv2", decodeSprite(context, R.drawable.struct_warehouse_lv2))
     style.addImage("struct_power_lv1", decodeSprite(context, R.drawable.struct_power_lv1))
@@ -2361,15 +2363,22 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_power_lv4", decodeSprite(context, R.drawable.struct_power_lv4))
     style.addImage("struct_academy_lv1", decodeSprite(context, R.drawable.struct_academy_lv1))
     style.addImage("struct_academy_lv2", decodeSprite(context, R.drawable.struct_academy_lv2))
+    style.addImage("struct_academy_lv3", decodeSprite(context, R.drawable.struct_academy_lv3))
     style.addImage("struct_harbor_lv1", decodeSprite(context, R.drawable.struct_harbor_lv1))
     style.addImage("struct_harbor_lv2", decodeSprite(context, R.drawable.struct_harbor_lv2))
+    style.addImage("struct_harbor_lv3", decodeSprite(context, R.drawable.struct_harbor_lv3))
     style.addImage("struct_market", decodeSprite(context, R.drawable.struct_market))
+    style.addImage("struct_market_lv2", decodeSprite(context, R.drawable.struct_market_lv2))
+    style.addImage("struct_market_lv3", decodeSprite(context, R.drawable.struct_market_lv3))
     style.addImage("struct_watchtower", decodeSprite(context, R.drawable.struct_watchtower))
     style.addImage("struct_watchtower_lv2", decodeSprite(context, R.drawable.struct_watchtower_lv2))
+    style.addImage("struct_watchtower_lv3", decodeSprite(context, R.drawable.struct_watchtower_lv3))
     style.addImage("struct_outpost", decodeSprite(context, R.drawable.struct_outpost))
     style.addImage("struct_outpost_lv2", decodeSprite(context, R.drawable.struct_outpost_lv2))
+    style.addImage("struct_outpost_lv3", decodeSprite(context, R.drawable.struct_outpost_lv3))
     style.addImage("struct_monument", decodeSprite(context, R.drawable.struct_monument))
     style.addImage("struct_monument_lv2", decodeSprite(context, R.drawable.struct_monument_lv2))
+    style.addImage("struct_monument_lv3", decodeSprite(context, R.drawable.struct_monument_lv3))
     style.addImage("struct_building", decodeSprite(context, R.drawable.struct_building))
     style.addImage("res_harvest_ready", decodeSprite(context, R.drawable.res_harvest_ready))
     style.addImage("hud_food", decodeSprite(context, R.drawable.hud_food))

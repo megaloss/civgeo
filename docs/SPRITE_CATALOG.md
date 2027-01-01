@@ -62,8 +62,10 @@ All sprites follow one unified **Storybook Cel-Art Grammar** (inspired by classi
 | `struct_hut_lv6` | Home Starlight Sanctuary (Lv.6) | Structure | Interactive overlay | `#F6F2E8`, `#3B4EC8`, `#5CE4FF` | Approved & Integrated |
 | `struct_farm` | Polder Farm (Active) | Structure | Interactive overlay | `#C84E3C`, `#52B242`, `#F4C244` | Approved & Integrated |
 | `struct_farm_lv2` | Windmill Estate (Lv.2) | Structure | Tech / Upgrade art | `#D89A3E`, `#C84E3C`, `#FFE074` | Approved & Integrated |
+| `struct_farm_lv3` | Greenhouse Complex (Lv.3) | Structure | Tech / Upgrade art | `#5CE4FF`, `#46A868`, `#B85A3A` | Approved & Integrated |
 | `struct_workshop_lv1` | Timber Lumber Mill (Lv.1) | Structure | Interactive overlay | `#B85234`, `#8C5832`, `#4BA8E0` | Approved & Integrated |
 | `struct_workshop_lv2` | Steam Factory (Lv.2) | Structure | Interactive overlay | `#B84438`, `#D89A32`, `#88847C` | Approved & Integrated |
+| `struct_workshop_lv3` | Solar Fab (Lv.3) | Structure | Tech / Upgrade art | `#286EE0`, `#48C872`, `#FFD448` | Approved & Integrated |
 | `struct_warehouse_lv1` | Warehouse Storehouse (Lv.1) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv1`) | `#B87A42`, `#7C5230`, `#E2C082` | Approved & Integrated |
 | `struct_warehouse_lv2` | Grand Depot (Lv.2) | Structure | Interactive overlay (+ `xmas_struct_warehouse_lv2`) | `#D8CEB8`, `#9A6234`, `#FFD448` | Approved & Integrated |
 | `struct_power_lv1`–`lv4` | Power Plant Line (Boiler, Coal Station, Solar & Battery, Starlight Core) | Structure | Electricity grid generation & battery storage | `#A86234`, `#B84E3C`, `#286EE0`, `#5CE4FF` | Approved & Integrated |
@@ -72,15 +74,22 @@ All sprites follow one unified **Storybook Cel-Art Grammar** (inspired by classi
 | `calamity_lightning` | Lightning Gremlins / Boiler Jam | Overlay Badge | Floating above afflicted `power_plant` structures | `#FFD448`, `#5E35B1`, `#5CE4FF` | Approved & Integrated |
 | `struct_academy_lv1` | Village School & Chapel | Structure | Interactive overlay | `#F0E4C8`, `#4A78B8`, `#FFD448` | Approved & Integrated |
 | `struct_academy_lv2` | Grand University (Lv.2) | Structure | Interactive overlay | `#F2E4C2`, `#3A6CA8`, `#FFD448` | Approved & Integrated |
+| `struct_academy_lv3` | Research Institute (Lv.3) | Structure | Tech / Upgrade art | `#D88A44`, `#3A6CA8`, `#5CE4FF` | Approved & Integrated |
 | `struct_harbor_lv1` | Canal Pier & Dock | Structure | Interactive overlay | `#A86E3E`, `#D84838`, `#3CA8E0` | Approved & Integrated |
 | `struct_harbor_lv2` | Canal Lock & Tollhouse | Structure | Interactive overlay | `#B85A3A`, `#3CA4E0`, `#FFD448` | Approved & Integrated |
+| `struct_harbor_lv3` | Hydro Grid (Lv.3) | Structure | Tech / Upgrade art | `#38A8E0`, `#5CE4FF`, `#FFD448` | Approved & Integrated |
 | `struct_market` | Market / Trading Stall | Structure | Interactive overlay | `#D84438`, `#FAF0D2`, `#FFD448` | Approved & Integrated |
+| `struct_market_lv2` | Guild Exchange (Lv.2) | Structure | Tech / Upgrade art | `#C84838`, `#E8DAC0`, `#FFD448` | Approved & Integrated |
+| `struct_market_lv3` | World Exchange (Lv.3) | Structure | Tech / Upgrade art | `#2E9E9E`, `#FFD448`, `#F6F2E8` | Approved & Integrated |
 | `struct_watchtower` | Watchtower (Active) | Structure | Interactive overlay | `#246CE0`, `#68A8FF`, `#DFD6C2` | Approved & Integrated |
 | `struct_watchtower_lv2` | Stone Keep (Lv.2) | Structure | Interactive overlay | `#C8C2B4`, `#246CE0`, `#FFB830` | Approved & Integrated |
+| `struct_watchtower_lv3` | Radar Tower (Lv.3) | Structure | Tech / Upgrade art | `#246CE0`, `#5CE4FF`, `#FFD448` | Approved & Integrated |
 | `struct_outpost` | Outpost (Active) | Structure | Interactive overlay | `#D83838`, `#FFD448`, `#9E6636` | Approved & Integrated |
 | `struct_outpost_lv2` | Walled Burgh (Lv.2) | Structure | Interactive overlay | `#DFD4BE`, `#C83E38`, `#FFD448` | Approved & Integrated |
+| `struct_outpost_lv3` | Rail Station (Lv.3) | Structure | Tech / Upgrade art | `#B84438`, `#8CE4FF`, `#FFD448` | Approved & Integrated |
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
 | `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Interactive overlay | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
+| `struct_monument_lv3` | Horizon Spire (Lv.3) | Structure | Tech / Upgrade art | `#FFF6DC`, `#5CE4FF`, `#FFD448` | Approved & Integrated |
 | `wonder_great_windmill` | The Great Windmill (Wonder) | Structure | Co-op Wonder | `#D89A3E`, `#C84E3C`, `#FFD448` | Approved & Integrated |
 | `wonder_grand_observatory` | Grand Observatory (Wonder) | Structure | Co-op Wonder | `#3878D0`, `#F6ECD4`, `#FFD448` | Approved & Integrated |
 | `wonder_horizon_spire` | The Horizon Spire (Wonder) | Structure | Co-op Wonder | `#FFF6DC`, `#FFD448`, `#5CE4FF` | Approved & Integrated |

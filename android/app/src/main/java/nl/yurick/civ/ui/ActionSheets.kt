@@ -2202,8 +2202,16 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
             level == 2 -> R.drawable.struct_hut_lv2
             else -> R.drawable.struct_hut
         }
-        "farm" -> if (level >= 2) R.drawable.struct_farm_lv2 else R.drawable.struct_farm
-        "workshop" -> if (level >= 2) R.drawable.struct_workshop_lv2 else R.drawable.struct_workshop_lv1
+        "farm" -> when {
+            level >= 3 -> R.drawable.struct_farm_lv3
+            level == 2 -> R.drawable.struct_farm_lv2
+            else -> R.drawable.struct_farm
+        }
+        "workshop" -> when {
+            level >= 3 -> R.drawable.struct_workshop_lv3
+            level == 2 -> R.drawable.struct_workshop_lv2
+            else -> R.drawable.struct_workshop_lv1
+        }
         "warehouse" -> if (level >= 2) R.drawable.struct_warehouse_lv2 else R.drawable.struct_warehouse_lv1
         "power_plant" -> when {
             level >= 4 -> R.drawable.struct_power_lv4
@@ -2211,12 +2219,36 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
             level == 2 -> R.drawable.struct_power_lv2
             else -> R.drawable.struct_power_lv1
         }
-        "academy" -> if (level >= 2) R.drawable.struct_academy_lv2 else R.drawable.struct_academy_lv1
-        "harbor" -> if (level >= 2) R.drawable.struct_harbor_lv2 else R.drawable.struct_harbor_lv1
-        "market" -> R.drawable.struct_market
-        "outpost" -> if (level >= 2) R.drawable.struct_outpost_lv2 else R.drawable.struct_outpost
-        "monument" -> if (level >= 2) R.drawable.struct_monument_lv2 else R.drawable.struct_monument
-        else -> if (level >= 2) R.drawable.struct_watchtower_lv2 else R.drawable.struct_watchtower
+        "academy" -> when {
+            level >= 3 -> R.drawable.struct_academy_lv3
+            level == 2 -> R.drawable.struct_academy_lv2
+            else -> R.drawable.struct_academy_lv1
+        }
+        "harbor" -> when {
+            level >= 3 -> R.drawable.struct_harbor_lv3
+            level == 2 -> R.drawable.struct_harbor_lv2
+            else -> R.drawable.struct_harbor_lv1
+        }
+        "market" -> when {
+            level >= 3 -> R.drawable.struct_market_lv3
+            level == 2 -> R.drawable.struct_market_lv2
+            else -> R.drawable.struct_market
+        }
+        "outpost" -> when {
+            level >= 3 -> R.drawable.struct_outpost_lv3
+            level == 2 -> R.drawable.struct_outpost_lv2
+            else -> R.drawable.struct_outpost
+        }
+        "monument" -> when {
+            level >= 3 -> R.drawable.struct_monument_lv3
+            level == 2 -> R.drawable.struct_monument_lv2
+            else -> R.drawable.struct_monument
+        }
+        else -> when {
+            level >= 3 -> R.drawable.struct_watchtower_lv3
+            level == 2 -> R.drawable.struct_watchtower_lv2
+            else -> R.drawable.struct_watchtower
+        }
     }
 }
 
@@ -2367,6 +2399,7 @@ private fun formatResources(r: Resources): String {
         if (r.food > 0) add("Food ${r.food}")
         if (r.wood > 0) add("Wood ${r.wood}")
         if (r.stone > 0) add("Stone ${r.stone}")
+        if (r.coal > 0) add("Coal ${r.coal}")
         if (r.science > 0) add("Science ${r.science}")
     }
     return if (parts.isEmpty()) "None" else parts.joinToString(" • ")

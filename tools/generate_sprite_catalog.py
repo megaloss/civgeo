@@ -65,8 +65,10 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_hut_lv6", "Home Starlight Sanctuary (Lv.6)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E8", "#3B4EC8", "#5CE4FF"), True, "draw_struct_hut_lv6"),
     SpriteSpec("struct_farm", "Polder Farm (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84E3C", "#52B242", "#F4C244"), True, "draw_struct_farm"),
     SpriteSpec("struct_farm_lv2", "Windmill Estate (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFE074"), True, "draw_struct_farm_lv2"),
+    SpriteSpec("struct_farm_lv3", "Greenhouse Complex (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#5CE4FF", "#46A868", "#B85A3A"), True, "draw_struct_farm_lv3"),
     SpriteSpec("struct_workshop_lv1", "Timber Lumber Mill (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B85234", "#8C5832", "#4BA8E0"), True, "draw_struct_workshop_lv1"),
     SpriteSpec("struct_workshop_lv2", "Steam Factory (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#D89A32", "#88847C"), True, "draw_struct_workshop_lv2"),
+    SpriteSpec("struct_workshop_lv3", "Solar Fab (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#286EE0", "#48C872", "#FFD448"), True, "draw_struct_workshop_lv3"),
     SpriteSpec("struct_warehouse_lv1", "Warehouse Storehouse (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#B87A42", "#7C5230", "#E2C082"), True, "draw_struct_warehouse_lv1"),
     SpriteSpec("struct_warehouse_lv2", "Grand Depot (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#D8CEB8", "#9A6234", "#FFD448"), True, "draw_struct_warehouse_lv2"),
     SpriteSpec("struct_power_lv1", "Wood-Fired Boiler (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#A86234", "#D87A30", "#686C74"), True, "draw_struct_power_lv1"),
@@ -75,15 +77,22 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_power_lv4", "Starlight Core (Lv.4)", "4. Co-op Faction Structures", "STRUCTURE", ("#5CE4FF", "#FFD448", "#FFF8E4"), True, "draw_struct_power_lv4"),
     SpriteSpec("struct_academy_lv1", "Village School & Chapel", "4. Co-op Faction Structures", "STRUCTURE", ("#F0E4C8", "#4A78B8", "#FFD448"), True, "draw_struct_academy_lv1"),
     SpriteSpec("struct_academy_lv2", "Grand University (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#F2E4C2", "#3A6CA8", "#FFD448"), True, "draw_struct_academy_lv2"),
+    SpriteSpec("struct_academy_lv3", "Research Institute (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#D88A44", "#3A6CA8", "#5CE4FF"), True, "draw_struct_academy_lv3"),
     SpriteSpec("struct_harbor_lv1", "Canal Pier & Dock", "4. Co-op Faction Structures", "STRUCTURE", ("#A86E3E", "#D84838", "#3CA8E0"), True, "draw_struct_harbor_lv1"),
     SpriteSpec("struct_harbor_lv2", "Canal Lock & Tollhouse", "4. Co-op Faction Structures", "STRUCTURE", ("#B85A3A", "#3CA4E0", "#FFD448"), True, "draw_struct_harbor_lv2"),
+    SpriteSpec("struct_harbor_lv3", "Hydro Grid (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#38A8E0", "#5CE4FF", "#FFD448"), True, "draw_struct_harbor_lv3"),
     SpriteSpec("struct_market", "Market / Trading Stall", "4. Co-op Faction Structures", "STRUCTURE", ("#D84438", "#FAF0D2", "#FFD448"), True, "draw_struct_market"),
+    SpriteSpec("struct_market_lv2", "Guild Exchange (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#C84838", "#E8DAC0", "#FFD448"), True, "draw_struct_market_lv2"),
+    SpriteSpec("struct_market_lv3", "World Exchange (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#2E9E9E", "#FFD448", "#F6F2E8"), True, "draw_struct_market_lv3"),
     SpriteSpec("struct_watchtower", "Watchtower (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#246CE0", "#68A8FF", "#DFD6C2"), True, "draw_struct_watchtower"),
     SpriteSpec("struct_watchtower_lv2", "Stone Keep (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#C8C2B4", "#246CE0", "#FFB830"), True, "draw_struct_watchtower_lv2"),
+    SpriteSpec("struct_watchtower_lv3", "Radar Tower (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#246CE0", "#5CE4FF", "#FFD448"), True, "draw_struct_watchtower_lv3"),
     SpriteSpec("struct_outpost", "Outpost (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#D83838", "#FFD448", "#9E6636"), True, "draw_struct_outpost"),
     SpriteSpec("struct_outpost_lv2", "Walled Burgh (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#DFD4BE", "#C83E38", "#FFD448"), True, "draw_struct_outpost_lv2"),
+    SpriteSpec("struct_outpost_lv3", "Rail Station (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#8CE4FF", "#FFD448"), True, "draw_struct_outpost_lv3"),
     SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
     SpriteSpec("struct_monument_lv2", "Civic Hall / Cathedral", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF4DA", "#E0A422", "#C84248"), True, "draw_struct_monument_lv2"),
+    SpriteSpec("struct_monument_lv3", "Horizon Spire (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#5CE4FF", "#FFD448"), True, "draw_struct_monument_lv3"),
     SpriteSpec("wonder_great_windmill", "The Great Windmill (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFD448"), True, "draw_wonder_great_windmill"),
     SpriteSpec("wonder_grand_observatory", "Grand Observatory (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#3878D0", "#F6ECD4", "#FFD448"), True, "draw_wonder_grand_observatory"),
     SpriteSpec("wonder_horizon_spire", "The Horizon Spire (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#FFD448", "#5CE4FF"), True, "draw_wonder_horizon_spire"),
@@ -3100,6 +3109,245 @@ def draw_struct_power_lv4() -> Image.Image:
         d.line(star + [star[0]], fill=(255, 208, 64, 255), width=6)
         d.rounded_rectangle([226, 326, 286, 402], radius=10, fill=(224, 184, 68, 255), outline=OUTLINE, width=8)
     return _compose_pop((76, 380, 436, 452), (256, 224, 224, 130, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_farm_lv3() -> Image.Image:
+    """Greenhouse Complex (Lv.3) — arched cyan glass conservatory over lush plant beds on brick base."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 378, 428, (70, 168, 104, 255))
+        # Glass conservatory dome + side wings
+        d.pieslice([132, 118, 380, 366], start=180, end=360, fill=(142, 224, 248, 255), outline=OUTLINE, width=10)
+        d.pieslice([152, 134, 344, 336], start=192, end=312, fill=(214, 248, 255, 255))
+        # Side arched wings
+        d.rounded_rectangle([92, 242, 164, 362], radius=24, fill=(134, 218, 244, 255), outline=OUTLINE, width=8)
+        d.rounded_rectangle([348, 242, 420, 362], radius=24, fill=(116, 200, 232, 255), outline=OUTLINE, width=8)
+        # Iron ribs across the main dome
+        for rx in (196, 256, 316):
+            d.arc([rx - 28, 122, rx + 28, 340], start=180, end=360, fill=OUTLINE, width=7)
+        # Lush emerald plant beds visible through the lower glass
+        d.rectangle([136, 252, 376, 326], fill=(92, 198, 92, 255), outline=OUTLINE, width=7)
+        for bx in (156, 202, 248, 294, 338):
+            d.ellipse([bx - 18, 260, bx + 18, 304], fill=(64, 168, 72, 255), outline=OUTLINE, width=5)
+            d.ellipse([bx - 8, 264, bx + 6, 282], fill=(148, 232, 112, 255))
+        # Warm brick base wall + arched timber double doors
+        d.rectangle([92, 316, 420, 390], fill=(198, 114, 72, 255), outline=OUTLINE, width=9)
+        d.rectangle([264, 322, 414, 384], fill=(166, 86, 52, 255))
+        d.rounded_rectangle([218, 320, 294, 392], radius=28, fill=(242, 224, 182, 255), outline=OUTLINE, width=8)
+        d.line([(256, 320), (256, 392)], fill=OUTLINE, width=5)
+        # Golden roof finial + sunlit sparkle
+        d.polygon([(256, 74), (272, 118), (240, 118)], fill=(255, 212, 72, 255), outline=OUTLINE)
+        _draw_sparkle(d, 198, 166, 16, fill=(255, 255, 240, 255))
+    return _compose_pop((74, 382, 438, 456), (256, 228, 210, 134, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_market_lv2() -> Image.Image:
+    """Guild Exchange (Lv.2) — two-story timbered merchant hall with striped awning & golden coin crest."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 76, 436, 378, 428, (200, 72, 56, 255))
+        # Ground brick arcade + upper cream half-timbered floor
+        d.rectangle([108, 258, 404, 390], fill=(194, 108, 68, 255), outline=OUTLINE, width=9)
+        d.rectangle([266, 264, 398, 384], fill=(160, 82, 50, 255))
+        d.rectangle([118, 174, 394, 266], fill=(246, 232, 196, 255), outline=OUTLINE, width=9)
+        d.rectangle([266, 180, 388, 260], fill=(224, 204, 162, 255))
+        # Steep crimson tiled roof
+        roof = [(94, 182), (256, 92), (418, 182)]
+        d.polygon(roof, fill=(208, 68, 56, 255))
+        d.polygon([(94, 182), (256, 92), (256, 182)], fill=(238, 98, 80, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        # Upper glowing windows
+        for wx in (152, 234, 316):
+            d.rounded_rectangle([wx, 200, wx + 44, 246], radius=12, fill=(255, 224, 112, 255), outline=OUTLINE, width=7)
+        # Striped crimson/cream merchant awning
+        for i in range(6):
+            x0 = 96 + i * 54
+            col = (218, 62, 54, 255) if i % 2 == 0 else (252, 244, 220, 255)
+            d.rectangle([x0, 266, x0 + 54, 306], fill=col, outline=OUTLINE, width=6)
+        # Arched timber doorway + hanging golden coin guild crest
+        d.rounded_rectangle([222, 318, 290, 390], radius=24, fill=(116, 70, 38, 255), outline=OUTLINE, width=8)
+        d.ellipse([222, 118, 290, 186], fill=(255, 212, 72, 255), outline=OUTLINE, width=8)
+        d.ellipse([236, 132, 276, 172], fill=(255, 238, 148, 255), outline=(196, 138, 32, 255), width=5)
+    return _compose_pop((76, 382, 436, 456), (256, 238, 212, 140, (255, 198, 72)), paint, sticker_rim=True)
+
+
+def draw_struct_market_lv3() -> Image.Image:
+    """World Exchange (Lv.3) — palatial ivory exchange with turquoise-and-gold dome & colonnade."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 70, 442, 380, 430, (46, 158, 158, 255))
+        # Turquoise dome with golden ribs
+        d.pieslice([154, 88, 358, 278], start=180, end=360, fill=(46, 168, 168, 255), outline=OUTLINE, width=10)
+        d.pieslice([168, 102, 300, 254], start=192, end=312, fill=(98, 218, 214, 255))
+        d.line([(256, 88), (256, 196)], fill=(255, 212, 72, 255), width=7)
+        # Golden coin spire finial
+        d.line([(256, 88), (256, 42)], fill=OUTLINE, width=8)
+        d.ellipse([232, 32, 280, 80], fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        # Classical pediment + ivory colonnade
+        d.polygon([(92, 234), (256, 174), (420, 234)], fill=(244, 234, 208, 255), outline=OUTLINE)
+        d.line([(92, 234), (256, 174), (420, 234), (92, 234)], fill=OUTLINE, width=9)
+        d.rectangle([104, 234, 408, 390], fill=(248, 240, 218, 255), outline=OUTLINE, width=9)
+        d.rectangle([268, 240, 402, 384], fill=(224, 212, 184, 255))
+        for cx in (128, 186, 304, 362):
+            d.rectangle([cx, 250, cx + 22, 388], fill=(255, 250, 238, 255), outline=OUTLINE, width=6)
+        # Grand golden-trimmed arched portal
+        d.rounded_rectangle([222, 294, 290, 390], radius=28, fill=(52, 128, 132, 255), outline=(255, 208, 64, 255), width=9)
+        d.rounded_rectangle([218, 290, 294, 392], radius=30, outline=OUTLINE, width=6)
+        _draw_sparkle(d, 134, 136, 18, fill=(255, 246, 184, 255))
+        _draw_sparkle(d, 380, 144, 16, fill=(172, 250, 246, 255))
+    return _compose_pop((70, 384, 442, 456), (256, 224, 216, 146, (92, 228, 222)), paint, sticker_rim=True)
+
+
+def draw_struct_workshop_lv3() -> Image.Image:
+    """Solar Fab (Lv.3) — cream-and-brass workshop with cobalt solar roof panels & emerald forge glow."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 378, 428, (40, 110, 224, 255))
+        # Main cream & brass factory hall
+        d.rounded_rectangle([104, 226, 408, 390], radius=12, fill=(242, 230, 200, 255), outline=OUTLINE, width=10)
+        d.rectangle([268, 232, 402, 384], fill=(214, 198, 162, 255))
+        # Slanted cobalt solar roof array
+        roof = [(88, 230), (144, 136), (382, 136), (424, 230)]
+        d.polygon(roof, fill=(36, 116, 224, 255))
+        for gx in (194, 256, 318):
+            d.line([(gx, 140), (gx, 226)], fill=(120, 228, 255, 255), width=6)
+        d.line([(116, 182), (402, 182)], fill=(120, 228, 255, 255), width=6)
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        # Emerald glowing forge doorway + brass gear badge
+        d.rounded_rectangle([152, 286, 252, 390], radius=20, fill=(72, 212, 128, 255), outline=OUTLINE, width=8)
+        d.ellipse([172, 306, 232, 366], fill=(168, 252, 196, 255))
+        # Golden gear emblem on right wall
+        d.ellipse([292, 272, 372, 352], fill=(255, 212, 72, 255), outline=OUTLINE, width=8)
+        d.ellipse([316, 296, 348, 328], fill=(154, 102, 48, 255), outline=OUTLINE, width=6)
+        # Sun spire
+        d.rectangle([346, 86, 372, 138], fill=(224, 184, 68, 255), outline=OUTLINE, width=7)
+        d.ellipse([338, 58, 380, 100], fill=(255, 238, 120, 255), outline=OUTLINE, width=7)
+    return _compose_pop((74, 382, 438, 456), (256, 228, 212, 138, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_academy_lv3() -> Image.Image:
+    """Research Institute (Lv.3) — grand observatory-academy with copper telescope dome & scholar banner."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 378, 428, (58, 108, 168, 255))
+        # Copper telescope dome + extended brass telescope tube
+        d.pieslice([146, 98, 366, 306], start=180, end=360, fill=(216, 138, 68, 255), outline=OUTLINE, width=10)
+        d.pieslice([162, 114, 298, 276], start=192, end=312, fill=(246, 184, 108, 255))
+        d.line([(296, 148), (382, 82)], fill=OUTLINE, width=26)
+        d.line([(296, 148), (382, 82)], fill=(255, 214, 88, 255), width=14)
+        d.ellipse([368, 68, 398, 98], fill=(120, 232, 255, 255), outline=OUTLINE, width=6)
+        # Main limestone wing + side columns
+        d.rectangle([104, 212, 408, 390], fill=(246, 240, 222, 255), outline=OUTLINE, width=10)
+        d.rectangle([268, 218, 402, 384], fill=(222, 212, 188, 255))
+        d.rectangle([94, 200, 418, 224], fill=(58, 108, 168, 255), outline=OUTLINE, width=8)
+        # Tall glowing arched scholar windows
+        for wx in (134, 234, 334):
+            d.rounded_rectangle([wx, 250, wx + 44, 324], radius=18, fill=(138, 228, 255, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([226, 332, 286, 392], radius=22, fill=(116, 72, 42, 255), outline=OUTLINE, width=7)
+        # Blue scholar pennant
+        d.line([(170, 128), (170, 58)], fill=OUTLINE, width=7)
+        d.polygon([(170, 58), (228, 76), (170, 94)], fill=(58, 118, 218, 255), outline=OUTLINE)
+    return _compose_pop((74, 382, 438, 456), (256, 224, 216, 140, (92, 214, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_harbor_lv3() -> Image.Image:
+    """Hydro Grid (Lv.3) — canal lockhouse with bright cyan turbine wheel & golden harbor beacon."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 378, 428, (56, 168, 224, 255))
+        # Canal water trough at base
+        d.rounded_rectangle([84, 336, 428, 396], radius=16, fill=(48, 168, 228, 255), outline=OUTLINE, width=8)
+        d.line([(110, 360), (206, 360)], fill=(158, 236, 255, 255), width=6)
+        d.line([(296, 368), (398, 368)], fill=(158, 236, 255, 255), width=6)
+        # Stone lockhouse + cobalt roof
+        d.rectangle([118, 212, 394, 344], fill=(236, 228, 208, 255), outline=OUTLINE, width=10)
+        d.rectangle([264, 218, 388, 338], fill=(208, 198, 174, 255))
+        roof = [(102, 216), (256, 128), (410, 216)]
+        d.polygon(roof, fill=(42, 124, 188, 255))
+        d.polygon([(102, 216), (256, 128), (256, 216)], fill=(86, 178, 234, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        # Cyan spinning hydro-turbine wheel centered in the lock arch
+        d.ellipse([190, 238, 322, 370], fill=(82, 222, 255, 255), outline=OUTLINE, width=9)
+        for i in range(6):
+            ang = math.radians(i * 60)
+            px = 256 + math.cos(ang) * 56
+            py = 304 + math.sin(ang) * 56
+            d.line([(256, 304), (px, py)], fill=OUTLINE, width=7)
+        d.ellipse([234, 282, 278, 326], fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        # Harbor beacon lantern atop roof
+        d.rectangle([238, 92, 274, 134], fill=(255, 228, 112, 255), outline=OUTLINE, width=7)
+        d.polygon([(228, 92), (256, 62), (284, 92)], fill=(255, 200, 56, 255), outline=OUTLINE)
+    return _compose_pop((74, 382, 438, 456), (256, 232, 216, 144, (92, 224, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_watchtower_lv3() -> Image.Image:
+    """Radar Tower (Lv.3) — stone & cobalt tower topped with angled cyan/gold radar dish."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 90, 422, 380, 430, (36, 108, 224, 255))
+        # Tapered fortified tower shaft
+        tower = [(164, 388), (196, 178), (316, 178), (348, 388)]
+        d.polygon(tower, fill=(224, 218, 204, 255))
+        d.polygon([(164, 388), (196, 178), (256, 178), (256, 388)], fill=(248, 244, 232, 255))
+        d.line(tower + [tower[0]], fill=OUTLINE, width=10)
+        # Cobalt radar deck collar
+        d.rounded_rectangle([168, 162, 344, 198], radius=10, fill=(36, 108, 224, 255), outline=OUTLINE, width=8)
+        d.rounded_rectangle([226, 304, 286, 388], radius=22, fill=(120, 74, 40, 255), outline=OUTLINE, width=8)
+        d.ellipse([236, 220, 276, 260], fill=(104, 228, 255, 255), outline=OUTLINE, width=7)
+        # Angled golden/cyan radar dish on top
+        d.pieslice([174, 52, 338, 186], start=20, end=200, fill=(255, 212, 72, 255), outline=OUTLINE, width=10)
+        d.pieslice([192, 66, 320, 170], start=20, end=200, fill=(92, 228, 255, 255), outline=OUTLINE, width=6)
+        d.line([(256, 118), (308, 62)], fill=OUTLINE, width=9)
+        d.ellipse([294, 46, 326, 78], fill=(255, 244, 148, 255), outline=OUTLINE, width=7)
+        # Signal wave arcs
+        d.arc([308, 24, 378, 94], start=280, end=355, fill=(92, 228, 255, 255), width=7)
+        d.arc([318, 8, 408, 98], start=285, end=355, fill=(92, 228, 255, 255), width=6)
+    return _compose_pop((90, 382, 422, 456), (256, 226, 212, 152, (92, 214, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_outpost_lv3() -> Image.Image:
+    """Rail Station (Lv.3) — grand arched red-brick & glass train hall with clock gable."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 66, 446, 380, 430, (184, 68, 56, 255))
+        # Arched glass & iron train shed hall
+        d.pieslice([98, 148, 414, 380], start=180, end=360, fill=(138, 216, 244, 255), outline=OUTLINE, width=10)
+        d.rectangle([98, 244, 414, 388], fill=(192, 74, 60, 255), outline=OUTLINE, width=10)
+        d.rectangle([268, 250, 408, 382], fill=(156, 54, 42, 255))
+        # Central clock tower gable
+        d.rectangle([206, 98, 306, 260], fill=(208, 84, 66, 255), outline=OUTLINE, width=9)
+        d.polygon([(192, 102), (256, 48), (320, 102)], fill=(70, 82, 98, 255), outline=OUTLINE)
+        d.line([(192, 102), (256, 48), (320, 102), (192, 102)], fill=OUTLINE, width=8)
+        # Golden station clock face
+        d.ellipse([224, 128, 288, 192], fill=(255, 248, 218, 255), outline=(255, 208, 64, 255), width=8)
+        d.ellipse([220, 124, 292, 196], outline=OUTLINE, width=6)
+        d.line([(256, 160), (256, 138)], fill=OUTLINE, width=5)
+        d.line([(256, 160), (274, 166)], fill=OUTLINE, width=5)
+        # Dark arched train portal + golden emblem
+        d.rounded_rectangle([188, 272, 324, 390], radius=46, fill=(52, 42, 38, 255), outline=OUTLINE, width=8)
+        d.rectangle([208, 354, 304, 386], fill=(255, 208, 64, 255), outline=OUTLINE, width=6)
+        # Side arched station windows
+        d.rounded_rectangle([124, 284, 168, 344], radius=16, fill=(255, 224, 118, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([344, 284, 388, 344], radius=16, fill=(255, 224, 118, 255), outline=OUTLINE, width=7)
+    return _compose_pop((66, 384, 446, 456), (256, 232, 216, 150, (255, 198, 72)), paint, sticker_rim=True)
+
+
+def draw_struct_monument_lv3() -> Image.Image:
+    """Horizon Spire (Lv.3) — soaring ivory-and-gold celestial spire crowned with cyan starlight prism."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 82, 430, 380, 430, (92, 228, 255, 255))
+        # Tiered marble sanctuary base
+        d.rectangle([128, 330, 384, 386], fill=(244, 238, 222, 255), outline=OUTLINE, width=9)
+        d.rectangle([168, 282, 344, 334], fill=(252, 248, 236, 255), outline=OUTLINE, width=9)
+        # Soaring ivory & gold spire shaft
+        spire = [(198, 282), (232, 108), (256, 72), (280, 108), (314, 282)]
+        d.polygon(spire, fill=(238, 230, 210, 255))
+        d.polygon([(198, 282), (232, 108), (256, 72), (256, 282)], fill=(255, 252, 242, 255))
+        d.line(spire + [spire[0]], fill=OUTLINE, width=10)
+        # Golden halo ring encircling the spire
+        d.ellipse([178, 124, 334, 200], outline=(255, 212, 72, 255), width=11)
+        # Radiant cyan starlight prism at crown
+        prism = [(256, 18), (298, 78), (256, 138), (214, 78)]
+        d.polygon(prism, fill=(56, 204, 255, 255))
+        d.polygon([(256, 18), (256, 138), (214, 78)], fill=(176, 244, 255, 255))
+        d.line(prism + [prism[0]], fill=OUTLINE, width=8)
+        d.rounded_rectangle([232, 330, 280, 388], radius=18, fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        _draw_sparkle(d, 140, 92, 24, fill=(182, 242, 255, 255))
+        _draw_sparkle(d, 372, 96, 24, fill=(255, 244, 152, 255))
+        _draw_sparkle(d, 166, 230, 14, fill=(255, 244, 152, 255))
+    return _compose_pop((82, 382, 430, 456), (256, 214, 224, 152, (92, 228, 255)), paint, sticker_rim=True)
 
 
 def draw_calamity_lightning() -> Image.Image:
