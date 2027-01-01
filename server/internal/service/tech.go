@@ -433,6 +433,8 @@ func RequiredTechForStructure(kind string) (string, bool) {
 		return "currency_guilds", true
 	case "monument":
 		return "grand_architecture", true
+	case "tavern":
+		return "harvest_festivals", true
 	case "power_plant":
 		return "steam_workshops", true
 	default:

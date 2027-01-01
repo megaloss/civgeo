@@ -90,6 +90,9 @@ All sprites follow one unified **Storybook Cel-Art Grammar** (inspired by classi
 | `struct_monument` | Monument (Active) | Structure | Interactive overlay | `#F6F2E4`, `#30A8FF`, `#96E2FF` | Approved & Integrated |
 | `struct_monument_lv2` | Civic Hall / Cathedral | Structure | Interactive overlay | `#FFF4DA`, `#E0A422`, `#C84248` | Approved & Integrated |
 | `struct_monument_lv3` | Horizon Spire (Lv.3) | Structure | Tech / Upgrade art | `#FFF6DC`, `#5CE4FF`, `#FFD448` | Approved & Integrated |
+| `struct_tavern_lv1` | Roadside Inn (Lv.1) | Structure | Interactive overlay | `#D87A38`, `#F2E2BE`, `#FFD448` | Approved & Integrated |
+| `struct_tavern_lv2` | Grand Tavern (Lv.2) | Structure | Tech / Upgrade art | `#B84438`, `#E8B848`, `#FFE27A` | Approved & Integrated |
+| `struct_tavern_lv3` | Wayfarer's Guildhall (Lv.3) | Structure | Tech / Upgrade art | `#2E5CA8`, `#FFD448`, `#5CE4FF` | Approved & Integrated |
 | `wonder_great_windmill` | The Great Windmill (Wonder) | Structure | Co-op Wonder | `#D89A3E`, `#C84E3C`, `#FFD448` | Approved & Integrated |
 | `wonder_grand_observatory` | Grand Observatory (Wonder) | Structure | Co-op Wonder | `#3878D0`, `#F6ECD4`, `#FFD448` | Approved & Integrated |
 | `wonder_horizon_spire` | The Horizon Spire (Wonder) | Structure | Co-op Wonder | `#FFF6DC`, `#FFD448`, `#5CE4FF` | Approved & Integrated |

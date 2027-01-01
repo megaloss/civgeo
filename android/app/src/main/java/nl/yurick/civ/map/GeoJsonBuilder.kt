@@ -110,6 +110,11 @@ object GeoJsonBuilder {
                 level == 2 -> "struct_market_lv2"
                 else -> "struct_market"
             }
+            "tavern" -> when {
+                level >= 3 -> "struct_tavern_lv3"
+                level == 2 -> "struct_tavern_lv2"
+                else -> "struct_tavern_lv1"
+            }
             "outpost" -> when {
                 level >= 3 -> "struct_outpost_lv3"
                 level == 2 -> "struct_outpost_lv2"
@@ -178,6 +183,11 @@ object GeoJsonBuilder {
                 level >= 3 -> "Horizon Spire (Lv.3)"
                 level == 2 -> "Cathedral (Lv.2)"
                 else -> "Monument"
+            }
+            "tavern" -> when {
+                level >= 3 -> "Wayfarer's Guildhall (Lv.3)"
+                level == 2 -> "Grand Tavern (Lv.2)"
+                else -> "Roadside Inn"
             }
             else -> kind.replaceFirstChar { it.uppercase() }
         }
@@ -630,7 +640,7 @@ object GeoJsonBuilder {
                         "farm" -> "hud_food"
                         "workshop" -> "hud_wood"
                         "academy" -> "hud_science"
-                        "harbor" -> "hud_coin"
+                        "harbor", "tavern" -> "hud_coin"
                         else -> ""
                     }
                     val ownership = structureOwnershipRole(s, viewerPlayerId)

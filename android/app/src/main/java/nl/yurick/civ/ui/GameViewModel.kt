@@ -639,6 +639,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 "Supply Cart arrived! (+5 Food, +5 Wood, +3 Stone)"
             res.beaconActivated ->
                 "Wayfarer's Beacon! Shroud refreshed & +10% Era Score for 30m"
+            res.tavernVisitMessage.isNotBlank() ->
+                res.tavernVisitMessage
             chartingEv != null ->
                 if (chartingDir != null) "Charting new lands to the $chartingDir..."
                 else "Charting new lands beyond the frontier..."

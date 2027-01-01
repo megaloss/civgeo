@@ -147,6 +147,19 @@ fun fieldGuideForStructure(kind: String, level: Int = 1): FieldGuideEntry {
             ),
             upgradePath = "Lv.1 Market → Lv.2 Guild Exchange → Lv.3 World Exchange",
         )
+        "tavern" -> FieldGuideEntry(
+            title = when { level >= 3 -> "Wayfarer's Guildhall"; level == 2 -> "Grand Tavern"; else -> "Roadside Inn" },
+            subtitle = "Hospitality • Public Paths (k > 3 from Homes)",
+            spriteRes = sprite,
+            lore = "A warm lantern-lit inn on busy walking trails. Teammates who stroll past enjoy a quick rest bonus while the Steward collects hospitality Coins.",
+            stats = listOf(
+                "Steward Income" to "Lv.1: +4c • Lv.2: +7c • Lv.3: +10c (30c/day cap)",
+                "Walker Bonus" to "+1 Coin & +2 Era Score (once per 24h)",
+                "Placement" to "Public path, k > 3 from Homes & other Inns",
+                "Housing Pop" to "Lv.1: +2 • Lv.2: +4 • Lv.3: +6",
+            ),
+            upgradePath = "Lv.1 Roadside Inn → Lv.2 Grand Tavern → Lv.3 Wayfarer's Guildhall",
+        )
         "watchtower" -> FieldGuideEntry(
             title = when { level >= 3 -> "Radar Tower"; level == 2 -> "Stone Keep"; else -> "Watchtower" },
             subtitle = "Frontier • Vision & Reach",

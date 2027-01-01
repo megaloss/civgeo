@@ -1259,9 +1259,9 @@ private fun CalamityClearedDialog(
 
 // Update these 2-4 plain-language player-facing bullets on every Android APK version bump.
 internal val CURRENT_VERSION_WHATS_NEW: List<String> = listOf(
-    "Added brand-new storybook artwork for all 9 remaining building upgrades: Greenhouse Complex, Guild & World Exchange, Solar Fab, Research Institute, Hydro Grid, Radar Tower, Rail Station, and Horizon Spire.",
-    "Coal Seams now display Coal yields, play pickaxe audio, pop floating Coal icons, and appear in Autopilot summaries.",
-    "Fixed Home Hut map labels to properly display Grand Manor (Lv.5) and Starlight Sanctuary (Lv.6).",
+    "New Roadside Inn building (Era III): place along public paths away from Home Huts to earn Coins when teammates walk past — and passing walkers earn a cozy bonus too!",
+    "Town Hub Co-op now shows a Monday reset countdown and a Past Weekly Projects history with Completed & Expired status.",
+    "Unfinished weekly projects now automatically salvage 66% of donated supplies on rollover, and targets scale to active players.",
 )
 
 @Composable
@@ -2370,6 +2370,9 @@ private fun initLayers(context: Context, style: Style, state: GameUiState, tileB
     style.addImage("struct_market", decodeSprite(context, R.drawable.struct_market))
     style.addImage("struct_market_lv2", decodeSprite(context, R.drawable.struct_market_lv2))
     style.addImage("struct_market_lv3", decodeSprite(context, R.drawable.struct_market_lv3))
+    style.addImage("struct_tavern_lv1", decodeSprite(context, R.drawable.struct_tavern_lv1))
+    style.addImage("struct_tavern_lv2", decodeSprite(context, R.drawable.struct_tavern_lv2))
+    style.addImage("struct_tavern_lv3", decodeSprite(context, R.drawable.struct_tavern_lv3))
     style.addImage("struct_watchtower", decodeSprite(context, R.drawable.struct_watchtower))
     style.addImage("struct_watchtower_lv2", decodeSprite(context, R.drawable.struct_watchtower_lv2))
     style.addImage("struct_watchtower_lv3", decodeSprite(context, R.drawable.struct_watchtower_lv3))

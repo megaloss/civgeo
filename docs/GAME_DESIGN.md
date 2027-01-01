@@ -683,3 +683,18 @@ Prevents using free escrow or Market purchases as an unlimited workaround around
   * `struct_farm_lv3` (*Greenhouse Complex*), `struct_market_lv2` (*Guild Exchange*), `struct_market_lv3` (*World Exchange*), `struct_workshop_lv3` (*Solar Fab*), `struct_academy_lv3` (*Research Institute*), `struct_harbor_lv3` (*Hydro Grid*), `struct_watchtower_lv3` (*Radar Tower*), `struct_outpost_lv3` (*Rail Station*), `struct_monument_lv3` (*Horizon Spire*).
 * **Coal UI, VFX & SFX Polish**: Includes `coal` in `formatResources`, floating `hud_coal` `+N` VFX (`emitFloatingResources`), Autopilot summary banners, and maps `"ore_coal"` to `CivSound.STONE_CLINK`.
 * **Home Hut Lv.5/6 Map Labels**: `structureLabel` displays `"Grand Manor (Lv.5)"` and `"Starlight Sanctuary (Lv.6)"` instead of clamping to `"Citadel (Lv.4)"`.
+
+## 23. Roadside Inn (`tavern`) & Weekly Co-op Project History / 66% Salvage (v0.29.0)
+
+* **Roadside Inn (`tavern`) — Foot-Traffic Hospitality Structure**:
+  * **Tiers & Upgrades**:
+    * **Lv.1 Roadside Inn** (`harvest_festivals`, Era III): `50W, 35S, 20F`, Vision `k=2`, Reach `k=5`, Housing **`+2 Pop`**, Steward **`+4 Coins`/visitor**.
+    * **Lv.2 Grand Tavern** (`urban_planning`, Era V): `70W, 55S, 30F, 30c`, Vision `k=3`, Reach `k=6`, Housing **`+4 Pop`**, Steward **`+7 Coins`/visitor**.
+    * **Lv.3 Wayfarer's Guildhall** (`telegraph_exchange`, Era VI, draws **`6 ⚡`**): `105W, 85S, 45F, 60c`, Vision `k=3`, Reach `k=8`, Housing **`+6 Pop`**, Steward **`+10 Coins`/visitor**.
+  * **Placement Rules**: Non-water hex with `has_public_path = true`, inside connected territory, **`k > 3`** from any active/under-construction Home Hut, and **`k > 3`** from any other `tavern`.
+  * **Visitor Hospitality Trigger**: On verified movement (`UpdateLocation`) passing within `k <= 1` of another player's active Inn (once per visitor per `24h` per Inn, never on your own Inn), the Steward accrues **`+4 / +7 / +10 Coins`** in `tax_coins_pending` (collectible via `POST /api/v1/structures/{id}/collect`, capped at **`30 Coins/day`** under `daily_coin_mint` source `tavern_visit`), and the passing walker receives **`+1 Coin` + `+2 Era Score`** plus a cozy visit banner.
+* **Weekly Co-op Project History, Rollover & 66% Salvage**:
+  * **Rollover Countdown**: Active Weekly Project DTO includes `resets_at` (next Monday `00:00 UTC`), rendered as a live countdown on the Town Hub **Co-op** card.
+  * **Past Weekly Projects**: `GET /api/v1/social/hub` returns `past_weekly_projects` (last 4 weeks) showing `Completed` or `Expired • 66% Salvaged`, final progress, and caller's contribution.
+  * **66% Salvage Refund on Expiry**: Unfinished projects from prior ISO weeks are atomically marked `expired`, refund `ROUND(amount * 0.66)` of donated Wood/Stone/Food to each contributor (soft-overflow safe into Backpack, guarded by `reward_claimed`), and log `WeeklyProjectExpired` to the Town Chronicle.
+  * **Active-Player Target Scaling**: Newly created weekly projects scale resource and walk targets by `active_players_72h` (clamped `[2, 12]` relative to a 5-player baseline, rounded to nearest `5` resources / `500m` walk, floors `40` / `4,000m`).

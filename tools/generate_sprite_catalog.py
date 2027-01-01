@@ -93,6 +93,9 @@ SPECS: list[SpriteSpec] = [
     SpriteSpec("struct_monument", "Monument (Active)", "4. Co-op Faction Structures", "STRUCTURE", ("#F6F2E4", "#30A8FF", "#96E2FF"), True, "draw_struct_monument"),
     SpriteSpec("struct_monument_lv2", "Civic Hall / Cathedral", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF4DA", "#E0A422", "#C84248"), True, "draw_struct_monument_lv2"),
     SpriteSpec("struct_monument_lv3", "Horizon Spire (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#5CE4FF", "#FFD448"), True, "draw_struct_monument_lv3"),
+    SpriteSpec("struct_tavern_lv1", "Roadside Inn (Lv.1)", "4. Co-op Faction Structures", "STRUCTURE", ("#D87A38", "#F2E2BE", "#FFD448"), True, "draw_struct_tavern_lv1"),
+    SpriteSpec("struct_tavern_lv2", "Grand Tavern (Lv.2)", "4. Co-op Faction Structures", "STRUCTURE", ("#B84438", "#E8B848", "#FFE27A"), True, "draw_struct_tavern_lv2"),
+    SpriteSpec("struct_tavern_lv3", "Wayfarer's Guildhall (Lv.3)", "4. Co-op Faction Structures", "STRUCTURE", ("#2E5CA8", "#FFD448", "#5CE4FF"), True, "draw_struct_tavern_lv3"),
     SpriteSpec("wonder_great_windmill", "The Great Windmill (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#D89A3E", "#C84E3C", "#FFD448"), True, "draw_wonder_great_windmill"),
     SpriteSpec("wonder_grand_observatory", "Grand Observatory (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#3878D0", "#F6ECD4", "#FFD448"), True, "draw_wonder_grand_observatory"),
     SpriteSpec("wonder_horizon_spire", "The Horizon Spire (Wonder)", "4. Co-op Faction Structures", "STRUCTURE", ("#FFF6DC", "#FFD448", "#5CE4FF"), True, "draw_wonder_horizon_spire"),
@@ -3348,6 +3351,90 @@ def draw_struct_monument_lv3() -> Image.Image:
         _draw_sparkle(d, 372, 96, 24, fill=(255, 244, 152, 255))
         _draw_sparkle(d, 166, 230, 14, fill=(255, 244, 152, 255))
     return _compose_pop((82, 382, 430, 456), (256, 214, 224, 152, (92, 228, 255)), paint, sticker_rim=True)
+
+
+def draw_struct_tavern_lv1() -> Image.Image:
+    """Roadside Inn (Lv.1) — cozy half-timbered tavern with amber windows & hanging golden mug sign."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 74, 438, 378, 428, (216, 122, 56, 255))
+        # Cream plaster & half-timbered cottage walls
+        d.rectangle([108, 224, 386, 390], fill=(246, 232, 198, 255), outline=OUTLINE, width=10)
+        d.rectangle([262, 230, 380, 384], fill=(222, 202, 162, 255))
+        # Warm terracotta timber roof + cozy brick chimney
+        d.rectangle([310, 96, 354, 178], fill=(178, 86, 56, 255), outline=OUTLINE, width=8)
+        roof = [(86, 232), (248, 122), (408, 232)]
+        d.polygon(roof, fill=(196, 94, 52, 255))
+        d.polygon([(86, 232), (248, 122), (248, 232)], fill=(232, 134, 72, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        # Half-timber beams + arched oak tavern door
+        d.line([(168, 226), (168, 388)], fill=(120, 74, 38, 255), width=8)
+        d.line([(326, 226), (326, 388)], fill=(120, 74, 38, 255), width=8)
+        d.rounded_rectangle([212, 304, 282, 390], radius=24, fill=(124, 74, 38, 255), outline=OUTLINE, width=8)
+        # Glowing warm lantern windows
+        for wx in (122, 294):
+            d.rounded_rectangle([wx, 258, wx + 44, 302], radius=10, fill=(255, 224, 108, 255), outline=OUTLINE, width=7)
+        # Hanging golden mug sign bracket on right eave
+        d.line([(386, 232), (434, 232)], fill=OUTLINE, width=8)
+        d.rounded_rectangle([396, 246, 434, 292], radius=8, fill=(255, 212, 72, 255), outline=OUTLINE, width=7)
+        d.arc([426, 256, 446, 282], start=270, end=90, fill=OUTLINE, width=6)
+    return _compose_pop((74, 382, 438, 456), (256, 236, 212, 144, (255, 192, 88)), paint, sticker_rim=True)
+
+
+def draw_struct_tavern_lv2() -> Image.Image:
+    """Grand Tavern (Lv.2) — two-story brick & timber inn with balcony, glowing lantern post & tankard crest."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 72, 440, 380, 430, (184, 68, 56, 255))
+        # Ground brick taproom + upper timbered guest floor
+        d.rectangle([104, 258, 408, 390], fill=(188, 92, 58, 255), outline=OUTLINE, width=9)
+        d.rectangle([264, 264, 402, 384], fill=(154, 70, 44, 255))
+        d.rectangle([114, 168, 398, 266], fill=(246, 232, 196, 255), outline=OUTLINE, width=9)
+        d.rectangle([264, 174, 392, 260], fill=(224, 202, 160, 255))
+        # Wooden balcony railing
+        d.rounded_rectangle([100, 244, 412, 268], radius=6, fill=(138, 86, 46, 255), outline=OUTLINE, width=7)
+        # Steep crimson tavern roof + golden tankard gable crest
+        roof = [(88, 176), (256, 78), (424, 176)]
+        d.polygon(roof, fill=(192, 62, 52, 255))
+        d.polygon([(88, 176), (256, 78), (256, 176)], fill=(230, 94, 76, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        d.ellipse([226, 114, 286, 174], fill=(255, 212, 72, 255), outline=OUTLINE, width=8)
+        d.rounded_rectangle([244, 128, 268, 160], radius=4, fill=(255, 246, 184, 255), outline=OUTLINE, width=4)
+        # Warm glowing windows + wide oak inn door
+        for wx in (144, 324):
+            d.rounded_rectangle([wx, 188, wx + 46, 232], radius=12, fill=(255, 224, 112, 255), outline=OUTLINE, width=7)
+        d.rounded_rectangle([216, 304, 296, 390], radius=26, fill=(116, 68, 36, 255), outline=OUTLINE, width=8)
+        # Glowing lantern posts flanking entrance
+        for lx in (176, 336):
+            d.line([(lx, 314), (lx, 386)], fill=OUTLINE, width=7)
+            d.ellipse([lx - 14, 290, lx + 14, 318], fill=(255, 236, 122, 255), outline=OUTLINE, width=6)
+    return _compose_pop((72, 382, 440, 456), (256, 234, 214, 146, (255, 198, 72)), paint, sticker_rim=True)
+
+
+def draw_struct_tavern_lv3() -> Image.Image:
+    """Wayfarer's Guildhall (Lv.3) — grand cobalt-and-gold arched guildhall with glowing lantern spire."""
+    def paint(_, d):
+        _draw_stone_plinth(d, 68, 444, 380, 430, (46, 92, 168, 255))
+        # Grand limestone hall + arched wing windows
+        d.rectangle([100, 212, 412, 390], fill=(246, 240, 222, 255), outline=OUTLINE, width=10)
+        d.rectangle([268, 218, 406, 384], fill=(220, 210, 186, 255))
+        # Royal cobalt guildhall roof + lantern cupola
+        roof = [(84, 218), (256, 108), (428, 218)]
+        d.polygon(roof, fill=(44, 88, 168, 255))
+        d.polygon([(84, 218), (256, 108), (256, 218)], fill=(86, 144, 226, 255))
+        d.line(roof + [roof[0]], fill=OUTLINE, width=10)
+        # Golden lantern cupola spire
+        d.rectangle([232, 68, 280, 118], fill=(255, 232, 126, 255), outline=OUTLINE, width=8)
+        d.polygon([(220, 70), (256, 28), (292, 70)], fill=(255, 208, 64, 255), outline=OUTLINE)
+        d.line([(220, 70), (256, 28), (292, 70), (220, 70)], fill=OUTLINE, width=7)
+        # Glowing cyan/gold starlight compass emblem
+        d.ellipse([222, 138, 290, 206], fill=(92, 228, 255, 255), outline=(255, 212, 72, 255), width=8)
+        d.ellipse([218, 134, 294, 210], outline=OUTLINE, width=5)
+        # Grand golden-trimmed arched tavern doors & warm side windows
+        d.rounded_rectangle([212, 286, 300, 390], radius=34, fill=(118, 72, 38, 255), outline=(255, 208, 64, 255), width=8)
+        for wx in (132, 336):
+            d.rounded_rectangle([wx, 252, wx + 44, 326], radius=18, fill=(255, 224, 112, 255), outline=OUTLINE, width=7)
+        _draw_sparkle(d, 144, 112, 18, fill=(255, 244, 152, 255))
+        _draw_sparkle(d, 368, 116, 18, fill=(176, 244, 255, 255))
+    return _compose_pop((68, 384, 444, 456), (256, 222, 218, 150, (92, 214, 255)), paint, sticker_rim=True)
 
 
 def draw_calamity_lightning() -> Image.Image:

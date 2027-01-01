@@ -202,6 +202,54 @@ class V022UiHelpersTest {
     }
 
     @Test
+    fun v0290TavernAndWeeklyHistory() {
+        val bp = StructureBlueprints.specs["tavern"]
+        assertTrue(bp != null && bp.label == "Roadside Inn" && bp.cost == Resources(food = 20, wood = 50, stone = 35))
+        assertEquals("struct_tavern_lv1", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("tavern", "active", 1))
+        assertEquals("struct_tavern_lv2", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("tavern", "active", 2))
+        assertEquals("struct_tavern_lv3", nl.yurick.civ.map.GeoJsonBuilder.structureIcon("tavern", "active", 3))
+        assertEquals("Wayfarer's Guildhall (Lv.3)", nl.yurick.civ.map.GeoJsonBuilder.structureLabel("tavern", "active", level = 3))
+
+        val hubJson = """
+            {
+              "weekly_project": {
+                "id": "wp-cur",
+                "week_key": "2027-W01",
+                "title": "Grand Harvest Fair",
+                "description": "Stock the stalls",
+                "target_wood": 160,
+                "target_stone": 100,
+                "target_food": 200,
+                "target_walk_m": 10000,
+                "status": "active",
+                "resets_at": "2027-01-04T00:00:00Z"
+              },
+              "past_weekly_projects": [
+                {
+                  "id": "wp-old",
+                  "week_key": "2026-W52",
+                  "title": "Canal Lock Restoration",
+                  "description": "Old project",
+                  "target_wood": 200,
+                  "target_stone": 120,
+                  "target_food": 150,
+                  "target_walk_m": 10000,
+                  "progress_wood": 62,
+                  "progress_stone": 104,
+                  "progress_food": 150,
+                  "progress_walk_m": 10000,
+                  "status": "expired"
+                }
+              ]
+            }
+        """.trimIndent()
+        val hub = json.decodeFromString<SocialHubResponse>(hubJson)
+        assertEquals("2027-01-04T00:00:00Z", hub.weeklyProject.resetsAt)
+        assertEquals(1, hub.pastWeeklyProjects.size)
+        assertEquals("expired", hub.pastWeeklyProjects.first().status)
+    }
+
+    @Test
     fun marketPhase1ModelsDeserialize() {
         val raw = """
             {

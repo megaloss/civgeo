@@ -196,6 +196,59 @@ func isoWeekKey(t time.Time) string {
 	return fmt.Sprintf("%04d-W%02d", y, w)
 }
 
+// NextISOWeekStart returns the next Monday 00:00:00 UTC rollover time after t.
+func NextISOWeekStart(t time.Time) time.Time {
+	u := t.UTC()
+	dayStart := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	daysUntilMonday := (8 - int(dayStart.Weekday())) % 7
+	if daysUntilMonday == 0 {
+		daysUntilMonday = 7
+	}
+	return dayStart.AddDate(0, 0, daysUntilMonday)
+}
+
+// ScaleWeeklyProjectTargets scales template targets to activePlayers (clamped [2,12])
+// relative to a 5-player baseline, rounded to nearest 5 resources / 500m walk.
+func ScaleWeeklyProjectTargets(tpl weeklyProjectSpec, activePlayers int) (wood, stone, food, walkM int) {
+	if activePlayers < 2 {
+		activePlayers = 2
+	}
+	if activePlayers > 12 {
+		activePlayers = 12
+	}
+	scale := float64(activePlayers) / 5.0
+	round5 := func(base int) int {
+		v := int(math.Round((float64(base)*scale)/5.0)) * 5
+		if v < 40 {
+			return 40
+		}
+		return v
+	}
+	round500 := func(base int) int {
+		v := int(math.Round((float64(base)*scale)/500.0)) * 500
+		if v < 4000 {
+			return 4000
+		}
+		return v
+	}
+	return round5(tpl.Wood), round5(tpl.Stone), round5(tpl.Food), round500(tpl.WalkM)
+}
+
+// WeeklyProjectSalvage computes the 66% refund returned when a weekly project expires unfinished.
+func WeeklyProjectSalvage(wood, stone, food int) domain.Resources {
+	salv := func(v int) int {
+		if v <= 0 {
+			return 0
+		}
+		return int(math.Round(float64(v) * 0.66))
+	}
+	return domain.Resources{
+		Wood:  salv(wood),
+		Stone: salv(stone),
+		Food:  salv(food),
+	}
+}
+
 func utcDayDate(t time.Time) time.Time {
 	u := t.UTC()
 	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
@@ -443,11 +496,17 @@ func incrementDailyContractTx(ctx context.Context, q querier, playerID, kind str
 func ensureWeeklyProjectTx(ctx context.Context, q querier, factionID string, now time.Time) (string, error) {
 	wk := isoWeekKey(now)
 	tpl := WeeklyProjectTemplate(wk)
+	var activePlayers int
+	_ = q.QueryRow(ctx, `
+		SELECT COUNT(*) FROM players
+		WHERE faction_id = $1 AND last_location_at >= $2
+	`, factionID, now.Add(-ActivePlayerWindow)).Scan(&activePlayers)
+	tW, tS, tF, tM := ScaleWeeklyProjectTargets(tpl, activePlayers)
 	if _, err := q.Exec(ctx, `
 		INSERT INTO faction_weekly_projects (faction_id, week_key, title, description, target_wood, target_stone, target_food, target_walk_m)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (faction_id, week_key) DO NOTHING
-	`, factionID, wk, tpl.Title, tpl.Description, tpl.Wood, tpl.Stone, tpl.Food, tpl.WalkM); err != nil {
+	`, factionID, wk, tpl.Title, tpl.Description, tW, tS, tF, tM); err != nil {
 		return "", fmt.Errorf("ensure weekly project: %w", err)
 	}
 	var id string
@@ -455,6 +514,97 @@ func ensureWeeklyProjectTx(ctx context.Context, q querier, factionID string, now
 		return "", err
 	}
 	return id, nil
+}
+
+func (s *WorldService) expirePreviousWeeklyProjects(ctx context.Context, factionID, currentWeekKey string, now time.Time) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	pRows, err := tx.Query(ctx, `
+		SELECT id::text, title
+		FROM faction_weekly_projects
+		WHERE faction_id = $1 AND week_key < $2 AND status = 'active'
+		FOR UPDATE
+	`, factionID, currentWeekKey)
+	if err != nil {
+		return err
+	}
+	type expProj struct{ id, title string }
+	var expired []expProj
+	for pRows.Next() {
+		var p expProj
+		if sErr := pRows.Scan(&p.id, &p.title); sErr != nil {
+			pRows.Close()
+			return sErr
+		}
+		expired = append(expired, p)
+	}
+	pRows.Close()
+	if err := pRows.Err(); err != nil {
+		return err
+	}
+	if len(expired) == 0 {
+		return tx.Commit(ctx)
+	}
+
+	for _, p := range expired {
+		cRows, cErr := tx.Query(ctx, `
+			SELECT player_id::text, wood, stone, food
+			FROM faction_weekly_contributions
+			WHERE project_id = $1 AND reward_claimed = FALSE
+			FOR UPDATE
+		`, p.id)
+		if cErr != nil {
+			return cErr
+		}
+		type cRow struct {
+			pid         string
+			w, s, f     int
+		}
+		var contribs []cRow
+		for cRows.Next() {
+			var c cRow
+			if sErr := cRows.Scan(&c.pid, &c.w, &c.s, &c.f); sErr != nil {
+				cRows.Close()
+				return sErr
+			}
+			contribs = append(contribs, c)
+		}
+		cRows.Close()
+		if err := cRows.Err(); err != nil {
+			return err
+		}
+		for _, c := range contribs {
+			salv := WeeklyProjectSalvage(c.w, c.s, c.f)
+			if salv.HasPositive() {
+				var pRaw []byte
+				if err := tx.QueryRow(ctx, `SELECT resources FROM players WHERE id = $1 FOR UPDATE`, c.pid).Scan(&pRaw); err == nil {
+					var pr domain.Resources
+					_ = json.Unmarshal(pRaw, &pr)
+					updRaw, _ := json.Marshal(pr.Add(salv))
+					if _, err := tx.Exec(ctx, `UPDATE players SET resources = $1 WHERE id = $2`, updRaw, c.pid); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE faction_weekly_contributions SET reward_claimed = TRUE WHERE project_id = $1 AND player_id = $2
+			`, p.id, c.pid); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE faction_weekly_projects SET status = 'expired' WHERE id = $1`, p.id); err != nil {
+			return err
+		}
+		_, _ = insertRegionEvent(ctx, tx, "", "WeeklyProjectExpired", map[string]any{
+			"faction_id": factionID,
+			"title":      p.title,
+		})
+	}
+	return tx.Commit(ctx)
 }
 
 func hasActiveWeeklyHarvestBuff(ctx context.Context, q querier, factionID string, now time.Time) (bool, error) {
@@ -627,6 +777,10 @@ func FormatChronicleEntry(eventType string, payload map[string]any) string {
 		return fmt.Sprintf("%s met %s", who, str("title"))
 	case "WeeklyProjectCompleted":
 		return fmt.Sprintf("Faction completed %s! (+25%s harvests for 7d)", str("title"), "%")
+	case "WeeklyProjectExpired":
+		return fmt.Sprintf("Faction's %s ended unfinished — 66%% of donated supplies salvaged.", str("title"))
+	case "TavernVisited":
+		return fmt.Sprintf("%s stopped by %s's %s!", who, str("steward_username"), str("title"))
 	case "TrailCompleted":
 		return fmt.Sprintf("%s completed a 3-Beacon Expedition Trail!", who)
 	case "PolderStormStarted":
@@ -699,6 +853,7 @@ func (s *WorldService) GetSocialHub(ctx context.Context, playerID string) (domai
 	if err := ensureDailyContractsTx(ctx, s.pool, playerID, now); err != nil {
 		return domain.SocialHubResponse{}, err
 	}
+	_ = s.expirePreviousWeeklyProjects(ctx, factionID, isoWeekKey(now), now)
 	projID, err := ensureWeeklyProjectTx(ctx, s.pool, factionID, now)
 	if err != nil {
 		return domain.SocialHubResponse{}, err
@@ -748,11 +903,12 @@ func (s *WorldService) GetSocialHub(ctx context.Context, playerID string) (domai
 		return domain.SocialHubResponse{}, err
 	}
 
-	// Weekly project
+	// Weekly project + last 4 past weekly projects
 	wp, err := loadWeeklyProjectDTO(ctx, s.pool, projID, playerID, now)
 	if err != nil {
 		return domain.SocialHubResponse{}, err
 	}
+	pastProjects, _ := loadPastWeeklyProjects(ctx, s.pool, factionID, playerID, isoWeekKey(now), 4)
 
 	// Strict-fog-safe Chronicle (recent events on active cells or faction-wide milestones / own events)
 	visibleCells, _ := loadStructureActionVisibility(ctx, s.pool, playerID)
@@ -785,7 +941,7 @@ func (s *WorldService) GetSocialHub(ctx context.Context, playerID string) (domai
 		allowed := false
 		if cell != "" {
 			_, allowed = visibleCells[cell]
-		} else if evType == "WeeklyProjectCompleted" && facID == factionID {
+		} else if (evType == "WeeklyProjectCompleted" || evType == "WeeklyProjectExpired") && facID == factionID {
 			allowed = true
 		} else if evType == "FamineStarted" || evType == "FrontierExpanded" {
 			allowed = true
@@ -816,13 +972,14 @@ func (s *WorldService) GetSocialHub(ctx context.Context, playerID string) (domai
 	pStats, fStats := loadPlayerAndFactionStats(ctx, s.pool, playerID, factionID)
 
 	return domain.SocialHubResponse{
-		Streak:        streak,
-		Contracts:     contracts,
-		WeeklyProject: wp,
-		Chronicle:     chronicle,
-		Leaderboards:  lbs,
-		PlayerStats:   pStats,
-		FactionStats:  fStats,
+		Streak:             streak,
+		Contracts:          contracts,
+		WeeklyProject:      wp,
+		PastWeeklyProjects: pastProjects,
+		Chronicle:          chronicle,
+		Leaderboards:       lbs,
+		PlayerStats:        pStats,
+		FactionStats:       fStats,
 	}, nil
 }
 
@@ -920,7 +1077,45 @@ func loadWeeklyProjectDTO(ctx context.Context, q querier, projectID, playerID st
 		return wp, err
 	}
 	wp.HarvestBuffActive, _ = hasActiveWeeklyHarvestBuff(ctx, q, factionID, now)
+	if wp.Status == "active" {
+		resetsAt := NextISOWeekStart(now)
+		wp.ResetsAt = &resetsAt
+	}
 	return wp, nil
+}
+
+func loadPastWeeklyProjects(ctx context.Context, q querier, factionID, playerID, currentWeekKey string, limit int) ([]domain.WeeklyProjectDTO, error) {
+	rows, err := q.Query(ctx, `
+		SELECT p.id::text, p.week_key, p.title, p.description,
+		       p.target_wood, p.target_stone, p.target_food, p.target_walk_m,
+		       p.progress_wood, p.progress_stone, p.progress_food, p.progress_walk_m,
+		       p.status, p.completed_at, p.buff_expires_at,
+		       COALESCE(c.wood, 0), COALESCE(c.stone, 0), COALESCE(c.food, 0), COALESCE(c.walk_m, 0)
+		FROM faction_weekly_projects p
+		LEFT JOIN faction_weekly_contributions c ON c.project_id = p.id AND c.player_id = $2
+		WHERE p.faction_id = $1 AND p.week_key < $3
+		ORDER BY p.week_key DESC
+		LIMIT $4
+	`, factionID, playerID, currentWeekKey, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.WeeklyProjectDTO, 0)
+	for rows.Next() {
+		var wp domain.WeeklyProjectDTO
+		if err := rows.Scan(
+			&wp.ID, &wp.WeekKey, &wp.Title, &wp.Description,
+			&wp.TargetWood, &wp.TargetStone, &wp.TargetFood, &wp.TargetWalkM,
+			&wp.ProgressWood, &wp.ProgressStone, &wp.ProgressFood, &wp.ProgressWalkM,
+			&wp.Status, &wp.CompletedAt, &wp.BuffExpiresAt,
+			&wp.MyWood, &wp.MyStone, &wp.MyFood, &wp.MyWalkM,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, wp)
+	}
+	return out, rows.Err()
 }
 
 func loadFactionLeaderboards(ctx context.Context, q querier, factionID, myID string) (domain.FactionLeaderboardsDTO, error) {

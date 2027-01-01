@@ -400,7 +400,11 @@ func (s *StructureService) Create(ctx context.Context, playerID, h3Index, kind s
 		if !terr.ContainsHex(h3Index) {
 			return domain.StructureDTO{}, newAppError(http.StatusForbidden, "outside_territory", "this hex is outside your connected territory")
 		}
-		if homeDisk, hdErr := geo.GridDisk(h3Index, 1); hdErr == nil {
+		if kind == "tavern" {
+			if err := validateTavernPlacementTx(ctx, tx, h3Index, ""); err != nil {
+				return domain.StructureDTO{}, err
+			}
+		} else if homeDisk, hdErr := geo.GridDisk(h3Index, 1); hdErr == nil {
 			var nearHome bool
 			if err := tx.QueryRow(ctx, `
 				SELECT EXISTS(

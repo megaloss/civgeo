@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.29.0",
+    "build": 52,
+    "date": "2027-01-01",
+    "title": "Roadside Inn (Tavern) & Weekly Co-op History / 66% Salvage",
+    "highlights": [
+      "Added the 3-tier Roadside Inn (tavern, unlocked by Harvest Festivals / Era III) with 3 new Minish Cap cel-art sprites: place along public paths at least 4 hexes from Home Huts & other Inns to earn +4/+7/+10 Coins per passing teammate (30c/day cap) while walkers receive +1c & +2 Era.",
+      "Added a Monday 00:00 UTC reset countdown and Past Weekly Projects history (Completed / Expired • 66% Salvaged badges) to the Town Hub Co-op tab.",
+      "Unfinished weekly co-op projects now automatically refund 66% of donated Wood/Stone/Food on rollover, and new weekly targets scale to active_players_72h."
+    ]
+  },
+  {
     "version": "0.28.3",
     "build": 51,
     "date": "2027-01-01",

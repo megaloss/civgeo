@@ -410,6 +410,11 @@ private fun StructureSheetContent(
             else -> "Timber Lumber Mill (Lv.1)"
         }
         "warehouse" -> if (structure.level >= 2) "Grand Depot (Lv.2)" else "Warehouse (Lv.1)"
+        "tavern" -> when {
+            structure.level >= 3 -> "Wayfarer's Guildhall (Lv.3)"
+            structure.level == 2 -> "Grand Tavern (Lv.2)"
+            else -> "Roadside Inn (Lv.1)"
+        }
         "power_plant" -> when {
             structure.level >= 4 -> "Starlight Core (Lv.4)"
             structure.level == 3 -> "Solar Array & Battery (Lv.3)"
@@ -842,6 +847,44 @@ private fun StructureSheetContent(
                 color = Color(0xFFB71C1C),
                 modifier = Modifier.padding(10.dp),
             )
+        }
+    }
+
+    if (structure.kind == "tavern" && structure.status == "active" && player != null) {
+        val isInnSteward = isStructureMajorOwner(structure, player.id)
+        val pendingCoins = structure.taxCoinsPending
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4DC)),
+            border = BorderStroke(1.dp, Color(0xFFD4A359)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Roadside Hospitality",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (pendingCoins > 0) "$pendingCoins Coins ready from passing teammates!"
+                    else "No visitor Coins yet — earns +${when { structure.level >= 3 -> 10; structure.level == 2 -> 7; else -> 4 }}c when another player passes within k <= 1 (24h CD, 30c/day cap).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (isInnSteward) {
+                    Button(
+                        onClick = { onCollectStructure() },
+                        enabled = !isBusy && isInRange && pendingCoins > 0,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            when {
+                                !isInRange -> "Walk closer (k <= 1) to collect"
+                                pendingCoins <= 0 -> "Nothing to collect"
+                                else -> "Collect $pendingCoins Coins"
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1918,7 +1961,7 @@ private fun HexSheetContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     } else {
-        val allowedKinds = listOf("watchtower", "outpost", "warehouse", "monument", "farm", "workshop", "academy", "harbor", "market", "power_plant")
+        val allowedKinds = listOf("watchtower", "outpost", "warehouse", "monument", "farm", "workshop", "academy", "harbor", "market", "power_plant", "tavern")
         val isFarmland = hex.terrainType == "farmland"
         val isWorkshopTerrain = hex.terrainType == "forest" || hex.terrainType == "urban"
         val isAcademyTerrain = hex.terrainType == "urban" || hex.terrainType == "park"
@@ -1969,6 +2012,7 @@ private fun HexSheetContent(
                 "outpost" -> "masonry" to "Masonry"
                 "market" -> "currency_guilds" to "Currency & Guilds"
                 "monument" -> "grand_architecture" to "Grand Architecture"
+                "tavern" -> "harvest_festivals" to "Harvest Festivals"
                 "power_plant" -> "steam_workshops" to "Steam Workshops"
                 else -> null
             }
@@ -1982,6 +2026,7 @@ private fun HexSheetContent(
             listOf("workshop", "academy"),
             listOf("harbor", "monument"),
             listOf("market", "power_plant"),
+            listOf("tavern"),
         )
         for (rowKinds in rows) {
             Row(
@@ -2234,6 +2279,11 @@ internal fun structureDrawableRes(kind: String, status: String, level: Int = 1):
             level == 2 -> R.drawable.struct_market_lv2
             else -> R.drawable.struct_market
         }
+        "tavern" -> when {
+            level >= 3 -> R.drawable.struct_tavern_lv3
+            level == 2 -> R.drawable.struct_tavern_lv2
+            else -> R.drawable.struct_tavern_lv1
+        }
         "outpost" -> when {
             level >= 3 -> R.drawable.struct_outpost_lv3
             level == 2 -> R.drawable.struct_outpost_lv2
@@ -2278,6 +2328,8 @@ private fun nextStructureUpgradeSpec(kind: String, currentLevel: Int): Structure
     "outpost" to 3 -> StructureUpgradeUiSpec("Rail Station", "railways", "Railways", Resources(food = 60, wood = 110, stone = 95), 50)
     "monument" to 2 -> StructureUpgradeUiSpec("Civic Cathedral", "urban_planning", "Urban Planning", Resources(food = 50, wood = 85, stone = 110), 40)
     "monument" to 3 -> StructureUpgradeUiSpec("Horizon Spire", "horizon_spire", "Horizon Spire", Resources(food = 100, wood = 160, stone = 180), 120)
+    "tavern" to 2 -> StructureUpgradeUiSpec("Grand Tavern", "urban_planning", "Urban Planning", Resources(food = 30, wood = 70, stone = 55), 30)
+    "tavern" to 3 -> StructureUpgradeUiSpec("Wayfarer's Guildhall", "telegraph_exchange", "Telegraph & Exchange", Resources(food = 45, wood = 105, stone = 85), 60)
     "power_plant" to 2 -> StructureUpgradeUiSpec("Coal Power Station", "electric_mobility", "Electric Mobility", Resources(wood = 70, stone = 70, coal = 15), 35)
     "power_plant" to 3 -> StructureUpgradeUiSpec("Solar Array & Battery", "arcology_grid", "Arcology & Smart Grid", Resources(wood = 85, stone = 95, coal = 30), 60)
     "power_plant" to 4 -> StructureUpgradeUiSpec("Starlight Core", "master_architect", "Master Architect", Resources(wood = 120, stone = 140, coal = 50), 120)
@@ -2372,6 +2424,11 @@ internal fun housingPopForStructure(kind: String, level: Int): Int = when (kind)
         level == 2 -> 4
         else -> 2
     }
+    "tavern" -> when {
+        level >= 3 -> 6
+        level == 2 -> 4
+        else -> 2
+    }
     "farm" -> when {
         level >= 3 -> 5
         level == 2 -> 3
@@ -2418,6 +2475,7 @@ internal fun blueprintPerksSummary(kind: String): String {
         "harbor" -> "Near major water • +1.2 Food +0.4 Coins/hr"
         "market" -> "Near shop • P2P trade, NPC vendor & 10% tax"
         "monument" -> "Reach k=25 • +250 Granary Cap • Festivals"
+        "tavern" -> "Public path, k>3 from Homes • +4c/visitor (+1c/+2 Era walker)"
         "power_plant" -> "Vision k=2 • Reach k=5 • +15⚡ (Lv.1) to +120⚡ (Lv.4)"
         else -> "Expands faction territory & vision"
     }
@@ -2436,6 +2494,7 @@ internal fun structureUpgradePerksSummary(kind: String, nextLevel: Int): String 
         "outpost" -> if (nextLevel == 2) "Vision k=4, Reach k=15" else "Vision k=5, Reach k=18"
         "market" -> if (nextLevel == 2) "Vision k=3, Reach k=6" else "Vision k=3, Reach k=8"
         "monument" -> if (nextLevel == 2) "Vision k=3, Reach k=28" else "Vision k=5, Reach k=32"
+        "tavern" -> if (nextLevel == 2) "Vision k=3, Reach k=6 • +7c/visitor" else "Vision k=3, Reach k=8 • +10c/visitor (6⚡)"
         "power_plant" -> when (nextLevel) {
             2 -> "+35⚡ Coal Station (1 Coal = 3h)"
             3 -> "+60⚡ Amsterdam Solar + 240⚡·h Battery"

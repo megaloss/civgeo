@@ -107,6 +107,15 @@ func StructureHousingPopulation(kind string, level int) int {
 		default:
 			return 1
 		}
+	case "tavern":
+		switch {
+		case level >= 3:
+			return 6
+		case level == 2:
+			return 4
+		default:
+			return 2
+		}
 	default:
 		return 0
 	}

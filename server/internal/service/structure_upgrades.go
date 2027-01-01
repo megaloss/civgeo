@@ -61,6 +61,9 @@ var structureUpgradeSpecs = []StructureUpgradeSpec{
 	// Civic
 	{Kind: "monument", NextLevel: 2, Title: "Civic Cathedral", RequiredTech: "urban_planning", Cost: domain.Resources{Food: 50, Wood: 85, Stone: 110}, CoinCost: 40, NewVisionRadius: 3, NewBuildRadius: 28},
 	{Kind: "monument", NextLevel: 3, Title: "Horizon Spire", RequiredTech: "horizon_spire", Cost: domain.Resources{Food: 100, Wood: 160, Stone: 180}, CoinCost: 120, NewVisionRadius: 5, NewBuildRadius: 32},
+	// Hospitality
+	{Kind: "tavern", NextLevel: 2, Title: "Grand Tavern", RequiredTech: "urban_planning", Cost: domain.Resources{Food: 30, Wood: 70, Stone: 55}, CoinCost: 30, NewVisionRadius: 3, NewBuildRadius: 6},
+	{Kind: "tavern", NextLevel: 3, Title: "Wayfarer's Guildhall", RequiredTech: "telegraph_exchange", Cost: domain.Resources{Food: 45, Wood: 105, Stone: 85}, CoinCost: 60, NewVisionRadius: 3, NewBuildRadius: 8},
 	// Power Grid
 	{Kind: "power_plant", NextLevel: 2, Title: "Coal Power Station", RequiredTech: "electric_mobility", Cost: domain.Resources{Wood: 70, Stone: 70, Coal: 15}, CoinCost: 35, NewVisionRadius: 2, NewBuildRadius: 6},
 	{Kind: "power_plant", NextLevel: 3, Title: "Solar Array & Battery", RequiredTech: "arcology_grid", Cost: domain.Resources{Wood: 85, Stone: 95, Coal: 30}, CoinCost: 60, NewVisionRadius: 3, NewBuildRadius: 7},
@@ -809,7 +812,7 @@ func (s *StructureService) collectStructureOutputWithScale(
 		}
 		return CollectStructureResponse{}, eventbus.Event{}, err
 	}
-	if st.Kind != "workshop" && st.Kind != "academy" && st.Kind != "harbor" {
+	if st.Kind != "workshop" && st.Kind != "academy" && st.Kind != "harbor" && st.Kind != "tavern" {
 		return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "not_collectible", "this structure does not produce collectible output")
 	}
 	if st.Status != "active" {
@@ -845,6 +848,50 @@ func (s *StructureService) collectStructureOutputWithScale(
 	}
 	if err := authorizeVisibleStructureAction(ctx, tx, playerID, st); err != nil {
 		return CollectStructureResponse{}, eventbus.Event{}, err
+	}
+
+	// Roadside Inn collects pending visitor Coins directly for its Steward / major owner.
+	if st.Kind == "tavern" {
+		majorOwnerID, mErr := resolveMajorOwnerID(ctx, tx, st.ID, st.BuilderID)
+		if mErr != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, mErr
+		}
+		if majorOwnerID != playerID {
+			return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusForbidden, "not_steward", "only this Inn's Steward can collect visitor Coins")
+		}
+		var pending int
+		if err := tx.QueryRow(ctx, `SELECT tax_coins_pending FROM structures WHERE id = $1`, st.ID).Scan(&pending); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		if pending <= 0 {
+			return CollectStructureResponse{}, eventbus.Event{}, newAppError(http.StatusBadRequest, "output_empty", "no visitor Coins ready yet — check back after teammates pass by")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE structures SET tax_coins_pending = 0 WHERE id = $1`, st.ID); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE players SET coins = coins + $1 WHERE id = $2`, pending, playerID); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		ref := st.ID
+		if err := recordCoinLedger(ctx, tx, playerID, pending, "tavern_income", &ref); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		st.TaxCoinsPending = 0
+		_ = json.Unmarshal(costRaw, &st.Cost)
+		_ = json.Unmarshal(progRaw, &st.Progress)
+		if err := populateStructureTerritoryAndShares(ctx, tx, playerID, factionID, homeID, &st); err != nil {
+			return CollectStructureResponse{}, eventbus.Event{}, err
+		}
+		ev, _ := insertRegionEvent(ctx, tx, parentH3, "StructureCollected", map[string]any{
+			"structure_id": st.ID,
+			"h3_index":     st.H3Index,
+			"kind":         st.Kind,
+			"username":     username,
+		})
+		return CollectStructureResponse{
+			Structure:   st,
+			CoinsGained: pending,
+		}, ev, nil
 	}
 
 	// Load ownership shares before checking the non-owner 50% threshold.

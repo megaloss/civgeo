@@ -262,6 +262,17 @@ private fun CoopProjectTab(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${wp.weekKey} • ${wp.title}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(wp.description, style = MaterialTheme.typography.bodySmall)
+            wp.resetsAt?.takeIf { wp.status == "active" }?.let { resetIso ->
+                val resetText = formatRolloverCountdown(resetIso)
+                if (resetText.isNotBlank()) {
+                    Text(
+                        resetText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8C5820),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
             if (wp.harvestBuffActive) {
                 Text(
                     "Active Faction Buff: +25% Harvest Yields!",
@@ -383,6 +394,64 @@ private fun CoopProjectTab(
             Text("• $label — ${item.priceCoins}c (${item.sellerUsername})", style = MaterialTheme.typography.bodySmall)
         }
     }
+
+    if (hub.pastWeeklyProjects.isNotEmpty()) {
+        HorizontalDivider()
+        Text("Past Weekly Projects", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        for (past in hub.pastWeeklyProjects) {
+            val isDone = past.status == "completed"
+            val badgeText = if (isDone) "Completed" else "Expired • 66% Salvaged"
+            val badgeColor = if (isDone) Color(0xFF2E7D32) else Color(0xFFB26A00)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${past.weekKey} • ${past.title}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                        )
+                    }
+                    Text(
+                        "Final: W ${past.progressWood}/${past.targetWood} • S ${past.progressStone}/${past.targetStone} • F ${past.progressFood}/${past.targetFood} • ${past.progressWalkM}/${past.targetWalkM}m",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    if (past.myWood > 0 || past.myStone > 0 || past.myFood > 0 || past.myWalkM > 0) {
+                        Text(
+                            "You: ${past.myWood}W • ${past.myStone}S • ${past.myFood}F • ${past.myWalkM}m",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatRolloverCountdown(resetsAtIso: String): String {
+    return runCatching {
+        val targetMs = java.time.Instant.parse(resetsAtIso).toEpochMilli()
+        val diffMs = targetMs - System.currentTimeMillis()
+        if (diffMs <= 0L) return "Resets soon (Mon 00:00 UTC)"
+        val totalHours = diffMs / 3_600_000L
+        val days = totalHours / 24L
+        val hours = totalHours % 24L
+        if (days > 0L) "Resets in ${days}d ${hours}h (Mon 00:00 UTC)"
+        else "Resets in ${hours.coerceAtLeast(1)}h (Mon 00:00 UTC)"
+    }.getOrDefault("")
 }
 
 @Composable

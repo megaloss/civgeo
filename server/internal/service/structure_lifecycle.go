@@ -1100,6 +1100,11 @@ func (s *StructureService) RelocateStructure(ctx context.Context, playerID, stru
 			return RelocateStructureResponse{}, newAppError(http.StatusConflict, "market_too_close", "another Market already exists within 3 hexes of the destination")
 		}
 	}
+	if st.Kind == "tavern" {
+		if err := validateTavernPlacementTx(ctx, tx, newH3Index, st.ID); err != nil {
+			return RelocateStructureResponse{}, err
+		}
+	}
 	if st.Kind != "hut" {
 		var occupied bool
 		if err := tx.QueryRow(ctx, `

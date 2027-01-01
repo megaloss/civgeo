@@ -21,6 +21,8 @@ var regionEventPublicFields = map[string][]string{
 	"FindingClaimed":              {"kind", "claim_mode", "title", "sprite_key"},
 	"WanderingClaimed":            {"kind", "title"},
 	"WeeklyProjectCompleted":      {"title", "era_gained"},
+	"WeeklyProjectExpired":        {"title"},
+	"TavernVisited":               {"title", "steward_username"},
 	"TrailCompleted":              {"coins_gained", "science_gained", "resources_each", "era_gained"},
 	"PolderStormStarted":          {"title"},
 	"PolderStormResolved":         {"title", "resolution_message"},

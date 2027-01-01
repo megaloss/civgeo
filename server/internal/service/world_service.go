@@ -64,7 +64,8 @@ type LocationResponse struct {
 	DistanceGainedM    float64                  `json:"distance_gained_m"`
 	MilestonesUnlocked []string                 `json:"milestones_unlocked"`
 	CoinsGained        int                      `json:"coins_gained,omitempty"`
-	BeaconActivated     bool                     `json:"beacon_activated"`
+	TavernVisitMessage string                   `json:"tavern_visit_message,omitempty"`
+	BeaconActivated    bool                     `json:"beacon_activated"`
 	MovementAccepted    bool                     `json:"movement_accepted"`
 	LocationRevalidated bool                     `json:"location_revalidated"`
 	TechCompletedTitle  string                   `json:"tech_completed_title,omitempty"`
@@ -1285,7 +1286,15 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 
 	// Grant after both milestone and discovery updates so no later inventory write can overwrite Era rewards.
 	techCompletedTitle := ""
+	tavernVisitMsg := ""
 	if movement.accepted {
+		tMsg, tCoins, _, tEvs, tErr := processTavernVisitsTx(ctx, tx, playerID, username, factionID, currentH3, now)
+		if tErr != nil {
+			return LocationResponse{}, fmt.Errorf("process tavern visits: %w", tErr)
+		}
+		tavernVisitMsg = tMsg
+		expeditionCoins += tCoins
+		eventsToPublish = append(eventsToPublish, tEvs...)
 		if distanceGained > 0 {
 			researchDist := distanceGained
 			if buffs.TechWalkPct > 0 {
@@ -1473,6 +1482,7 @@ func (s *WorldService) UpdateLocation(ctx context.Context, playerID string, req 
 		DistanceGainedM:    distanceGained,
 		MilestonesUnlocked: unlockedLabels,
 		CoinsGained:        expeditionCoins,
+		TavernVisitMessage: tavernVisitMsg,
 		BeaconActivated:     beaconActivated,
 		MovementAccepted:    movement.accepted,
 		LocationRevalidated: revalidated,

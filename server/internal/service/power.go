@@ -47,6 +47,8 @@ func StructurePowerDemand(kind string, level int) float64 {
 		return 10
 	case "academy":
 		return 8
+	case "tavern":
+		return 6
 	case "harbor":
 		return 6
 	case "market":

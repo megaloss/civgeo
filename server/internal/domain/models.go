@@ -115,6 +115,12 @@ var StructureBlueprints = map[string]StructureBlueprint{
 		VisionRadius: 1,
 		BuildRadius:  4,
 	},
+	"tavern": {
+		Kind:         "tavern",
+		Cost:         Resources{Food: 20, Wood: 50, Stone: 35},
+		VisionRadius: 2,
+		BuildRadius:  5,
+	},
 	"academy": {
 		Kind:         "academy",
 		Cost:         Resources{Wood: 35, Stone: 35},
@@ -830,6 +836,7 @@ type WeeklyProjectDTO struct {
 	Status            string     `json:"status"`
 	CompletedAt       *time.Time `json:"completed_at,omitempty"`
 	BuffExpiresAt     *time.Time `json:"buff_expires_at,omitempty"`
+	ResetsAt          *time.Time `json:"resets_at,omitempty"`
 	HarvestBuffActive bool       `json:"harvest_buff_active"`
 }
 
@@ -905,8 +912,9 @@ type FactionStatsDTO struct {
 type SocialHubResponse struct {
 	Streak        WalkStreakDTO          `json:"streak"`
 	Contracts     []DailyContractDTO     `json:"contracts"`
-	WeeklyProject WeeklyProjectDTO       `json:"weekly_project"`
-	Chronicle     []ChronicleEntryDTO    `json:"chronicle"`
+	WeeklyProject      WeeklyProjectDTO       `json:"weekly_project"`
+	PastWeeklyProjects []WeeklyProjectDTO     `json:"past_weekly_projects,omitempty"`
+	Chronicle          []ChronicleEntryDTO    `json:"chronicle"`
 	Leaderboards  FactionLeaderboardsDTO `json:"leaderboards"`
 	PlayerStats   *PlayerStatsDTO        `json:"player_stats,omitempty"`
 	FactionStats  *FactionStatsDTO       `json:"faction_stats,omitempty"`

@@ -535,6 +535,7 @@ data class LocationResponse(
     @SerialName("distance_gained_m") val distanceGainedM: Double = 0.0,
     @SerialName("milestones_unlocked") val milestonesUnlocked: List<String> = emptyList(),
     @SerialName("coins_gained") val coinsGained: Int = 0,
+    @SerialName("tavern_visit_message") val tavernVisitMessage: String = "",
     @SerialName("beacon_activated") val beaconActivated: Boolean = false,
     @SerialName("movement_accepted") val movementAccepted: Boolean = false,
     @SerialName("tech_completed_title") val techCompletedTitle: String = "",
@@ -993,10 +994,10 @@ object StructureBlueprints {
         "academy" to Spec("academy", "School & Chapel", Resources(wood = 35, stone = 35), visionRadius = 2, buildRadius = 6),
         "harbor" to Spec("harbor", "Canal Pier", Resources(wood = 45, stone = 25), visionRadius = 2, buildRadius = 5),
         "market" to Spec("market", "Market", Resources(wood = 50, stone = 40), visionRadius = 2, buildRadius = 4, coinCost = 50),
+        "tavern" to Spec("tavern", "Roadside Inn", Resources(food = 20, wood = 50, stone = 35), visionRadius = 2, buildRadius = 5),
         "watchtower" to Spec("watchtower", "Watchtower", Resources(wood = 30, stone = 15), visionRadius = 2, buildRadius = 8),
         "outpost" to Spec("outpost", "Outpost", Resources(food = 30, wood = 50, stone = 40), visionRadius = 3, buildRadius = 12),
         "monument" to Spec("monument", "Monument", Resources(food = 40, wood = 60, stone = 80), visionRadius = 2, buildRadius = 25),
-        "power_plant" to Spec("power_plant", "Power Plant", Resources(wood = 55, stone = 45), visionRadius = 2, buildRadius = 5),
         "power_plant" to Spec("power_plant", "Power Plant", Resources(wood = 55, stone = 45), visionRadius = 2, buildRadius = 5),
     )
 
@@ -1072,6 +1073,7 @@ data class WeeklyProjectDto(
     val status: String = "active",
     @SerialName("completed_at") val completedAt: String? = null,
     @SerialName("buff_expires_at") val buffExpiresAt: String? = null,
+    @SerialName("resets_at") val resetsAt: String? = null,
     @SerialName("harvest_buff_active") val harvestBuffActive: Boolean = false,
 )
 
@@ -1148,6 +1150,7 @@ data class SocialHubResponse(
     val streak: WalkStreakDto = WalkStreakDto(),
     val contracts: List<DailyContractDto> = emptyList(),
     @SerialName("weekly_project") val weeklyProject: WeeklyProjectDto,
+    @SerialName("past_weekly_projects") val pastWeeklyProjects: List<WeeklyProjectDto> = emptyList(),
     val chronicle: List<ChronicleEntryDto> = emptyList(),
     val leaderboards: FactionLeaderboardsDto = FactionLeaderboardsDto(),
     @SerialName("player_stats") val playerStats: PlayerStatsDto? = null,
@@ -1651,6 +1654,7 @@ fun StructureDto.hasCollectibleOutput(
     if (status != "active") return false
     return when (kind) {
         "farm" -> storedFood >= 1.0
+        "tavern" -> taxCoinsPending > 0 && (viewerPlayerId == null || stewardId == viewerPlayerId || (stewardId.isNullOrBlank() && builderId == viewerPlayerId))
         "workshop", "academy", "harbor" -> estimatePassiveOutput(nowEpochMs, viewerPlayerId).canCollectNow
         else -> false
     }

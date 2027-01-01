@@ -16,8 +16,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increment versionCode & versionName on each APK release for in-app update prompts.
-        versionCode = 51
-        versionName = "0.28.3"
+        versionCode = 52
+        versionName = "0.29.0"
 
         val localProps = Properties().apply {
             val f = rootProject.file("local.properties")
