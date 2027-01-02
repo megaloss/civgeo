@@ -3,13 +3,19 @@
 ## Open Items
 
 * [ ] **Warehouse Level 3 (*Grand Vault*)**: Extend `warehouse` from Lv.2 (`Grand Depot`, `1,200`) to Lv.3 (*Grand Vault*, unlocked by `urban_planning` / Era V, `90W, 80S, 40c`) with `2,400` per-player locker capacity, Vision `k=2`, Reach `k=6`, `0 ⚡` power demand (so stored Coal can never be trapped during a blackout), and a new Minish Cap cel-art `struct_warehouse_lv3.png` sprite.
+* [ ] **Wide → Tall Efficiency, Sprawl Taxation & Map Declutter**:
+  * **Tall Multipliers**: Raise `LevelMultiplier` from `1.0× / 1.6× / 2.3×` → `1.0× / 1.8× / 3.0×` across Farms, Workshops, Academies, and Harbors so 1× Lv.3 clearly beats 3× Lv.1.
+  * **Progressive Blueprint Cost Escalation**: Keep 1st–2nd owned/Stewarded copy of a kind at `1.0×` base cost; scale each additional copy by `+30%` (capped at `3.0×`) so upgrading beats spamming.
+  * **Home-Tied Structure Allowance & Efficiency Sprawl Tax (Option A)**: Grant `8 / 12 / 16 / 20 / 25 / 30` free active non-Home structures by Home Lv.1–6; each structure over allowance applies a `-5%` passive output & Coin efficiency tax (capped at `-50%`, vacation-safe, displayed in HUD drawer).
+  * ***Salvage Charter* Market Boost**: Timed Market Boost (`2h`, `20 Coins`) raising Demolish salvage refund from `25%` → `60%` for intentional urban renewal walks.
+  * **Android Map Declutter**: Fade resource medallions out when zoomed out (`z < 14.5`), hide claimed Relic ghosts by default (or only at `z >= 16.5`), and draw Watchtowers ~25% smaller than hero landmarks.
 * [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
   * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
   * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
   * **Weekly Crown Auction**: Server-seeded Sunday `06:00 CET` auction offering 1–2 special items (unowned Relic or *Golden Hour Elixir*) so small groups still get exciting weekly bidding wars.
 
 * [ ] **Long-Term Depth & Endgame Expansion (`v0.28.0+`)**:
-  * **Structure Levels 4 & 5 (Major-Owner Scaffolding)**: Extend `farm`, `workshop`, `academy`, `harbor`, `market`, `watchtower`, `outpost`, `monument`, and `warehouse` (currently max Lv.3; Warehouse Lv.2) with two-step major-owner scaffolding upgrades requiring Era V–VII techs, Electricity, unconsumed `ancient_ruin`/`rare_relic` claims, heavy Wood/Stone/Coal/Coins, higher Housing Population bonuses, expanded Market Boost caps/discounts & Daily Bargains, bigger Warehouse lockers, and new original storybook cel-art sprites.
+  * **Structure Levels 4 & 5 (Major-Owner Scaffolding)**: Extend `farm`, `workshop`, `academy`, `harbor`, `market`, `tavern`, `watchtower`, `outpost`, `monument`, and `warehouse` (currently max Lv.3; Warehouse Lv.2) with two-step major-owner scaffolding upgrades requiring Era V–VII techs, Electricity, unconsumed `ancient_ruin`/`rare_relic` claims, heavy Wood/Stone/Coal/Coins, higher Housing Population bonuses, expanded Market Boost caps/discounts & Daily Bargains, bigger Warehouse lockers, and new original storybook cel-art sprites.
   * **Rotating Monthly Faction Wonders**: Add recurring co-op mega-projects (*Clockwork Lighthouse*, *Royal Botanical Dome*, *Great Canal Aqueduct*) beyond the 3 one-time Wonders (`great_windmill`, `grand_observatory`, `horizon_spire`) as endless late-game resource/Coin/Granary sinks with Hall of Fame seasons.
   * **Explorer Mastery Badges & Profile Showcase**: Track lifetime milestones (`100 / 250 / 500 km`, `500 / 1,000` unique hexes, `31/31` Relic Vault, calamities fixed, trails finished, Market orders/auctions completed) and display badges on the **Town Hub Stats** tab and shareable parchment PNG card.
   * **Seasonal & World Events**: Pair scheduled spawn rotations (`05:00 CET` fishing, Sunday natural nodes) and weekend calamity cadence with rotating monthly micro-events (e.g., *Golden Koi Weekend*, *Merchant Caravan Week*, *Double Science Study Days*).
