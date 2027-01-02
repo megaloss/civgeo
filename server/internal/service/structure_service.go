@@ -944,7 +944,7 @@ func (s *StructureService) HarvestFarm(ctx context.Context, playerID, structureI
 	if tbErr != nil {
 		return HarvestFarmResponse{}, tbErr
 	}
-	eff := EffectiveFarmFood(rawStoredFood, st.LastProducedAt, now)
+	eff := EffectiveFarmFoodForLevel(rawStoredFood, st.LastProducedAt, st.Level, now)
 	if (tb.FarmCapOverride > 0 || tb.FarmRateMultiplier > 1.0) && st.LastProducedAt != nil {
 		elapsedHrs := math.Max(0, now.Sub(*st.LastProducedAt).Hours())
 		farmCap := float64(FarmFoodCap)

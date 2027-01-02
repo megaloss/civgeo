@@ -698,3 +698,7 @@ Prevents using free escrow or Market purchases as an unlimited workaround around
   * **Past Weekly Projects**: `GET /api/v1/social/hub` returns `past_weekly_projects` (last 4 weeks) showing `Completed` or `Expired • 66% Salvaged`, final progress, and caller's contribution.
   * **66% Salvage Refund on Expiry**: Unfinished projects from prior ISO weeks are atomically marked `expired`, refund `ROUND(amount * 0.66)` of donated Wood/Stone/Food to each contributor (soft-overflow safe into Backpack, guarded by `reward_claimed`), and log `WeeklyProjectExpired` to the Town Chronicle.
   * **Active-Player Target Scaling**: Newly created weekly projects scale resource and walk targets by `active_players_72h` (clamped `[2, 12]` relative to a 5-player baseline, rounded to nearest `5` resources / `500m` walk, floors `40` / `4,000m`).
+* **Polder Farm Level-Scaled Production (Server-Only)**: Polder Farm hourly Food rate and 60h silo cap now scale by `LevelMultiplier(level)` (`1.0×` / `1.6×` / `2.3×`), matching `workshop`/`academy`/`harbor`:
+  * **Lv.1 Polder Farm**: `2.0 Food/hr`, silo cap `120`.
+  * **Lv.2 Windmill Estate**: `3.2 Food/hr`, silo cap `192`.
+  * **Lv.3 Greenhouse Complex**: `4.6 Food/hr`, silo cap `276`.

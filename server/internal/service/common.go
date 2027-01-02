@@ -205,9 +205,10 @@ func enrichFarmState(s *domain.StructureDTO, now time.Time) {
 	if s.Kind != "farm" || s.Status != "active" {
 		return
 	}
-	s.StoredFood = EffectiveFarmFood(s.StoredFood, s.LastProducedAt, now)
-	s.FoodCap = FarmFoodCap
-	s.FoodPerHour = FarmFoodPerHour
+	rate, cap := FarmProductionForLevel(s.Level)
+	s.StoredFood = EffectiveFarmFoodForLevel(s.StoredFood, s.LastProducedAt, s.Level, now)
+	s.FoodCap = cap
+	s.FoodPerHour = rate
 }
 
 func scanFindingRows(rows pgx.Rows) ([]domain.FindingDTO, error) {

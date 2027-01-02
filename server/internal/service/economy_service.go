@@ -214,17 +214,32 @@ func ComputeFactionMetrics(structures []domain.StructureDTO) (population int, un
 	return population, uniqueVisionHexes, granaryCap
 }
 
-// EffectiveFarmFood computes current Food stored in an active Farm silo, capped at FarmFoodCap (120).
-func EffectiveFarmFood(storedFood float64, lastProducedAt *time.Time, now time.Time) float64 {
+// FarmProductionForLevel returns the hourly Food rate and 60h silo cap for an active Farm level
+// scaled by LevelMultiplier (1.0x / 1.6x / 2.3x).
+func FarmProductionForLevel(level int) (foodPerHour float64, foodCap int) {
+	mult := LevelMultiplier(level)
+	foodPerHour = math.Round(FarmFoodPerHour*mult*10) / 10
+	foodCap = int(math.Round(float64(FarmFoodCap) * mult))
+	return foodPerHour, foodCap
+}
+
+// EffectiveFarmFoodForLevel computes current Food stored in an active Farm silo scaled by level.
+func EffectiveFarmFoodForLevel(storedFood float64, lastProducedAt *time.Time, level int, now time.Time) float64 {
+	rate, cap := FarmProductionForLevel(level)
 	food := math.Max(0, storedFood)
 	if lastProducedAt != nil && now.After(*lastProducedAt) {
 		hours := now.Sub(*lastProducedAt).Hours()
-		food += hours * FarmFoodPerHour
+		food += hours * rate
 	}
-	if food > float64(FarmFoodCap) {
-		return float64(FarmFoodCap)
+	if food > float64(cap) {
+		return float64(cap)
 	}
 	return food
+}
+
+// EffectiveFarmFood computes current Food stored in a Lv.1 Farm silo, capped at FarmFoodCap (120).
+func EffectiveFarmFood(storedFood float64, lastProducedAt *time.Time, now time.Time) float64 {
+	return EffectiveFarmFoodForLevel(storedFood, lastProducedAt, 1, now)
 }
 
 // GranaryDepositEraReward calculates Era Score gained from depositing Food into a Faction Granary.

@@ -90,6 +90,34 @@ func TestEffectiveFarmFoodAndDepositEra(t *testing.T) {
 		t.Fatalf("expected cap 120.0 after 96h, got %v", got)
 	}
 
+	// Level-scaled Farm rates and 60h silo caps (1.0x / 1.6x / 2.3x).
+	for _, tc := range []struct {
+		level   int
+		wantR   float64
+		wantCap int
+	}{
+		{1, 2.0, 120},
+		{2, 3.2, 192},
+		{3, 4.6, 276},
+	} {
+		rate, cap := FarmProductionForLevel(tc.level)
+		if math.Abs(rate-tc.wantR) > 1e-9 || cap != tc.wantCap {
+			t.Fatalf("FarmProductionForLevel(%d) = (%v, %d), want (%v, %d)", tc.level, rate, cap, tc.wantR, tc.wantCap)
+		}
+	}
+	if got := EffectiveFarmFoodForLevel(0, &base, 2, t12); math.Abs(got-38.4) > 1e-9 {
+		t.Fatalf("lv2 after 12h: got %v, want 38.4", got)
+	}
+	if got := EffectiveFarmFoodForLevel(0, &base, 2, t60); math.Abs(got-192.0) > 1e-9 {
+		t.Fatalf("lv2 after 60h: got %v, want 192.0", got)
+	}
+	if got := EffectiveFarmFoodForLevel(0, &base, 3, t12); math.Abs(got-55.2) > 1e-9 {
+		t.Fatalf("lv3 after 12h: got %v, want 55.2", got)
+	}
+	if got := EffectiveFarmFoodForLevel(0, &base, 3, t60); math.Abs(got-276.0) > 1e-9 {
+		t.Fatalf("lv3 after 60h: got %v, want 276.0", got)
+	}
+
 	eraCases := map[int]int{
 		0:  0,
 		1:  1,
