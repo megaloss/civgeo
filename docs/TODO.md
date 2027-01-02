@@ -2,6 +2,7 @@
 
 ## Open Items
 
+* [ ] **Warehouse Level 3 (*Grand Vault*)**: Extend `warehouse` from Lv.2 (`Grand Depot`, `1,200`) to Lv.3 (*Grand Vault*, unlocked by `urban_planning` / Era V, `90W, 80S, 40c`) with `2,400` per-player locker capacity, Vision `k=2`, Reach `k=6`, `0 ⚡` power demand (so stored Coal can never be trapped during a blackout), and a new Minish Cap cel-art `struct_warehouse_lv3.png` sprite.
 * [ ] **Market Revival Phase 2 — Relic Auctions & Weekly Crown Auction (`v0.29.0+`)**:
   * **Player Relic Auctions**: List unconsumed `ancient_ruin` (and optionally `rare_relic`) at any active Market with starting bid, optional Buy-Now price, and `24h`/`48h` timer.
   * **Remote Bidding**: Bid remotely from Town Hub with immediate Coin escrow, instant auto-refund on outbid, and `5m` anti-snipe extension; `15%` Steward tax on completed auctions.
